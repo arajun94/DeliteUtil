@@ -7,17 +7,20 @@
     enabled: "dltUtilEnabled",
     knm: "dltUtilKnm",
     dln: "dltUtilDln",
+    nameless: "dltUtilNameless",
   };
   const LOCAL_STORAGE_KEYS = {
     enabled: "dlt_util_enabled",
     knm: "dlt_util_knm",
     dln: "dlt_util_dln",
+    nameless: "dlt_util_nameless",
   };
 
   const current = {
     enabled: true,
     knm: true,
     dln: true,
+    nameless: true,
   };
 
   function apply(patch) {
@@ -43,6 +46,7 @@
         enabled: current.enabled,
         knm: current.knm,
         dln: current.dln,
+        nameless: current.nameless,
       },
       "*"
     );
@@ -53,6 +57,7 @@
       [STORAGE_KEYS.enabled]: true,
       [STORAGE_KEYS.knm]: true,
       [STORAGE_KEYS.dln]: true,
+      [STORAGE_KEYS.nameless]: true,
     },
     (values) => {
       if (chrome.runtime.lastError) {
@@ -63,6 +68,7 @@
         enabled: values[STORAGE_KEYS.enabled] !== false,
         knm: values[STORAGE_KEYS.knm] !== false,
         dln: values[STORAGE_KEYS.dln] !== false,
+        nameless: values[STORAGE_KEYS.nameless] !== false,
       });
     }
   );
@@ -88,6 +94,7 @@
       enabled: current.enabled,
       knm: current.knm,
       dln: current.dln,
+      nameless: current.nameless,
     });
   });
 })();

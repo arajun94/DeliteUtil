@@ -5,11 +5,13 @@
     enabled: "dltUtilEnabled",
     knm: "dltUtilKnm",
     dln: "dltUtilDln",
+    nameless: "dltUtilNameless",
   };
 
   const toggle = document.getElementById("toggle");
   const toggleKnm = document.getElementById("toggle-knm");
   const toggleDln = document.getElementById("toggle-dln");
+  const toggleNameless = document.getElementById("toggle-nameless");
   const status = document.getElementById("status");
   const options = document.getElementById("options");
   const hint = document.getElementById("hint");
@@ -18,6 +20,7 @@
     enabled: true,
     knm: true,
     dln: true,
+    nameless: true,
   };
 
   // 初期読み込み中にユーザーが操作した項目は、その操作を優先する
@@ -25,29 +28,37 @@
     enabled: false,
     knm: false,
     dln: false,
+    nameless: false,
   };
 
   function render() {
     toggle.checked = state.enabled;
     toggleKnm.checked = state.knm;
     toggleDln.checked = state.dln;
+    toggleNameless.checked = state.nameless;
 
-    const effective = state.enabled && (state.knm || state.dln);
+    const effective =
+      state.enabled && (state.knm || state.dln || state.nameless);
     status.textContent = !state.enabled ? "無効" : effective ? "有効" : "停止中";
     status.dataset.enabled = String(effective);
 
     const disabled = !state.enabled;
     toggleKnm.disabled = disabled;
     toggleDln.disabled = disabled;
+    toggleNameless.disabled = disabled;
     options.classList.toggle("is-disabled", disabled);
     options.setAttribute("aria-disabled", String(disabled));
 
     if (disabled) {
       hint.hidden = false;
-      hint.textContent = "全体がオフの間は、知名・描写の個別設定は反映されません。";
+      hint.textContent = "全体がオフの間は、個別の設定は反映されません。";
+    } else if (!state.knm && !state.dln && !state.nameless) {
+      hint.hidden = false;
+      hint.textContent = "すべての項目がオフのため、処理は行われません。";
     } else if (!state.knm && !state.dln) {
       hint.hidden = false;
-      hint.textContent = "知名・描写ともにオフのため、自動処理は行われません。";
+      hint.textContent =
+        "知名・描写の自動処理はオフです。無名無描写の作成のみ利用できます。";
     } else {
       hint.hidden = true;
       hint.textContent = "";
@@ -69,6 +80,7 @@
       [STORAGE_KEYS.enabled]: true,
       [STORAGE_KEYS.knm]: true,
       [STORAGE_KEYS.dln]: true,
+      [STORAGE_KEYS.nameless]: true,
     },
     (values) => {
       if (chrome.runtime.lastError) {
@@ -104,6 +116,13 @@
     state.dln = toggleDln.checked;
     render();
     save("dln", state.dln);
+  });
+
+  toggleNameless.addEventListener("change", () => {
+    touched.nameless = true;
+    state.nameless = toggleNameless.checked;
+    render();
+    save("nameless", state.nameless);
   });
 
   chrome.storage.onChanged.addListener((changes, areaName) => {

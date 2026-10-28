@@ -7,7 +7,12 @@
   const ENABLED_STORAGE_KEY = "dlt_util_enabled";
   const KNM_STORAGE_KEY = "dlt_util_knm";
   const DLN_STORAGE_KEY = "dlt_util_dln";
+  const NAMELESS_STORAGE_KEY = "dlt_util_nameless";
   const DEFAULT_ENABLED = true;
+
+  // 知名にこの名前を入れると、知名・描写とも空の輪郭として描出する。
+  // デライト本体は両方空の投稿をUIでブロックするため、特殊名をトリガーにする。
+  const NAMELESS_MARKER = "無名無描写";
 
   // 何らかの知番（EGO のみ・相対を含む）を含む輪符かどうか。
   // 描写内の知番付き輪括はデライト本体が処理するため、拡張機能では扱わない。
@@ -22,6 +27,7 @@
   let enabled = load_flag(ENABLED_STORAGE_KEY);
   let enabled_knm = load_flag(KNM_STORAGE_KEY);
   let enabled_dln = load_flag(DLN_STORAGE_KEY);
+  let enabled_nameless = load_flag(NAMELESS_STORAGE_KEY);
 
   function load_flag(key) {
     try {
@@ -53,6 +59,10 @@
       enabled_dln = data.dln;
       persist_flag(DLN_STORAGE_KEY, enabled_dln);
     }
+    if (typeof data.nameless === "boolean") {
+      enabled_nameless = data.nameless;
+      persist_flag(NAMELESS_STORAGE_KEY, enabled_nameless);
+    }
   }
 
   // popup / bridge.js からの状態通知
@@ -79,13 +89,8 @@
   };
 
   XHRProto.send = function (body) {
-    // 全体オフ・知名/描写ともオフ・内部通信・urlencoded 以外は一切触らない
-    if (
-      !enabled ||
-      (!enabled_knm && !enabled_dln) ||
-      this._dltUtilInternal ||
-      typeof body !== "string"
-    ) {
+    // 全体オフ・内部通信・urlencoded 以外は一切触らない
+    if (!enabled || this._dltUtilInternal || typeof body !== "string") {
       return originalSend.apply(this, arguments);
     }
 
@@ -99,6 +104,27 @@
     const method = this._dltUtilMethod;
     const url = this._dltUtilUrl || "";
     if (!is_dlt_pst(url, method, param)) {
+      return originalSend.apply(this, arguments);
+    }
+
+    // 無名無描写輪郭: 知名の特殊名を空の知名・空の描写に置き換える。
+    // 引き入れ対象の輪括はないため、検索や自動引き入れは行わない。
+    if (enabled_nameless && is_nameless_name(param.get("knm"))) {
+      console.info("[Dlite Util] 無名無描写輪郭として描出します");
+      // ページ本来の onloadend はそのまま残す（一覧の再読み込みを妨げない）
+      return queue.enqueue(() => {
+        if (!enabled || !enabled_nameless) {
+          return originalSend.apply(this, [body]);
+        }
+        const new_param = new URLSearchParams(param);
+        new_param.set("knm", "");
+        new_param.set("dln", "");
+        return originalSend.apply(this, [new_param.toString()]);
+      });
+    }
+
+    // 知名・描写ともオフなら、ここから先の自動処理は行わない
+    if (!enabled_knm && !enabled_dln) {
       return originalSend.apply(this, arguments);
     }
 
@@ -509,6 +535,12 @@
   function remove_links(str) {
     if (typeof str !== "string") return "";
     return str.replace(/({|})/g, "");
+  }
+
+  function is_nameless_name(knm) {
+    if (typeof knm !== "string") return false;
+    const name = knm.trim();
+    return name === NAMELESS_MARKER || remove_links(name).trim() === NAMELESS_MARKER;
   }
 
   function force_links_layer1(str) {
