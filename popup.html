@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dlite Util</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <main class="app">
+    <header class="header">
+      <span class="mark" aria-hidden="true">K#</span>
+      <div class="title">
+        <h1>Dlite Util</h1>
+        <p>描出時の輪括を自動で引き入れ</p>
+      </div>
+    </header>
+
+    <section class="card">
+      <div class="row">
+        <div class="row-label">
+          <span class="label">自動処理</span>
+          <span id="status" class="status" aria-live="polite">有効</span>
+        </div>
+
+        <label class="switch">
+          <input id="toggle" type="checkbox" role="switch" aria-label="自動処理のオン・オフ">
+          <span class="track" aria-hidden="true">
+            <span class="thumb"></span>
+          </span>
+        </label>
+      </div>
+
+      <div id="options" class="options">
+        <div class="option">
+          <div class="option-text">
+            <span class="option-label">知名の自動処理</span>
+            <span class="option-desc">知名内の輪括を解析し、波括弧を除去</span>
+          </div>
+          <label class="switch small">
+            <input id="toggle-knm" type="checkbox" role="switch" aria-label="知名の自動処理のオン・オフ">
+            <span class="track" aria-hidden="true">
+              <span class="thumb"></span>
+            </span>
+          </label>
+        </div>
+
+        <div class="option">
+          <div class="option-text">
+            <span class="option-label">描写の自動処理</span>
+            <span class="option-desc">描写内の輪括を解析し、入れ子を平坦化</span>
+          </div>
+          <label class="switch small">
+            <input id="toggle-dln" type="checkbox" role="switch" aria-label="描写の自動処理のオン・オフ">
+            <span class="track" aria-hidden="true">
+              <span class="thumb"></span>
+            </span>
+          </label>
+        </div>
+      </div>
+
+      <p id="hint" class="hint" role="status" aria-live="polite" hidden></p>
+
+      <p class="description">
+        投稿に含まれる輪括（<code>{...}</code>）を解析し、不足する知番の作成と引き入れを行います。<br>
+        オフにした項目は、投稿内容の書き換え・知番の作成・引き入れを行いません。
+      </p>
+    </section>
+
+    <p class="note">
+      <span class="dot" aria-hidden="true"></span>
+      dlt.kitetu.com でのみ動作します
+    </p>
+
+    <footer class="footer">
+      <a href="https://dlt.kitetu.com/" target="_blank" rel="noopener noreferrer">デライトを開く</a>
+    </footer>
+  </main>
+
+  <script src="popup.js"></script>
+</body>
+</html>

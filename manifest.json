@@ -1,0 +1,24 @@
+{
+  "manifest_version": 3,
+  "name": "Dlite Util",
+  "version": "1.3",
+  "description": "デライトの描出時に輪括を自動で引き入れる拡張機能です。",
+  "permissions": ["storage"],
+  "action": {
+    "default_title": "Dlite Util",
+    "default_popup": "popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://dlt.kitetu.com/*"],
+      "js": ["bridge.js"],
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["https://dlt.kitetu.com/*"],
+      "js": ["content.js"],
+      "world": "MAIN",
+      "run_at": "document_start"
+    }
+  ]
+}

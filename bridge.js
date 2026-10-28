@@ -1,0 +1,93 @@
+// popup の設定をページの MAIN world (content.js) に伝えるブリッジ。
+// MAIN world からは chrome.storage を直接読めないため、ISOLATED world で動かす。
+(() => {
+  "use strict";
+
+  const STORAGE_KEYS = {
+    enabled: "dltUtilEnabled",
+    knm: "dltUtilKnm",
+    dln: "dltUtilDln",
+  };
+  const LOCAL_STORAGE_KEYS = {
+    enabled: "dlt_util_enabled",
+    knm: "dlt_util_knm",
+    dln: "dlt_util_dln",
+  };
+
+  const current = {
+    enabled: true,
+    knm: true,
+    dln: true,
+  };
+
+  function apply(patch) {
+    for (const key of Object.keys(current)) {
+      if (typeof patch[key] === "boolean") {
+        current[key] = patch[key];
+      }
+    }
+
+    // 次回のページ読み込み時に content.js が同期的に読めるよう localStorage にも保存する
+    try {
+      for (const key of Object.keys(current)) {
+        localStorage.setItem(LOCAL_STORAGE_KEYS[key], current[key] ? "1" : "0");
+      }
+    } catch (error) {
+      // 保存できなくても通知は続ける
+    }
+
+    window.postMessage(
+      {
+        source: "dlt-util-bridge",
+        type: "dlt-util-state",
+        enabled: current.enabled,
+        knm: current.knm,
+        dln: current.dln,
+      },
+      "*"
+    );
+  }
+
+  chrome.storage.local.get(
+    {
+      [STORAGE_KEYS.enabled]: true,
+      [STORAGE_KEYS.knm]: true,
+      [STORAGE_KEYS.dln]: true,
+    },
+    (values) => {
+      if (chrome.runtime.lastError) {
+        console.warn("[Dlite Util] 設定を読み込めませんでした", chrome.runtime.lastError);
+        return;
+      }
+      apply({
+        enabled: values[STORAGE_KEYS.enabled] !== false,
+        knm: values[STORAGE_KEYS.knm] !== false,
+        dln: values[STORAGE_KEYS.dln] !== false,
+      });
+    }
+  );
+
+  chrome.storage.onChanged.addListener((changes, areaName) => {
+    if (areaName !== "local") return;
+
+    const patch = {};
+    for (const key of Object.keys(STORAGE_KEYS)) {
+      const change = changes[STORAGE_KEYS[key]];
+      if (change) patch[key] = change.newValue !== false;
+    }
+    if (Object.keys(patch).length > 0) apply(patch);
+  });
+
+  // content.js 側から状態を問い合わせられた場合に応答する
+  window.addEventListener("message", (event) => {
+    const data = event.data;
+    if (!data || data.source !== "dlt-util" || data.type !== "dlt-util-hello") {
+      return;
+    }
+    apply({
+      enabled: current.enabled,
+      knm: current.knm,
+      dln: current.dln,
+    });
+  });
+})();

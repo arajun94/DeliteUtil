@@ -1,0 +1,593 @@
+// Dlite Util — デライト (dlt.kitetu.com) の描出時に輪括を自動で引き入れる
+// このスクリプトはページの MAIN world で動作し、XMLHttpRequest をフックする。
+(() => {
+  "use strict";
+
+  const DLT_ORIGIN = "https://dlt.kitetu.com";
+  const ENABLED_STORAGE_KEY = "dlt_util_enabled";
+  const KNM_STORAGE_KEY = "dlt_util_knm";
+  const DLN_STORAGE_KEY = "dlt_util_dln";
+  const DEFAULT_ENABLED = true;
+
+  // 何らかの知番（EGO のみ・相対を含む）を含む輪符かどうか。
+  // 描写内の知番付き輪括はデライト本体が処理するため、拡張機能では扱わない。
+  const KNO_PATTERN =
+    /K#(?:[0-9A-Z]{1,4}(?:\/[0-9A-Z]{4}(?:-[0-9A-Z]{4})?)?|\/[0-9A-Z]{4}(?:-[0-9A-Z]{4})?)/i;
+
+  // 知名内の輪括から、引き入れ対象となる完全な知番を取り出す。
+  // 相対知番 K#/XXXX も含む（EGO のみの参照は対象外）。
+  const KNO_EXTRACT_PATTERN =
+    /K#(?:[0-9A-Z]{1,4})?\/[0-9A-Z]{4}(?:-[0-9A-Z]{4})?/i;
+
+  let enabled = load_flag(ENABLED_STORAGE_KEY);
+  let enabled_knm = load_flag(KNM_STORAGE_KEY);
+  let enabled_dln = load_flag(DLN_STORAGE_KEY);
+
+  function load_flag(key) {
+    try {
+      const value = localStorage.getItem(key);
+      return value === null ? DEFAULT_ENABLED : value === "1";
+    } catch (error) {
+      return DEFAULT_ENABLED;
+    }
+  }
+
+  function persist_flag(key, value) {
+    try {
+      localStorage.setItem(key, value ? "1" : "0");
+    } catch (error) {
+      // localStorage が使えない環境ではメモリ上だけ保持する
+    }
+  }
+
+  function set_state(data) {
+    if (typeof data.enabled === "boolean") {
+      enabled = data.enabled;
+      persist_flag(ENABLED_STORAGE_KEY, enabled);
+    }
+    if (typeof data.knm === "boolean") {
+      enabled_knm = data.knm;
+      persist_flag(KNM_STORAGE_KEY, enabled_knm);
+    }
+    if (typeof data.dln === "boolean") {
+      enabled_dln = data.dln;
+      persist_flag(DLN_STORAGE_KEY, enabled_dln);
+    }
+  }
+
+  // popup / bridge.js からの状態通知
+  window.addEventListener("message", (event) => {
+    if (event.source !== window) return;
+    const data = event.data;
+    if (!data || data.source !== "dlt-util-bridge" || data.type !== "dlt-util-state") {
+      return;
+    }
+    set_state(data);
+  });
+
+  // bridge の通知を取りこぼした場合に備えて、こちらからも状態を問い合わせる
+  window.postMessage({ source: "dlt-util", type: "dlt-util-hello" }, "*");
+
+  const XHRProto = XMLHttpRequest.prototype;
+  const originalOpen = XHRProto.open;
+  const originalSend = XHRProto.send;
+
+  XHRProto.open = function (method, url) {
+    this._dltUtilMethod = String(method || "GET").toUpperCase();
+    this._dltUtilUrl = String(url);
+    return originalOpen.apply(this, arguments);
+  };
+
+  XHRProto.send = function (body) {
+    // 全体オフ・知名/描写ともオフ・内部通信・urlencoded 以外は一切触らない
+    if (
+      !enabled ||
+      (!enabled_knm && !enabled_dln) ||
+      this._dltUtilInternal ||
+      typeof body !== "string"
+    ) {
+      return originalSend.apply(this, arguments);
+    }
+
+    let param;
+    try {
+      param = new URLSearchParams(body);
+    } catch (error) {
+      return originalSend.apply(this, arguments);
+    }
+
+    const method = this._dltUtilMethod;
+    const url = this._dltUtilUrl || "";
+    if (!is_dlt_pst(url, method, param)) {
+      return originalSend.apply(this, arguments);
+    }
+
+    // 実際に送信する時点の設定を auto_drg にも渡す
+    const options = { knm: enabled_knm, dln: enabled_dln };
+    // 投稿（queue の100ms待ちを含む）と並行して輪括の検索・作成を進める。
+    // 先に検索を開始することで、投稿直後の一覧でも新しい投稿が埋もれにくくする。
+    const kno_search_promise = search_knos(param, options).catch((error) => {
+      console.warn("[Dlite Util] 輪括の検索に失敗しました", error);
+      return [];
+    });
+
+    // 投稿完了後に自動処理を行い、その後でページ本来の onloadend を呼ぶ。
+    // （デライト本体は onloadend で一覧を再読み込みするため、順序を保つ）
+    let originalOnloadend = this.onloadend;
+    // 同じ XMLHttpRequest が使い回された場合に、以前のフックを二重に呼ばない
+    if (
+      typeof originalOnloadend === "function" &&
+      originalOnloadend._dltUtilWrapper
+    ) {
+      originalOnloadend = originalOnloadend._dltUtilOriginal;
+    }
+
+    const wrapper = function (event) {
+      const finish = () => {
+        if (typeof originalOnloadend === "function") {
+          originalOnloadend.call(this, event);
+        }
+      };
+
+      if (this.status < 200 || this.status >= 300) {
+        console.warn(
+          `[Dlite Util] 投稿が失敗したため自動処理を中止しました (HTTP ${this.status})`
+        );
+        finish();
+        return;
+      }
+
+      auto_drg(param, options, kno_search_promise)
+        .catch((error) => {
+          console.warn("[Dlite Util] 自動処理に失敗しました", error);
+        })
+        .finally(finish);
+    };
+    wrapper._dltUtilWrapper = true;
+    wrapper._dltUtilOriginal = originalOnloadend;
+    this.onloadend = wrapper;
+
+    return queue.enqueue(() => {
+      // 送信待ちの間に切り替えられた場合は、その時点の設定で本文を組み立てる
+      options.knm = enabled_knm;
+      options.dln = enabled_dln;
+
+      if (!enabled || (!options.knm && !options.dln)) {
+        return originalSend.apply(this, [body]);
+      }
+
+      const new_param = new URLSearchParams(param);
+      if (options.knm) {
+        new_param.set("knm", remove_links(param.get("knm")));
+      }
+      if (options.dln) {
+        new_param.set("dln", force_links_layer1(param.get("dln")));
+      }
+      return originalSend.apply(this, [new_param.toString()]);
+    });
+  };
+
+  async function auto_drg(param, options, search_promise) {
+    if (!enabled || (!options.knm && !options.dln)) return;
+
+    const raw_knm = param.get("knm");
+    const stripped_knm = remove_links(raw_knm);
+
+    // 知名の自動処理がオフのときは、送信した知名（波括弧を残したまま）で
+    // 投稿先を探し、見つからなければ波括弧を除いた名前でも試す。
+    const lookup_names = (options.knm ? [stripped_knm] : [raw_knm, stripped_knm])
+      .filter((name) => typeof name === "string" && name.length > 0);
+
+    // 知名がないと投稿直後の輪郭を特定できないため、同名の既存輪郭を
+    // 誤って操作しないよう中止する。
+    if (lookup_names.length === 0) {
+      console.warn(
+        "[Dlite Util] 知名がないため、投稿先を特定できず自動処理を中止しました"
+      );
+      return;
+    }
+
+    const kno_search_promise =
+      search_promise ||
+      search_knos(param, options).catch((error) => {
+        console.warn("[Dlite Util] 輪括の検索に失敗しました", error);
+        return [];
+      });
+
+    // 投稿直後の記事から、投稿先の知番と、既にサーバー側で
+    // 解釈されている輪括（知名・描写の両方）を取得する。
+    const pstd_kno_and_link_promise = get_pstd_kno_and_link(lookup_names);
+
+    const [search_links, [kno, links_kno]] = await Promise.all([
+      kno_search_promise,
+      pstd_kno_and_link_promise,
+    ]);
+
+    const kno_ego = typeof kno === "string" ? kno.split("/")[0] : "";
+    const post_ego = normalize_ego(param.get("ego"));
+
+    // 同名の他人の輪郭を拾ってしまった場合は、書き込みを行わない
+    if (kno_ego && kno_ego !== "K#" && normalize_ego(kno_ego) !== post_ego) {
+      console.warn(
+        "[Dlite Util] 投稿先の輪郭が自分のものではないため、自動処理を中止しました"
+      );
+      return;
+    }
+
+    // 相対知番 K#/XXXX は、その記事の持ち主の ego で補完する。
+    // 他利用者の絶対知番 K#ABCD/XXXX を書き換えないこと。
+    const article_ego =
+      kno_ego && kno_ego !== "K#" ? normalize_ego(kno_ego) : post_ego;
+    const pstd_links = links_kno.map((link) =>
+      complete_relative_kno(link, article_ego)
+    );
+
+    // サーバー側で既に解釈されたリンクと、拡張機能が検索・作成したリンクの
+    // 両方を引き入れる。これにより投稿直後の表示にも関係が反映される。
+    const links = Array.from(new Set([...pstd_links, ...search_links]));
+
+    if (!enabled || (!enabled_knm && !enabled_dln)) return;
+    await drg_in(kno, links);
+  }
+
+  async function search_knos(param, options) {
+    const ego = normalize_ego(param.get("ego"));
+    const name_links = [];
+    const direct_links = [];
+
+    // 知名の自動処理: 知名内の輪括を対象にする。
+    // 知名は送信時に波括弧が除かれるため、知番付きの輪括も自分で引き入れる。
+    if (options.knm) {
+      for (const link of extract_links(param.get("knm"))) {
+        const trimmed = link.trim();
+        if (!trimmed) continue;
+
+        const kno = extract_kno(trimmed);
+        if (kno) {
+          direct_links.push(complete_relative_kno(kno, ego));
+        } else if (!KNO_PATTERN.test(trimmed)) {
+          // 知番のない EGO 参照などは対象外
+          name_links.push(trimmed);
+        }
+      }
+    }
+
+    // 描写の自動処理: 名前だけの輪括を検索・作成する。
+    // 知番付きの輪括はデライト本体が処理するので対象外。
+    if (options.dln) {
+      for (const link of extract_links(param.get("dln"))) {
+        const trimmed = link.trim();
+        if (!trimmed) continue;
+        if (KNO_PATTERN.test(trimmed)) continue;
+        name_links.push(trimmed);
+      }
+    }
+
+    const resolved = await search_knos_by_knms(
+      Array.from(new Set(name_links)),
+      param
+    );
+
+    return Array.from(new Set([...direct_links, ...resolved]));
+  }
+
+  function extract_kno(str) {
+    const match = str.match(KNO_EXTRACT_PATTERN);
+    return match ? match[0] : null;
+  }
+
+  function xhrPOST(url, body, retries = 3) {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      // 拡張機能自身の通信をフック対象から外す
+      xhr._dltUtilInternal = true;
+      xhr.open("POST", url);
+
+      xhr.onloadend = () => {
+        if (xhr.status === 200) {
+          resolve(xhr);
+        } else if (xhr.status === 429 && retries > 0) {
+          retry_later(retries, () => xhrPOST(url, body, retries - 1), resolve, reject);
+        } else {
+          reject(xhr);
+        }
+      };
+      xhr.onerror = () => reject(xhr);
+      xhr.ontimeout = () => reject(xhr);
+      xhr.timeout = 15000;
+      xhr.setRequestHeader("Content-Type", "application/x-www-form-urlencoded");
+      xhr.send(body);
+    });
+  }
+
+  function xhrGET(url, retries = 3) {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr._dltUtilInternal = true;
+      xhr.open("GET", url);
+
+      xhr.onloadend = () => {
+        if (xhr.status === 200) {
+          resolve(xhr);
+        } else if (xhr.status === 429 && retries > 0) {
+          retry_later(retries, () => xhrGET(url, retries - 1), resolve, reject);
+        } else {
+          reject(xhr);
+        }
+      };
+      xhr.onerror = () => reject(xhr);
+      xhr.ontimeout = () => reject(xhr);
+      xhr.timeout = 15000;
+      xhr.send();
+    });
+  }
+
+  function retry_later(retries, request, resolve, reject) {
+    // 429 は即時再試行せず、1秒・2秒・3秒と間隔を空ける
+    const wait = 1000 * (4 - retries);
+    setTimeout(() => {
+      queue.enqueue(request).then(resolve, reject);
+    }, wait);
+  }
+
+  async function get_pstd_kno_and_link(knms) {
+    const candidates = Array.from(
+      new Set(knms.filter((knm) => typeof knm === "string" && knm.length > 0))
+    );
+    if (candidates.length === 0) {
+      throw new Error("検索する知名がありません");
+    }
+
+    for (let attempt = 0; attempt < 3; attempt++) {
+      for (const knm of candidates) {
+        try {
+          const xhr = await xhrGET(
+            `${DLT_ORIGIN}/?kw=%26${encodeURIComponent(knm)}&ls`
+          );
+          const article = parse_article(xhr.responseText);
+          if (!article) continue;
+
+          const kno = article.dataset ? article.dataset.kno : null;
+          if (!kno) continue;
+
+          const links_kno = Array.from(article.querySelectorAll(".oln"))
+            .map((e) => e.dataset.kno)
+            .filter(Boolean);
+          const links_unk = Array.from(article.querySelectorAll(".oln_unk"))
+            .map((e) => e.dataset.src)
+            .filter(Boolean);
+          return [kno, links_kno, links_unk];
+        } catch (error) {
+          // 404 などは次の候補・再試行へ
+        }
+      }
+      if (attempt < 2) await delay(300);
+    }
+
+    throw new Error(`輪郭「${candidates[0]}」の取得に失敗しました`);
+  }
+
+  function parse_article(html) {
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(html, "text/html");
+    return doc.querySelector("article");
+  }
+
+  async function search_knos_by_knms(knms, param) {
+    if (knms.length === 0) return [];
+
+    // 既存の輪郭と、新規作成した輪郭の両方を引き入れ対象に残す。
+    // （以前は1件でも未作成があると既存分の結果を捨ててしまっていた）
+    const found = new Map();
+
+    function collect(xhr, knm) {
+      if (!xhr || xhr.status !== 200) return;
+      try {
+        const kno = JSON.parse(xhr.responseText).kno;
+        if (kno) found.set(knm, kno);
+      } catch (error) {
+        console.warn("[Dlite Util] 輪括の応答を解析できませんでした", error);
+      }
+    }
+
+    let xhr_promises = knms.map((knm) =>
+      xhrGET(
+        `${DLT_ORIGIN}/?kw=%26${encodeURIComponent(remove_links(knm))}&rdr&fmt=JSON`
+      ).catch((xhr) => xhr)
+    );
+    let xhrs = await Promise.all(xhr_promises);
+    xhrs.forEach((xhr, i) => collect(xhr, knms[i]));
+
+    const unexisted_knms = xhrs
+      .map((xhr, i) => [xhr, knms[i]])
+      .filter(([xhr]) => xhr && xhr.status === 404)
+      .map(([, knm]) => knm);
+
+    if (unexisted_knms.length > 0) {
+      const ego = normalize_ego(param.get("ego"));
+      const upub = resolve_upub(param);
+      const create_unexisted_knms = unexisted_knms.map((knm) => {
+        const body = new URLSearchParams({
+          ego,
+          knm: remove_links(knm),
+          dln: "",
+          upub,
+        });
+        return xhrPOST(`${DLT_ORIGIN}/?fmt=stt`, body.toString());
+      });
+
+      // 1件の作成失敗で他の輪郭まで巻き添えにしない
+      await Promise.allSettled(create_unexisted_knms);
+
+      xhr_promises = unexisted_knms.map((knm) =>
+        xhrGET(
+          `${DLT_ORIGIN}/?kw=%26${encodeURIComponent(remove_links(knm))}&rdr&fmt=JSON`
+        ).catch((xhr) => xhr)
+      );
+      xhrs = await Promise.all(xhr_promises);
+      xhrs.forEach((xhr, i) => collect(xhr, unexisted_knms[i]));
+    }
+
+    return Array.from(found.values());
+  }
+
+  function resolve_upub(param) {
+    // 投稿時の公開設定を新しい輪郭にも引き継ぐ（0 = 公開, 14 = 未公開）。
+    // 不明な値は公開 (0) として扱う。
+    let upub = param.get("upub");
+    if (upub === null || upub === "") {
+      try {
+        upub = localStorage.getItem(`Aejs_DG_upub__${normalize_ego(param.get("ego"))}`);
+      } catch (error) {
+        upub = null;
+      }
+    }
+    return upub === "14" ? "14" : "0";
+  }
+
+  async function drg_in(kno, links) {
+    if (!kno || links.length === 0) return;
+
+    const unique_links = Array.from(
+      new Set(links.filter((link) => link && link !== kno))
+    );
+    if (unique_links.length === 0) return;
+
+    for (let i = 0; i < unique_links.length; i += 10) {
+      const body = new URLSearchParams();
+      for (let j = i; j < i + 10 && j < unique_links.length; j++) {
+        body.append("fg_drg_in", unique_links[j]);
+      }
+      body.append("bg_drg_in", kno);
+      await xhrPOST(`${DLT_ORIGIN}/?fmt=stt`, body.toString());
+    }
+  }
+
+  function is_dlt_pst(url, method, param) {
+    if (method !== "POST") return false;
+
+    let parsed;
+    try {
+      parsed = new URL(url, location.href);
+    } catch (error) {
+      return false;
+    }
+
+    return (
+      parsed.origin === location.origin &&
+      parsed.searchParams.get("fmt") === "stt" &&
+      param.get("ego") !== null &&
+      param.get("knm") !== null &&
+      param.get("dln") !== null
+    );
+  }
+
+  function extract_links(str) {
+    if (typeof str !== "string") return [];
+
+    let layer = 0;
+    let links = [];
+    let link = "";
+    for (let i = 0; i < str.length; i++) {
+      if (str[i] === "}") {
+        layer--;
+        if (layer === 0) {
+          if (link.length <= 500) links.push(link);
+          link = "";
+        }
+      }
+      if (layer > 0) {
+        link += str[i];
+      }
+      if (str[i] === "{") {
+        layer++;
+      }
+    }
+    return links;
+  }
+
+  function remove_links(str) {
+    if (typeof str !== "string") return "";
+    return str.replace(/({|})/g, "");
+  }
+
+  function force_links_layer1(str) {
+    if (typeof str !== "string") return "";
+
+    let layer = 0;
+    let new_str = "";
+    for (let i = 0; i < str.length; i++) {
+      if (str[i] === "{") {
+        layer++;
+        if (layer !== 1) {
+          continue;
+        }
+      }
+      if (str[i] === "}") {
+        layer--;
+        if (layer !== 0) {
+          continue;
+        }
+      }
+      new_str += str[i];
+    }
+    return new_str;
+  }
+
+  function normalize_ego(ego) {
+    if (!ego) return "";
+    return ego.startsWith("K#") ? ego : `K#${ego}`;
+  }
+
+  function complete_relative_kno(link, ego) {
+    if (!ego) return link;
+    return link.replace(/^K#\//, `${ego}/`);
+  }
+
+  function delay(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  // リクエストを100ms間隔で実行するやつ
+  class AsyncRateLimitedQueue {
+    constructor(interval = 100) {
+      this.queue = [];
+      this.interval = interval;
+      this.isRunning = false;
+    }
+
+    enqueue(fn) {
+      return new Promise((resolve, reject) => {
+        this.queue.push({ fn, resolve, reject });
+        this.start();
+      });
+    }
+
+    start() {
+      if (this.isRunning) return;
+      this.isRunning = true;
+
+      const process = async () => {
+        if (this.queue.length === 0) {
+          this.isRunning = false;
+          return;
+        }
+
+        const { fn, resolve, reject } = this.queue.shift();
+
+        try {
+          const result = await fn();
+          resolve(result);
+        } catch (e) {
+          reject(e);
+        }
+
+        setTimeout(process, this.interval);
+      };
+
+      process();
+    }
+  }
+
+  const queue = new AsyncRateLimitedQueue(100);
+})();
