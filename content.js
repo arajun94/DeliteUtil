@@ -603,6 +603,60 @@
     return el && el.dataset.kno ? el.dataset.kno : null;
   }
 
+  function get_memo_edit_context(kno) {
+    const nodes = Array.from(
+      document.querySelectorAll(
+        "article.mg.oln[data-kno], .mg.oln[data-kno], div.hng .mg[data-kno]"
+      )
+    );
+    const article =
+      nodes.find((el) => normalize_kno(el.dataset.kno) === kno) || null;
+
+    if (!article) {
+      return { knm: "", hdg_lvl_bs: 1 };
+    }
+
+    const knm_el = article.querySelector(".ikon .knm");
+    const knm = knm_el
+      ? knm_el.hasAttribute("data-src")
+        ? knm_el.getAttribute("data-src")
+        : knm_el.textContent || ""
+      : "";
+
+    const icon = article.querySelector(".ikon");
+    const hdg_lvl_bs =
+      icon && icon.tagName && icon.tagName.toLowerCase() === "h2" ? 2 : 1;
+
+    return { knm: String(knm).trim(), hdg_lvl_bs };
+  }
+
+  async function post_name_edit(base, ego_kno, knm) {
+    const body = new URLSearchParams({ ego: ego_kno, knm });
+    await xhrPOST(`${base}?knm&fmt=HTML`, body.toString());
+  }
+
+  async function try_body_edit(base, ego_kno, knm, preferred_hdg) {
+    // hdg_lvl_bs は表示階層によって 1/2 が変わるため、404 の場合はもう一方も試す
+    const levels = preferred_hdg === 2 ? [2, 1] : [1, 2];
+    let last_error = null;
+
+    for (const level of levels) {
+      try {
+        const body = new URLSearchParams({ ego: ego_kno, knm, dln: "" });
+        await xhrPOST(
+          `${base}?dln&fmt=HTML&hdg_lvl_bs=${level}`,
+          body.toString()
+        );
+        return;
+      } catch (error) {
+        last_error = error;
+        if (!(error && error.status === 404)) break;
+      }
+    }
+
+    throw last_error || new Error("描写の更新に失敗しました");
+  }
+
   async function handle_delete(kno) {
     try {
       const target = normalize_kno(kno);
@@ -619,13 +673,52 @@
       const [ego_part, id] = target.replace(/^K#/, "").split("/");
       const ego_kno = `K#${ego_part}`;
       const base = `${DLT_ORIGIN}/KNo.${ego_part}/${id}`;
+      const context = get_memo_edit_context(target);
+      const original_name = context.knm;
+      let working_name = original_name;
+      let temp_name_set = false;
 
       // デライトに完全削除はないため、知名と描写を空にして非表示化する。
-      const name_body = new URLSearchParams({ ego: ego_kno, knm: "" });
-      await xhrPOST(`${base}?knm&fmt=HTML`, name_body.toString());
+      // 知名を先に空にすると描写編集が404になるため、描写を先に処理する。
+      // 既に知名が空の場合は、描写編集のために一時的な知名を付ける。
+      if (!working_name) {
+        await post_name_edit(base, ego_kno, NAMELESS_MARKER);
+        working_name = NAMELESS_MARKER;
+        temp_name_set = true;
+      }
 
-      const dln_body = new URLSearchParams({ ego: ego_kno, knm: "", dln: "" });
-      await xhrPOST(`${base}?dln&fmt=HTML&hdg_lvl_bs=1`, dln_body.toString());
+      try {
+        await try_body_edit(base, ego_kno, working_name, context.hdg_lvl_bs);
+      } catch (error) {
+        if (!(error && error.status === 404) || temp_name_set) {
+          if (temp_name_set) {
+            try {
+              await post_name_edit(base, ego_kno, original_name);
+            } catch (restore_error) {
+              console.warn("[Dlite Util] 知名の復元に失敗しました", restore_error);
+            }
+          }
+          throw error;
+        }
+
+        // 知名はあるが描写編集が404になる場合も、一時的な知名で再試行する。
+        await post_name_edit(base, ego_kno, NAMELESS_MARKER);
+        working_name = NAMELESS_MARKER;
+        temp_name_set = true;
+
+        try {
+          await try_body_edit(base, ego_kno, working_name, context.hdg_lvl_bs);
+        } catch (retry_error) {
+          try {
+            await post_name_edit(base, ego_kno, original_name);
+          } catch (restore_error) {
+            console.warn("[Dlite Util] 知名の復元に失敗しました", restore_error);
+          }
+          throw retry_error;
+        }
+      }
+
+      await post_name_edit(base, ego_kno, "");
 
       alert("削除（非表示化）しました。ページを再読み込みします。");
       location.reload();
