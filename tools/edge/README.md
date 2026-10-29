@@ -31,10 +31,12 @@ powershell.exe -NoProfile -Command "python C:\Users\arajun\AppData\Local\DliteAu
 
 表示された Edge ウィンドウでデライトに手動でログインしてください。ログインを検出するとスクリプトは終了します（最大10分待機）。
 
-- 専用プロファイル: `C:\Users\arajun\AppData\Local\DliteAutomation\EdgeProfile`
+- 専用プロファイル: `C:\Users\arajun\AppData\Local\DliteAutomation\TestAccountProfile`
 - ステータス: `C:\Users\arajun\AppData\Local\DliteAutomation\status.json`
 
 ログインセッションは専用プロファイルに保存されます。通常の Edge の Cookie やプロファイルは使用しません。
+
+**テスト用アカウントの資格情報は `references/test-account.local.md`（スキル側のローカル秘密ファイル）に保存されています。テスト用輪郭は必ず `upub=14`（未公開）で描出してください。**
 
 ## 状態確認
 
@@ -48,6 +50,17 @@ powershell.exe -NoProfile -Command "python C:\Users\arajun\AppData\Local\DliteAu
 - ログイン中の ego（`#ego[data-kno]`）
 - 拡張機能の有効状態（`localStorage.dlt_util_enabled`）
 - ページタイトル
+
+## テスト用輪郭の描出（必ず未公開）
+
+```bash
+powershell.exe -NoProfile -Command "python C:\Users\arajun\AppData\Local\DliteAutomation\edge_automation.py draw"
+```
+
+- 作成フォームで `upub_14` を選択
+- ネットワークレベルで `POST /?fmt=stt` を検査し、`upub=14` 以外の作成リクエストは**中断**します
+- 成功時は新しい輪郭の知番・知名・描写を JSON で出力し、`status.json` に保存します
+- テスト用の非機密な内容だけを使用してください
 
 ## 削除（非表示化）の自動テスト
 

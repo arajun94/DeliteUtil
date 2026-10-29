@@ -12,6 +12,7 @@ import os
 import sys
 import time
 from pathlib import Path
+from urllib.parse import parse_qs
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -23,7 +24,7 @@ BASE = "https://dlt.kitetu.com"
 LOCAL = Path(os.environ.get("LOCALAPPDATA", r"C:\Users\arajun\AppData\Local"))
 ROOT = LOCAL / "DliteAutomation"
 EXT = Path(os.environ.get("DLT_EXT_DIR", str(ROOT / "extension")))
-PROFILE = Path(os.environ.get("DLT_EDGE_PROFILE", str(ROOT / "EdgeProfile")))
+PROFILE = Path(os.environ.get("DLT_EDGE_PROFILE", str(ROOT / "TestAccountProfile")))
 STATUS = Path(os.environ.get("DLT_EDGE_STATUS", str(ROOT / "status.json")))
 
 
@@ -90,6 +91,86 @@ def cmd_login(args) -> None:
         context.close()
 
 
+def cmd_register(args) -> None:
+    import secrets
+
+    password = secrets.token_urlsafe(24)
+    result_path = ROOT / "registration.json"
+
+    with sync_playwright() as p:
+        context = launch(p)
+        page = first_page(context)
+        page.goto(BASE + "/", wait_until="domcontentloaded")
+        page.wait_for_selector("#fld_kno", timeout=15000)
+        page.wait_for_function(
+            "() => (document.querySelector('#fld_kno')?.value || '').length > 0",
+            timeout=15000,
+        )
+
+        candidate = page.input_value("#fld_kno").strip()
+        page.fill("#fld_pw_new", password)
+        page.fill("#fld_pw_cfm", password)
+        page.wait_for_function(
+            "() => { const b = document.querySelector('#btn_lgi'); return !!b && !b.disabled; }",
+            timeout=10000,
+        )
+
+        try:
+            with page.expect_navigation(timeout=30000):
+                page.click("#btn_lgi")
+        except PlaywrightTimeoutError:
+            pass
+
+        page.wait_for_timeout(2500)
+        body_text = page.inner_text("body")[:1500]
+        title = page.title()
+
+        # 登録後のセッションを確認するため、いったんトップへ戻る。
+        page.goto(BASE + "/", wait_until="domcontentloaded")
+        page.wait_for_timeout(1500)
+        ego = page.evaluate(
+            "() => document.querySelector('#ego')?.dataset.kno || null"
+        )
+        has_draw = page.query_selector("a#sgn_drw") is not None
+        registered = bool(ego) or has_draw
+        ego_plain = candidate[2:] if candidate.startswith("K#") else candidate
+
+        if registered and not ego:
+            ego = f"K#{ego_plain}"
+        if not registered:
+            ego = None
+
+        data = {
+            "state": "registered" if registered else "register_failed",
+            "ego": ego,
+            "candidate": candidate,
+            "kno": f"KNo.{ego_plain}" if registered else None,
+            "password": password,
+            "url": page.url,
+            "title": title,
+            "body_text": body_text,
+            "created_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        }
+        result_path.write_text(
+            json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        print(
+            json.dumps(
+                {
+                    "state": data["state"],
+                    "ego": data["ego"],
+                    "kno": data["kno"],
+                    "url": data["url"],
+                    "title": data["title"],
+                    "registration_file": str(result_path),
+                },
+                ensure_ascii=False,
+            )
+        )
+        write_status(state=data["state"], ego=data["ego"], kno=data["kno"])
+        context.close()
+
+
 def ensure_extension(page) -> None:
     try:
         page.wait_for_function(
@@ -120,6 +201,117 @@ def cmd_check(args) -> None:
         )
         print(json.dumps(info, ensure_ascii=False, indent=2))
         write_status(state="check", **info)
+        context.close()
+
+
+def cmd_draw(args) -> None:
+    """Draw a test memo. The network guard rejects any create without upub=14."""
+    with sync_playwright() as p:
+        context = launch(p)
+        page = first_page(context)
+        creates: list[dict] = []
+        blocked: list[str] = []
+
+        def handle_route(route):
+            request = route.request
+            if (
+                request.method == "POST"
+                and "fmt=stt" in request.url
+                and (request.post_data or "")
+            ):
+                params = parse_qs(request.post_data or "")
+                # 引き入れ (fg_drg_in/bg_drg_in) は作成ではないので対象外
+                if not params.get("fg_drg_in") and "knm" in params:
+                    creates.append(params)
+                    if params.get("upub") != ["14"]:
+                        blocked.append(request.post_data or "")
+                        route.abort()
+                        return
+            route.continue_()
+
+        page.route("**/*", handle_route)
+        page.goto(BASE + "/", wait_until="domcontentloaded")
+        page.wait_for_timeout(1500)
+
+        ego = page.evaluate(
+            "() => document.querySelector('#ego')?.dataset.kno || null"
+        )
+        if not ego:
+            print("LOGIN_REQUIRED")
+            write_status(state="draw_login_required")
+            context.close()
+            return
+        ego_plain = ego[2:] if ego.startswith("K#") else ego
+
+        page.click("a#sgn_drw")
+        page.wait_for_selector("#drw input.knm", timeout=10000)
+        page.fill("#drw input.knm", args.name)
+        page.fill("#drw textarea.src", args.dln)
+
+        # 可視性ボタンは通常ミニ表示で隠れているため、公式クライアントの
+        # set_upub(14) を使う。使えない場合は .seld クラスを直接付け替える。
+        page.evaluate(
+            """() => {
+                try {
+                    if (typeof ae !== 'undefined' && ae.DG?.main?.own_oln_new) {
+                        ae.DG.main.own_oln_new.set_upub(14);
+                        return true;
+                    }
+                } catch (e) {}
+                const upub = document.querySelector('#drw .upub');
+                if (!upub) return false;
+                upub.querySelectorAll('button').forEach(b => b.classList.remove('seld'));
+                const privateBtn = upub.querySelector('.upub_14');
+                if (!privateBtn) return false;
+                privateBtn.classList.add('seld');
+                return true;
+            }"""
+        )
+        page.wait_for_timeout(300)
+
+        selected_value = page.evaluate(
+            "() => document.querySelector('#drw .upub .seld')?.value || null"
+        )
+        if selected_value != "14":
+            print("UPUB14_NOT_SELECTED", selected_value)
+            write_status(state="draw_upub_not_selected", value=selected_value)
+            context.close()
+            return
+
+        page.click("#drw button.sv")
+        page.wait_for_timeout(args.wait * 1000)
+        try:
+            page.wait_for_load_state("domcontentloaded", timeout=15000)
+        except PlaywrightTimeoutError:
+            pass
+
+        if blocked:
+            print("BLOCKED_NON_PRIVATE_CREATE", blocked[:3])
+            write_status(state="draw_blocked", blocked=blocked)
+            context.close()
+            return
+
+        page.goto(BASE + "/?kw=K%23" + ego_plain, wait_until="domcontentloaded")
+        page.wait_for_timeout(2000)
+        memo = page.evaluate(
+            """() => {
+                const a = document.querySelector('article.mg.oln[data-kno]');
+                return a ? {
+                    kno: a.dataset.kno,
+                    knm: a.querySelector('.ikon .knm')?.getAttribute('data-src')
+                        ?? a.querySelector('.ikon .knm')?.textContent ?? null,
+                    dln: a.querySelector('.dln')?.getAttribute('data-src')
+                        ?? a.querySelector('.dln')?.textContent ?? null
+                } : null;
+            }"""
+        )
+        print("CREATES:", len(creates), "upub:", [c.get("upub") for c in creates])
+        print("MEMO:", json.dumps(memo, ensure_ascii=False))
+        write_status(
+            state="draw_done",
+            memo=memo,
+            create_upubs=[c.get("upub") for c in creates],
+        )
         context.close()
 
 
@@ -201,9 +393,30 @@ def main() -> None:
     p_login.add_argument("--timeout", type=int, default=600)
     p_login.set_defaults(func=cmd_login)
 
+    p_register = sub.add_parser(
+        "register",
+        help="create a throwaway test account (all test posts must use upub=14)",
+    )
+    p_register.set_defaults(func=cmd_register)
+
     p_check = sub.add_parser("check", help="open a page and print extension/login state")
     p_check.add_argument("--url", default=BASE + "/")
     p_check.set_defaults(func=cmd_check)
+
+    p_draw = sub.add_parser(
+        "draw",
+        help="draw a test memo; refuses any request whose upub is not 14",
+    )
+    p_draw.add_argument(
+        "--name",
+        default="Dlite Util テスト " + time.strftime("%Y-%m-%d %H:%M:%S"),
+    )
+    p_draw.add_argument(
+        "--dln",
+        default="Dlite Util の自動テスト用輪郭です（未公開）。",
+    )
+    p_draw.add_argument("--wait", type=int, default=20)
+    p_draw.set_defaults(func=cmd_draw)
 
     p_delete = sub.add_parser("delete", help="trigger the delete button flow on a memo page")
     p_delete.add_argument("--url", required=True)
