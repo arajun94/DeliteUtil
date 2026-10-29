@@ -263,6 +263,58 @@ body {
   transform: translateX(14px);
 }
 
+.delete-card {
+  margin-top: 12px;
+}
+
+#delete-info[data-state="off"] {
+  color: var(--off);
+}
+
+.delete-desc {
+  margin: 8px 0 10px;
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1.55;
+}
+
+.danger-btn {
+  width: 100%;
+  padding: 9px 10px;
+  border: 1px solid rgba(190, 60, 60, 0.35);
+  border-radius: 8px;
+  background: rgba(190, 60, 60, 0.08);
+  color: #b23b3b;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+}
+
+.danger-btn:hover:not(:disabled) {
+  background: rgba(190, 60, 60, 0.16);
+  border-color: rgba(190, 60, 60, 0.55);
+}
+
+.danger-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+@media (prefers-color-scheme: dark) {
+  .danger-btn {
+    border-color: rgba(240, 138, 138, 0.35);
+    background: rgba(240, 138, 138, 0.08);
+    color: #f08a8a;
+  }
+
+  .danger-btn:hover:not(:disabled) {
+    background: rgba(240, 138, 138, 0.16);
+    border-color: rgba(240, 138, 138, 0.55);
+  }
+}
+
 .note {
   display: flex;
   align-items: center;

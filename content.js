@@ -69,10 +69,13 @@
   window.addEventListener("message", (event) => {
     if (event.source !== window) return;
     const data = event.data;
-    if (!data || data.source !== "dlt-util-bridge" || data.type !== "dlt-util-state") {
-      return;
+    if (!data || data.source !== "dlt-util-bridge") return;
+
+    if (data.type === "dlt-util-state") {
+      set_state(data);
+    } else if (data.type === "dlt-util-delete") {
+      handle_delete(data.kno);
     }
-    set_state(data);
   });
 
   // bridge の通知を取りこぼした場合に備えて、こちらからも状態を問い合わせる
@@ -571,6 +574,71 @@
       // eval が使えない環境では window.ae にフォールバック
     }
     return window.ae || null;
+  }
+
+  function normalize_kno(kno) {
+    if (typeof kno !== "string") return null;
+    const match = kno.match(/^K#([0-9A-Z]+)\/([0-9A-Z-]+)$/i);
+    if (!match) return null;
+    return `K#${match[1].toUpperCase()}/${match[2].toUpperCase()}`;
+  }
+
+  function get_current_ego() {
+    const delite = get_delite_ae();
+    try {
+      if (delite && delite.DG && delite.DG.main && delite.DG.main.ego) {
+        const ego = delite.DG.main.ego();
+        if (ego && ego.kno && typeof ego.kno.s === "function") {
+          return ego.kno.s();
+        }
+        if (ego && typeof ego.s === "function") {
+          return ego.s();
+        }
+      }
+    } catch (error) {
+      // #ego にフォールバック
+    }
+
+    const el = document.querySelector("#ego[data-kno]");
+    return el && el.dataset.kno ? el.dataset.kno : null;
+  }
+
+  async function handle_delete(kno) {
+    try {
+      const target = normalize_kno(kno);
+      if (!target) throw new Error("対象の輪郭を特定できません");
+
+      const ego = normalize_ego(get_current_ego());
+      if (!ego) throw new Error("ログイン状態を確認できません");
+
+      const target_ego = target.split("/")[0];
+      if (normalize_ego(target_ego) !== ego) {
+        throw new Error("自分の輪郭ではありません");
+      }
+
+      const [ego_part, id] = target.replace(/^K#/, "").split("/");
+      const ego_kno = `K#${ego_part}`;
+      const base = `${DLT_ORIGIN}/KNo.${ego_part}/${id}`;
+
+      // デライトに完全削除はないため、知名と描写を空にして非表示化する。
+      const name_body = new URLSearchParams({ ego: ego_kno, knm: "" });
+      await xhrPOST(`${base}?knm&fmt=HTML`, name_body.toString());
+
+      const dln_body = new URLSearchParams({ ego: ego_kno, knm: "", dln: "" });
+      await xhrPOST(`${base}?dln&fmt=HTML&hdg_lvl_bs=1`, dln_body.toString());
+
+      alert("削除（非表示化）しました。ページを再読み込みします。");
+      location.reload();
+    } catch (error) {
+      console.warn("[Dlite Util] 削除に失敗しました", error);
+      const detail =
+        error && error.message
+          ? error.message
+          : error && error.status
+            ? `HTTP ${error.status}`
+            : "不明なエラー";
+      alert(`削除に失敗しました: ${detail}`);
+    }
   }
 
   function is_blank_oln(oln) {

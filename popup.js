@@ -15,6 +15,9 @@
   const status = document.getElementById("status");
   const options = document.getElementById("options");
   const hint = document.getElementById("hint");
+  const deleteButton = document.getElementById("delete-current");
+  const deleteInfo = document.getElementById("delete-info");
+  const deleteResult = document.getElementById("delete-result");
 
   const state = {
     enabled: true,
@@ -30,6 +33,10 @@
     dln: false,
     nameless: false,
   };
+
+  let deleteArmed = false;
+  let deleteArmTimer = null;
+  const DELETE_LABEL = "この輪郭を削除（非表示化）";
 
   function render() {
     toggle.checked = state.enabled;
@@ -138,6 +145,128 @@
     if (changed) render();
   });
 
+  function get_active_tab(callback) {
+    chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+      callback(tabs && tabs[0] ? tabs[0] : null);
+    });
+  }
+
+  function render_delete_info(info) {
+    const canDelete = !!(info && info.canDelete);
+    deleteButton.disabled = !canDelete;
+    deleteArmed = false;
+    clearTimeout(deleteArmTimer);
+    deleteButton.textContent = DELETE_LABEL;
+    deleteResult.hidden = true;
+    deleteResult.textContent = "";
+
+    if (!info) {
+      deleteInfo.textContent = "対象を確認できません";
+      deleteInfo.dataset.state = "off";
+      return;
+    }
+
+    if (!info.kno) {
+      deleteInfo.textContent = info.reason || "輪郭ページを開いてください";
+      deleteInfo.dataset.state = "off";
+      return;
+    }
+
+    if (info.own === false) {
+      deleteInfo.textContent = "自分の輪郭ではありません";
+      deleteInfo.dataset.state = "off";
+      return;
+    }
+
+    deleteInfo.textContent =
+      info.kno + (info.own === null ? "（ページ側で確認）" : "");
+    deleteInfo.dataset.state = "on";
+  }
+
+  function query_delete_info() {
+    get_active_tab((tab) => {
+      if (!tab || tab.id === undefined) {
+        render_delete_info({ canDelete: false, reason: "タブを確認できません" });
+        return;
+      }
+
+      chrome.tabs.sendMessage(
+        tab.id,
+        { source: "dlt-util-popup", type: "dlt-util-delete-info" },
+        (info) => {
+          if (chrome.runtime.lastError || !info) {
+            render_delete_info({
+              canDelete: false,
+              reason: "デライトの輪郭ページを開いてください",
+            });
+            return;
+          }
+          render_delete_info(info);
+        }
+      );
+    });
+  }
+
+  deleteButton.addEventListener("click", () => {
+    if (deleteButton.disabled) return;
+
+    // ポップアップ内の confirm() は環境によって閉じられることがあるため、
+    // 2回クリックによる確認にする。
+    if (!deleteArmed) {
+      deleteArmed = true;
+      deleteButton.textContent = "もう一度クリックで削除（非表示化）";
+      deleteResult.hidden = false;
+      deleteResult.textContent =
+        "知名と描写を空にします。元に戻せません。もう一度クリックしてください。";
+      clearTimeout(deleteArmTimer);
+      deleteArmTimer = setTimeout(() => {
+        deleteArmed = false;
+        deleteButton.textContent = DELETE_LABEL;
+        deleteResult.hidden = true;
+        deleteResult.textContent = "";
+      }, 5000);
+      return;
+    }
+
+    clearTimeout(deleteArmTimer);
+    deleteArmed = false;
+    deleteButton.textContent = DELETE_LABEL;
+    deleteButton.disabled = true;
+    deleteResult.hidden = false;
+    deleteResult.textContent = "実行しています...";
+
+    get_active_tab((tab) => {
+      if (!tab || tab.id === undefined) {
+        deleteResult.textContent = "タブを確認できません";
+        deleteButton.disabled = false;
+        return;
+      }
+
+      chrome.tabs.sendMessage(
+        tab.id,
+        { source: "dlt-util-popup", type: "dlt-util-delete-current" },
+        (res) => {
+          if (chrome.runtime.lastError || !res) {
+            deleteResult.textContent =
+              "実行できませんでした。デライトの輪郭ページで再試行してください。";
+            deleteButton.disabled = false;
+            return;
+          }
+
+          if (!res.ok) {
+            deleteResult.textContent = res.reason || "実行できませんでした";
+            deleteButton.disabled = false;
+            return;
+          }
+
+          deleteResult.textContent =
+            "実行しました。ページ側で確認後、再読み込みします。";
+        }
+      );
+    });
+  });
+
   // 非同期の読み込みを待たずに既定値を表示しておく
   render();
+  query_delete_info();
 })();
