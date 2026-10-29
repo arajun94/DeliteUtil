@@ -1,0 +1,73 @@
+# Windows Edge 自動操作
+
+Windows 側の Python + Playwright で、**専用プロファイルの Microsoft Edge** を操作するための開発用ハーネスです。通常の Edge プロファイルには触れません。
+
+## 前提
+
+- Windows に Microsoft Edge がインストールされている
+- Windows 側の Python 3.11 以降
+- Windows 側に Playwright がインストール済み
+
+```powershell
+python -m pip install --user playwright
+```
+
+`channel="msedge"` を使うため、Playwright 用のブラウザ本体は不要です。
+
+## 初回セットアップ
+
+WSL 側で拡張機能とスクリプトを Windows にコピーします。
+
+```bash
+cd /home/arajun/dlt_util
+bash tools/edge/sync.sh
+```
+
+次に、WSL から Windows Python でログイン用スクリプトを起動します。
+
+```bash
+powershell.exe -NoProfile -Command "python C:\Users\arajun\AppData\Local\DliteAutomation\edge_automation.py login"
+```
+
+表示された Edge ウィンドウでデライトに手動でログインしてください。ログインを検出するとスクリプトは終了します（最大10分待機）。
+
+- 専用プロファイル: `C:\Users\arajun\AppData\Local\DliteAutomation\EdgeProfile`
+- ステータス: `C:\Users\arajun\AppData\Local\DliteAutomation\status.json`
+
+ログインセッションは専用プロファイルに保存されます。通常の Edge の Cookie やプロファイルは使用しません。
+
+## 状態確認
+
+```bash
+powershell.exe -NoProfile -Command "python C:\Users\arajun\AppData\Local\DliteAutomation\edge_automation.py check --url https://dlt.kitetu.com/"
+```
+
+以下を JSON で出力します。
+
+- 現在の URL
+- ログイン中の ego（`#ego[data-kno]`）
+- 拡張機能の有効状態（`localStorage.dlt_util_enabled`）
+- ページタイトル
+
+## 削除（非表示化）の自動テスト
+
+対象の輪郭ページを指定して実行します。
+
+```bash
+powershell.exe -NoProfile -Command "python C:\Users\arajun\AppData\Local\DliteAutomation\edge_automation.py delete --url https://dlt.kitetu.com/KNo.0D05/5D77"
+```
+
+このコマンドはポップアップをクリックする代わりに、ページ内の拡張機能へ削除コマンドを送り、削除（非表示化）処理を実行します。
+
+- ダイアログ（成功・失敗の `alert`）を自動で承認
+- 実行前後の知名・描写を JSON で出力
+- 結果は `status.json` にも保存
+
+ポップアップUI自体（2回クリック確認）は手動で確認してください。中核の削除処理はこのコマンドで自動テストできます。
+
+## 注意
+
+- 拡張機能を変更したら、毎回 `bash tools/edge/sync.sh` で Windows 側へコピーし、Edge を再起動してください。アンパック拡張は自動リロードされません。
+- 専用プロファイルにはデライトのログイン Cookie が保存されます。ローカルPC外には共有しないでください。
+- このディレクトリは拡張機能本体には含まれません（`manifest.json` から参照されません）。
+- Playwright の `channel="msedge"` は Windows のシステム Edge を起動します。WSL 側の Chromium ではありません。
