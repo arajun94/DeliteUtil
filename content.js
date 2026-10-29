@@ -78,6 +78,10 @@
   // bridge の通知を取りこぼした場合に備えて、こちらからも状態を問い合わせる
   window.postMessage({ source: "dlt-util", type: "dlt-util-hello" }, "*");
 
+  // 公式UIは知名・描写が両方空だと「何か書いて下さい」で止める。
+  // 無名無描写機能が有効なときだけ、そのチェックを回避する。
+  start_nameless_ui_patch();
+
   const XHRProto = XMLHttpRequest.prototype;
   const originalOpen = XHRProto.open;
   const originalSend = XHRProto.send;
@@ -107,9 +111,16 @@
       return originalSend.apply(this, arguments);
     }
 
-    // 無名無描写輪郭: 知名の特殊名を空の知名・空の描写に置き換える。
-    // 引き入れ対象の輪括はないため、検索や自動引き入れは行わない。
-    if (enabled_nameless && is_nameless_name(param.get("knm"))) {
+    // 無名無描写輪郭: 知名の特殊名、または知名・描写とも空の場合に、
+    // 両方を空にして描出する。引き入れ対象の輪括はないため検索も行わない。
+    const knm_value = param.get("knm");
+    const dln_value = param.get("dln");
+    const is_nameless =
+      enabled_nameless &&
+      (is_nameless_name(knm_value) ||
+        (is_blank_string(knm_value) && is_blank_string(dln_value)));
+
+    if (is_nameless) {
       console.info("[Dlite Util] 無名無描写輪郭として描出します");
       // ページ本来の onloadend はそのまま残す（一覧の再読み込みを妨げない）
       return queue.enqueue(() => {
@@ -541,6 +552,80 @@
     if (typeof knm !== "string") return false;
     const name = knm.trim();
     return name === NAMELESS_MARKER || remove_links(name).trim() === NAMELESS_MARKER;
+  }
+
+  function is_blank_string(value) {
+    return typeof value === "string" && value.trim() === "";
+  }
+
+  function get_delite_ae() {
+    try {
+      if (typeof ae !== "undefined" && ae) return ae;
+    } catch (error) {
+      // ae の初期化前（TDZ）など
+    }
+    try {
+      const from_eval = window.eval("typeof ae !== 'undefined' ? ae : null");
+      if (from_eval) return from_eval;
+    } catch (error) {
+      // eval が使えない環境では window.ae にフォールバック
+    }
+    return window.ae || null;
+  }
+
+  function is_blank_oln(oln) {
+    try {
+      const knm = typeof oln.knm === "function" ? oln.knm() : "";
+      const dln = typeof oln.dln === "function" ? oln.dln() : "";
+      return is_blank_string(knm) && is_blank_string(dln);
+    } catch (error) {
+      return false;
+    }
+  }
+
+  function install_nameless_ui_patch() {
+    const delite = get_delite_ae();
+    if (!delite || !delite.DG || !delite.DG.main) return false;
+
+    const main = delite.DG.main;
+    if (typeof main.drw !== "function") return false;
+    if (main._dltUtilNamelessPatched) return true;
+
+    const original = main.drw;
+    const wrapper = function (oln) {
+      if (!oln && enabled && enabled_nameless) {
+        const candidate = this.own_oln_new;
+        if (candidate && is_blank_oln(candidate)) {
+          // 引数付きで呼ぶと、公式UIの「何か書いて下さい」チェックを通らずに
+          // 通常の描出フローへ進める。
+          return original.call(this, candidate);
+        }
+      }
+      return original.apply(this, arguments);
+    };
+
+    try {
+      main.drw = wrapper;
+      main._dltUtilNamelessPatched = true;
+    } catch (error) {
+      return false;
+    }
+    return true;
+  }
+
+  function start_nameless_ui_patch() {
+    if (install_nameless_ui_patch()) return;
+
+    const timer = setInterval(() => {
+      if (install_nameless_ui_patch()) {
+        clearInterval(timer);
+      }
+    }, 250);
+    const timeout = setTimeout(() => clearInterval(timer), 30000);
+
+    // テスト環境でタイマーがプロセスを止めないようにする
+    if (typeof timer.unref === "function") timer.unref();
+    if (typeof timeout.unref === "function") timeout.unref();
   }
 
   function force_links_layer1(str) {
