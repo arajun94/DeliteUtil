@@ -36,7 +36,7 @@
 
   let deleteArmed = false;
   let deleteArmTimer = null;
-  const DELETE_LABEL = "この輪郭を削除（非表示化）";
+  const DELETE_LABEL = "この輪郭を削除";
 
   function render() {
     toggle.checked = state.enabled;
@@ -214,10 +214,10 @@
     // 2回クリックによる確認にする。
     if (!deleteArmed) {
       deleteArmed = true;
-      deleteButton.textContent = "もう一度クリックで削除（非表示化）";
+      deleteButton.textContent = "もう一度クリックで削除";
       deleteResult.hidden = false;
       deleteResult.textContent =
-        "知名と描写を空にします。元に戻せません。もう一度クリックしてください。";
+        "知名と描写を空にして輪郭を削除します。元に戻せません。もう一度クリックしてください。";
       clearTimeout(deleteArmTimer);
       deleteArmTimer = setTimeout(() => {
         deleteArmed = false;
@@ -259,8 +259,7 @@
             return;
           }
 
-          deleteResult.textContent =
-            "実行しました。ページ側で確認後、再読み込みします。";
+          deleteResult.textContent = "実行しました。ページ側で削除します。";
         }
       );
     });

@@ -62,18 +62,19 @@ powershell.exe -NoProfile -Command "python C:\Users\arajun\AppData\Local\DliteAu
 - 成功時は新しい輪郭の知番・知名・描写を JSON で出力し、`status.json` に保存します
 - テスト用の非機密な内容だけを使用してください
 
-## 削除（非表示化）の自動テスト
+## 輪郭削除の自動テスト
 
 対象の輪郭ページを指定して実行します。
 
 ```bash
-powershell.exe -NoProfile -Command "python C:\Users\arajun\AppData\Local\DliteAutomation\edge_automation.py delete --url https://dlt.kitetu.com/KNo.0D05/5D77"
+powershell.exe -NoProfile -Command "python C:\Users\arajun\AppData\Local\DliteAutomation\edge_automation.py delete --url https://dlt.kitetu.com/KNo.CA3F/<ID>"
 ```
 
-このコマンドはポップアップをクリックする代わりに、ページ内の拡張機能へ削除コマンドを送り、削除（非表示化）処理を実行します。
+このコマンドはポップアップをクリックする代わりに、ページ内の拡張機能へ削除コマンドを送ります。拡張機能は公式クライアントと同じく、知名・描写を同時に空にした1回の描写編集で輪郭を削除します。
 
 - ダイアログ（成功・失敗の `alert`）を自動で承認
-- 実行前後の知名・描写を JSON で出力
+- 実行前の知名・描写を JSON で出力
+- 削除後の `?fmt=JSON` ステータスを出力（**404 なら削除成功**）
 - 結果は `status.json` にも保存
 
 ポップアップUI自体（2回クリック確認）は手動で確認してください。中核の削除処理はこのコマンドで自動テストできます。

@@ -359,7 +359,7 @@ def cmd_delete(args) -> None:
             before["kno"],
         )
 
-        # 編集リクエスト + alert + reload を待つ
+        # 削除リクエスト + alert + 一覧への遷移を待つ
         page.wait_for_timeout(args.wait * 1000)
         try:
             page.wait_for_load_state("domcontentloaded", timeout=15000)
@@ -367,18 +367,18 @@ def cmd_delete(args) -> None:
             pass
         page.wait_for_timeout(1000)
 
+        memo_json_url = before["url"].split("?")[0] + "?fmt=JSON"
         after = page.evaluate(
-            """() => {
-                const article = document.querySelector('article.mg.oln[data-kno]');
+            """async (url) => {
+                const r = await fetch(url, {credentials: 'include'});
                 return {
-                    url: location.href,
+                    page_url: location.href,
                     ego: document.querySelector('#ego')?.dataset.kno || null,
-                    knm_src: article?.querySelector('.ikon .knm')?.getAttribute('data-src') ?? null,
-                    knm_text: article?.querySelector('.ikon .knm')?.textContent ?? null,
-                    dln_src: article?.querySelector('.dln')?.getAttribute('data-src') ?? null,
-                    dln_text: article?.querySelector('.dln')?.textContent ?? null
+                    memo_status: r.status,
+                    memo_text: (await r.text()).slice(0, 200)
                 };
-            }"""
+            }""",
+            memo_json_url,
         )
         print("AFTER:", json.dumps(after, ensure_ascii=False, indent=2))
         write_status(state="delete_done", before=before, after=after, dialogs=dialogs)
