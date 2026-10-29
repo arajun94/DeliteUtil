@@ -28,6 +28,8 @@
   let enabled_knm = load_flag(KNM_STORAGE_KEY);
   let enabled_dln = load_flag(DLN_STORAGE_KEY);
   let enabled_nameless = load_flag(NAMELESS_STORAGE_KEY);
+  let delete_ui_started = false;
+  let delete_ui_timer = null;
 
   function load_flag(key) {
     try {
@@ -84,6 +86,10 @@
   // 公式UIは知名・描写が両方空だと「何か書いて下さい」で止める。
   // 無名無描写機能が有効なときだけ、そのチェックを回避する。
   start_nameless_ui_patch();
+
+  // 書き直し画面の「完了」ボタン横に、公式ボタンコンポーネントを複製した
+  // 削除ボタンを追加する。
+  start_delete_ui();
 
   const XHRProto = XMLHttpRequest.prototype;
   const originalOpen = XHRProto.open;
@@ -737,6 +743,221 @@
     // テスト環境でタイマーがプロセスを止めないようにする
     if (typeof timer.unref === "function") timer.unref();
     if (typeof timeout.unref === "function") timeout.unref();
+  }
+
+  function start_delete_ui() {
+    if (delete_ui_started) return;
+    delete_ui_started = true;
+    install_delete_buttons();
+
+    const observer = new MutationObserver(() => {
+      if (delete_ui_timer) return;
+      delete_ui_timer = setTimeout(() => {
+        delete_ui_timer = null;
+        install_delete_buttons();
+      }, 80);
+    });
+
+    const root = document.documentElement || document;
+    observer.observe(root, { childList: true, subtree: true });
+  }
+
+  function install_delete_buttons() {
+    const ego = normalize_ego(get_current_ego());
+    if (!ego) return;
+
+    document.querySelectorAll("article.mg.oln[data-kno]").forEach((article) => {
+      const existing = article.querySelector(".dlt-util-delete");
+      const save = article.querySelector("aside.etc button.sv, .etc button.sv");
+
+      if (article.classList.contains("deld") || article.closest(".deld")) {
+        if (existing) existing.remove();
+        return;
+      }
+
+      if (!save) {
+        if (existing) existing.remove();
+        return;
+      }
+
+      if (existing) return;
+
+      const kno = normalize_kno(article.dataset.kno);
+      if (!kno || normalize_ego(kno.split("/")[0]) !== ego) return;
+
+      const btn = create_delete_button(save, kno);
+      if (btn && save.parentNode) save.parentNode.insertBefore(btn, save);
+    });
+  }
+
+  function create_delete_button(save, kno) {
+    ensure_delete_ui_style();
+
+    // 公式の「完了」ボタン（btn.sv）のDOM・スタイルを複製する。
+    const btn = save.cloneNode(true);
+    btn.classList.remove("sv", "ed", "vw", "udrw", "hid", "ldg");
+    btn.classList.add("dlt-util-delete");
+    btn.removeAttribute("disabled");
+    btn.setAttribute("type", "button");
+    btn.setAttribute("aria-label", "この輪郭を削除");
+    btn.setAttribute("title", "この輪郭を削除");
+    btn.dataset.kno = kno;
+
+    const cs = window.getComputedStyle(save);
+    for (const prop of [
+      "display",
+      "alignItems",
+      "justifyContent",
+      "gap",
+      "padding",
+      "margin",
+      "border",
+      "borderRadius",
+      "background",
+      "backgroundColor",
+      "color",
+      "fontFamily",
+      "fontSize",
+      "fontWeight",
+      "lineHeight",
+      "height",
+      "minHeight",
+      "whiteSpace",
+      "verticalAlign",
+      "cursor",
+    ]) {
+      btn.style.setProperty(prop, cs.getPropertyValue(prop));
+    }
+    btn.style.setProperty("color", "#c0392b");
+    btn.style.setProperty("--icn-col", "#c0392b");
+
+    const label = Array.from(btn.querySelectorAll("span")).pop();
+    if (label) label.textContent = "削除";
+
+    btn.querySelectorAll("use").forEach((use) => {
+      const href =
+        use.getAttribute("xlink:href") || use.getAttribute("href") || "";
+      if (!href.includes("#")) return;
+      const next = href.replace(/#[^#]*$/, "#crs");
+      use.setAttribute("xlink:href", next);
+      use.setAttribute("href", next);
+    });
+
+    let armed = false;
+    let arm_timer = null;
+    const reset = () => {
+      armed = false;
+      btn.classList.remove("dlt-util-armed");
+      if (label) label.textContent = "削除";
+    };
+
+    btn.addEventListener(
+      "click",
+      (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (btn.disabled) return;
+
+        if (!armed) {
+          armed = true;
+          btn.classList.add("dlt-util-armed");
+          if (label) label.textContent = "本当に削除";
+          clearTimeout(arm_timer);
+          arm_timer = setTimeout(reset, 5000);
+          return;
+        }
+
+        clearTimeout(arm_timer);
+        btn.disabled = true;
+
+        const article = btn.closest("article.mg.oln[data-kno]");
+        const current_save = article
+          ? article.querySelector("aside.etc button.sv, .etc button.sv")
+          : null;
+        if (!article || !current_save) {
+          alert(
+            "削除ボタンを初期化できませんでした。ページを再読み込みしてください。"
+          );
+          btn.disabled = false;
+          reset();
+          return;
+        }
+
+        const ae = get_delite_ae();
+        let oln = null;
+        try {
+          if (ae && ae.DG && typeof ae.DG.oln === "function") {
+            // 単一輪郭ページでは main ではなく hng 側に oln がある。
+            oln = ae.DG.oln(kno);
+          } else if (
+            ae &&
+            ae.DG &&
+            ae.DG.main &&
+            typeof ae.DG.main.oln === "function"
+          ) {
+            oln = ae.DG.main.oln(kno);
+          }
+        } catch (error) {
+          oln = null;
+        }
+
+        if (
+          !oln ||
+          typeof oln.set_knm !== "function" ||
+          typeof oln.set_dln !== "function"
+        ) {
+          alert(
+            "削除コンポーネントを初期化できませんでした。ページを再読み込みしてください。"
+          );
+          btn.disabled = false;
+          reset();
+          return;
+        }
+
+        // 知名エディタが閉じていてもモデル側を空にする。
+        oln.set_knm("");
+        oln.set_dln("");
+
+        const clear_field = (el) => {
+          if (!el) return;
+          el.value = "";
+          el.dispatchEvent(new Event("input", { bubbles: true }));
+          el.dispatchEvent(new Event("change", { bubbles: true }));
+        };
+        clear_field(article.querySelector(".ikon input.knm"));
+        clear_field(article.querySelector(".dln textarea.src"));
+
+        // 公式クライアントの削除フロー: 空の知名・描写で rdrw(true) を実行する。
+        if (typeof oln.rdrw !== "function") {
+          alert(
+            "削除コンポーネントを初期化できませんでした。ページを再読み込みしてください。"
+          );
+          btn.disabled = false;
+          reset();
+          return;
+        }
+        oln.rdrw(true);
+      },
+      true
+    );
+
+    return btn;
+  }
+
+  function ensure_delete_ui_style() {
+    if (document.getElementById("dlt-util-delete-style")) return;
+    const style = document.createElement("style");
+    style.id = "dlt-util-delete-style";
+    style.textContent = `
+      .dlt-util-delete { cursor: pointer; }
+      .dlt-util-delete:hover { opacity: .8; }
+      .dlt-util-delete.dlt-util-armed {
+        outline: 2px solid #c0392b;
+        outline-offset: 2px;
+      }
+    `;
+    const parent = document.head || document.documentElement;
+    if (parent) parent.appendChild(style);
   }
 
   function force_links_layer1(str) {

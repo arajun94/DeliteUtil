@@ -62,6 +62,19 @@ powershell.exe -NoProfile -Command "python C:\Users\arajun\AppData\Local\DliteAu
 - 成功時は新しい輪郭の知番・知名・描写を JSON で出力し、`status.json` に保存します
 - テスト用の非機密な内容だけを使用してください
 
+## 書き直し画面の削除ボタンの自動テスト
+
+輪郭ページで書き直し画面を開き、「完了」横の削除ボタンを2回クリックします。
+
+```bash
+powershell.exe -NoProfile -Command "python C:\Users\arajun\AppData\Local\DliteAutomation\edge_automation.py edit-delete --url https://dlt.kitetu.com/KNo.CA3F/<ID>"
+```
+
+- 公式の `btn.sv` コンポーネントを複製した削除ボタンが `.dlt-util-delete` として注入されることを確認
+- 1回目で「本当に削除」、2回目で公式の `.udrw` / `rdrw(true)` フローを実行
+- 実行後の `?fmt=JSON` が **404** なら削除成功
+- 結果は `status.json` にも保存
+
 ## 輪郭削除の自動テスト
 
 対象の輪郭ページを指定して実行します。

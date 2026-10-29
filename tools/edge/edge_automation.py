@@ -315,6 +315,51 @@ def cmd_draw(args) -> None:
         context.close()
 
 
+def cmd_edit_delete(args) -> None:
+    """Open the redraw screen, click the injected official-style delete button twice."""
+    with sync_playwright() as p:
+        context = launch(p)
+        page = first_page(context)
+
+        def on_dialog(dialog):
+            print("DIALOG:", dialog.message)
+            dialog.accept()
+
+        page.on("dialog", on_dialog)
+        page.goto(args.url, wait_until="domcontentloaded")
+        page.wait_for_timeout(1500)
+        ensure_extension(page)
+
+        page.dblclick("article.mg.oln[data-kno] .dln", modifiers=["Control"])
+        page.wait_for_selector(
+            "article.mg.oln[data-kno] .etc button.sv", timeout=10000
+        )
+        page.wait_for_selector(
+            "article.mg.oln[data-kno] .dlt-util-delete", timeout=10000
+        )
+
+        btn = "article.mg.oln[data-kno] .dlt-util-delete"
+        print("BUTTON:", page.inner_text(btn))
+        page.click(btn)
+        page.wait_for_timeout(300)
+        print("ARMED:", page.inner_text(btn))
+        page.click(btn)
+        page.wait_for_timeout(args.wait * 1000)
+
+        memo_json = args.url.split("?")[0] + "?fmt=JSON"
+        result = page.evaluate(
+            """async (url) => {
+                const r = await fetch(url, {credentials: 'include'});
+                return {status: r.status, text: (await r.text()).slice(0, 200)};
+            }""",
+            memo_json,
+        )
+        print("AFTER_URL:", page.url)
+        print("MEMO:", json.dumps(result, ensure_ascii=False))
+        write_status(state="edit_delete_done", memo=result)
+        context.close()
+
+
 def cmd_delete(args) -> None:
     with sync_playwright() as p:
         context = launch(p)
@@ -417,6 +462,14 @@ def main() -> None:
     )
     p_draw.add_argument("--wait", type=int, default=20)
     p_draw.set_defaults(func=cmd_draw)
+
+    p_edit_delete = sub.add_parser(
+        "edit-delete",
+        help="open the redraw screen and click the injected delete button twice",
+    )
+    p_edit_delete.add_argument("--url", required=True)
+    p_edit_delete.add_argument("--wait", type=int, default=6)
+    p_edit_delete.set_defaults(func=cmd_edit_delete)
 
     p_delete = sub.add_parser("delete", help="trigger the delete button flow on a memo page")
     p_delete.add_argument("--url", required=True)
