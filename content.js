@@ -793,55 +793,21 @@
   function create_delete_button(save, kno) {
     ensure_delete_ui_style();
 
-    // 公式の「完了」ボタン（btn.sv）のDOM・スタイルを複製する。
+    // 公式の「完了」ボタン（btn.sv）を複製し、公式の削除状態（.udrw）にする。
+    // .sv / .udrw を残すことで、公式CSSの
+    // `.bln .mg button.sv.udrw { background:pink; --icn-col:#ff2f53 }`
+    // がそのまま適用され、公式の削除ボタンと同じ見た目になる。
     const btn = save.cloneNode(true);
-    btn.classList.remove("sv", "ed", "vw", "udrw", "hid", "ldg");
-    btn.classList.add("dlt-util-delete");
+    btn.classList.remove("ed", "vw", "hid", "ldg");
+    btn.classList.add("sv", "udrw", "dlt-util-delete");
     btn.removeAttribute("disabled");
     btn.setAttribute("type", "button");
     btn.setAttribute("aria-label", "この輪郭を削除");
     btn.setAttribute("title", "この輪郭を削除");
     btn.dataset.kno = kno;
 
-    const cs = window.getComputedStyle(save);
-    for (const prop of [
-      "display",
-      "alignItems",
-      "justifyContent",
-      "gap",
-      "padding",
-      "margin",
-      "border",
-      "borderRadius",
-      "background",
-      "backgroundColor",
-      "color",
-      "fontFamily",
-      "fontSize",
-      "fontWeight",
-      "lineHeight",
-      "height",
-      "minHeight",
-      "whiteSpace",
-      "verticalAlign",
-      "cursor",
-    ]) {
-      btn.style.setProperty(prop, cs.getPropertyValue(prop));
-    }
-    btn.style.setProperty("color", "#c0392b");
-    btn.style.setProperty("--icn-col", "#c0392b");
-
     const label = Array.from(btn.querySelectorAll("span")).pop();
     if (label) label.textContent = "削除";
-
-    btn.querySelectorAll("use").forEach((use) => {
-      const href =
-        use.getAttribute("xlink:href") || use.getAttribute("href") || "";
-      if (!href.includes("#")) return;
-      const next = href.replace(/#[^#]*$/, "#crs");
-      use.setAttribute("xlink:href", next);
-      use.setAttribute("href", next);
-    });
 
     let armed = false;
     let arm_timer = null;
@@ -949,10 +915,19 @@
     const style = document.createElement("style");
     style.id = "dlt-util-delete-style";
     style.textContent = `
-      .dlt-util-delete { cursor: pointer; }
-      .dlt-util-delete:hover { opacity: .8; }
+      /* 公式の .udrw（削除状態）と同じ配色。公式CSSが当たらない場合の保険。 */
+      .dlt-util-delete.udrw {
+        font-weight: bold;
+        background-color: pink;
+        --icn-col: #ff2f53;
+      }
+      .dlt-util-delete.udrw:hover {
+        background-color: #ffb6c1;
+        --icn-col: white;
+        --icn-col-clp: #ff2f53;
+      }
       .dlt-util-delete.dlt-util-armed {
-        outline: 2px solid #c0392b;
+        outline: 2px solid #ff2f53;
         outline-offset: 2px;
       }
     `;
