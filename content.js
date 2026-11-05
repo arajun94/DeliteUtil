@@ -768,7 +768,10 @@
 
     document.querySelectorAll("article.mg.oln[data-kno]").forEach((article) => {
       const existing = article.querySelector(".dlt-util-delete");
-      const save = article.querySelector("aside.etc button.sv, .etc button.sv");
+      // 自前の削除ボタンも .sv を持つため、必ず除外する。
+      const save = article.querySelector(
+        "aside.etc button.sv:not(.dlt-util-delete), .etc button.sv:not(.dlt-util-delete)"
+      );
 
       if (article.classList.contains("deld") || article.closest(".deld")) {
         if (existing) existing.remove();
@@ -838,7 +841,9 @@
 
         const article = btn.closest("article.mg.oln[data-kno]");
         const current_save = article
-          ? article.querySelector("aside.etc button.sv, .etc button.sv")
+          ? article.querySelector(
+              "aside.etc button.sv:not(.dlt-util-delete), .etc button.sv:not(.dlt-util-delete)"
+            )
           : null;
         if (!article || !current_save) {
           alert(
