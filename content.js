@@ -224,11 +224,13 @@
     const lookup_names = (options.knm ? [stripped_knm] : [raw_knm, stripped_knm])
       .filter((name) => typeof name === "string" && name.length > 0);
 
-    // 知名がないと投稿直後の輪郭を特定できないため、同名の既存輪郭を
-    // 誤って操作しないよう中止する。
-    if (lookup_names.length === 0) {
+    const bracket_names = extract_name_links(param.get("dln"));
+
+    // 知名がなくても、描写内の輪括名から投稿先を特定できる。
+    // どちらも投稿先の手がかりがない場合だけ中止する。
+    if (lookup_names.length === 0 && bracket_names.length === 0) {
       console.warn(
-        "[Dlite Util] 知名がないため、投稿先を特定できず自動処理を中止しました"
+        "[Dlite Util] 投稿先を特定できる知名・輪括がないため、自動処理を中止しました"
       );
       return;
     }
@@ -242,7 +244,11 @@
 
     // 投稿直後の記事から、投稿先の知番と、既にサーバー側で
     // 解釈されている輪括（知名・描写の両方）を取得する。
-    const pstd_kno_and_link_promise = get_pstd_kno_and_link(lookup_names);
+    // 知名のない輪郭は、描写内の輪括名が一致する最新の記事から特定する。
+    const pstd_kno_and_link_promise =
+      lookup_names.length > 0
+        ? get_pstd_kno_and_link(lookup_names)
+        : get_pstd_kno_by_content(param, bracket_names);
 
     const [search_links, [kno, links_kno]] = await Promise.all([
       kno_search_promise,
@@ -413,6 +419,65 @@
     throw new Error(`輪郭「${candidates[0]}」の取得に失敗しました`);
   }
 
+  async function get_pstd_kno_by_content(param, names) {
+    const candidates = Array.from(
+      new Set(names.filter((name) => typeof name === "string" && name.length > 0))
+    );
+    if (candidates.length === 0) {
+      throw new Error("検索する輪括名がありません");
+    }
+
+    const ego = normalize_ego(param.get("ego"));
+    const url = `${DLT_ORIGIN}/?kw=${encodeURIComponent(ego)}&ls`;
+
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const xhr = await xhrGET(url);
+        const doc = new DOMParser().parseFromString(
+          xhr.responseText,
+          "text/html"
+        );
+        const articles = Array.from(
+          doc.querySelectorAll("article.mg.oln[data-kno]")
+        );
+
+        // 新しく作成した輪括は描写が空なので、描写内に輪括名を含む
+        // 記事だけを投稿先の候補にする。
+        for (const article of articles.slice(0, 12)) {
+          const dln = article.querySelector(".dln");
+          if (!dln) continue;
+
+          const text = dln.textContent || "";
+          const srcs = Array.from(dln.querySelectorAll("[data-src]"))
+            .map((el) => el.getAttribute("data-src"))
+            .filter(Boolean);
+          const matched = candidates.some(
+            (name) => text.includes(name) || srcs.includes(name)
+          );
+          if (!matched) continue;
+
+          const kno = article.dataset.kno;
+          if (!kno) continue;
+
+          const links_kno = Array.from(article.querySelectorAll(".oln"))
+            .map((el) => el.dataset.kno)
+            .filter(Boolean);
+          const links_unk = Array.from(article.querySelectorAll(".oln_unk"))
+            .map((el) => el.dataset.src)
+            .filter(Boolean);
+          return [kno, links_kno, links_unk];
+        }
+      } catch (error) {
+        // 一覧の取得に失敗した場合は再試行する
+      }
+      if (attempt < 2) await delay(300);
+    }
+
+    throw new Error(
+      `輪括「${candidates[0]}」を含む投稿先を特定できませんでした`
+    );
+  }
+
   function parse_article(html) {
     const parser = new DOMParser();
     const doc = parser.parseFromString(html, "text/html");
@@ -526,6 +591,12 @@
       param.get("knm") !== null &&
       param.get("dln") !== null
     );
+  }
+
+  function extract_name_links(str) {
+    return extract_links(str)
+      .map((link) => link.trim())
+      .filter((name) => name && !KNO_PATTERN.test(name));
   }
 
   function extract_links(str) {
