@@ -314,46 +314,6 @@ body {
   transform: translateX(14px);
 }
 
-.delete-card {
-  margin-top: 8px;
-}
-
-#delete-info[data-state="off"] {
-  color: var(--muted);
-}
-
-.delete-desc {
-  margin: 6px 0 8px;
-  color: var(--muted);
-  font-size: 10px;
-  line-height: 1.55;
-}
-
-/* 公式の削除ボタン（.udrw）に近いピンク＋赤系 */
-.danger-btn {
-  width: 100%;
-  padding: 8px 10px;
-  border: 1px solid #ff9db2;
-  border-radius: 4px;
-  background: pink;
-  color: #000000;
-  font-family: var(--font);
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  cursor: pointer;
-  transition: background 0.15s ease, opacity 0.15s ease;
-}
-
-.danger-btn:hover:not(:disabled) {
-  background: #ffb6c1;
-}
-
-.danger-btn:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
 .note {
   display: flex;
   align-items: center;

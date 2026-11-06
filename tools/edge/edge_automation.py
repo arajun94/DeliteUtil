@@ -360,76 +360,6 @@ def cmd_edit_delete(args) -> None:
         context.close()
 
 
-def cmd_delete(args) -> None:
-    with sync_playwright() as p:
-        context = launch(p)
-        page = first_page(context)
-        dialogs: list[str] = []
-
-        def on_dialog(dialog):
-            print("DIALOG:", dialog.message)
-            dialogs.append(dialog.message)
-            dialog.accept()
-
-        page.on("dialog", on_dialog)
-        page.goto(args.url, wait_until="domcontentloaded")
-        page.wait_for_timeout(1500)
-        ensure_extension(page)
-
-        before = page.evaluate(
-            """() => {
-                const m = location.pathname.match(/^\\/KNo\\.([0-9A-Z]+)\\/([0-9A-Z-]+)/i);
-                const article = document.querySelector('article.mg.oln[data-kno]');
-                return {
-                    url: location.href,
-                    ego: document.querySelector('#ego')?.dataset.kno || null,
-                    kno: m ? `K#${m[1].toUpperCase()}/${m[2].toUpperCase()}` : null,
-                    knm_src: article?.querySelector('.ikon .knm')?.getAttribute('data-src') ?? null,
-                    knm_text: article?.querySelector('.ikon .knm')?.textContent ?? null,
-                    dln_src: article?.querySelector('.dln')?.getAttribute('data-src') ?? null,
-                    dln_text: article?.querySelector('.dln')?.textContent ?? null
-                };
-            }"""
-        )
-        print("BEFORE:", json.dumps(before, ensure_ascii=False, indent=2))
-        if not before.get("kno"):
-            print("NO_TARGET")
-            write_status(state="delete_no_target", before=before, dialogs=dialogs)
-            context.close()
-            return
-
-        page.evaluate(
-            "kno => window.postMessage("
-            "{source: 'dlt-util-bridge', type: 'dlt-util-delete', kno}, '*')",
-            before["kno"],
-        )
-
-        # 削除リクエスト + alert + 一覧への遷移を待つ
-        page.wait_for_timeout(args.wait * 1000)
-        try:
-            page.wait_for_load_state("domcontentloaded", timeout=15000)
-        except PlaywrightTimeoutError:
-            pass
-        page.wait_for_timeout(1000)
-
-        memo_json_url = before["url"].split("?")[0] + "?fmt=JSON"
-        after = page.evaluate(
-            """async (url) => {
-                const r = await fetch(url, {credentials: 'include'});
-                return {
-                    page_url: location.href,
-                    ego: document.querySelector('#ego')?.dataset.kno || null,
-                    memo_status: r.status,
-                    memo_text: (await r.text()).slice(0, 200)
-                };
-            }""",
-            memo_json_url,
-        )
-        print("AFTER:", json.dumps(after, ensure_ascii=False, indent=2))
-        write_status(state="delete_done", before=before, after=after, dialogs=dialogs)
-        context.close()
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(description="Dlite Util Edge automation")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -470,11 +400,6 @@ def main() -> None:
     p_edit_delete.add_argument("--url", required=True)
     p_edit_delete.add_argument("--wait", type=int, default=6)
     p_edit_delete.set_defaults(func=cmd_edit_delete)
-
-    p_delete = sub.add_parser("delete", help="trigger the delete button flow on a memo page")
-    p_delete.add_argument("--url", required=True)
-    p_delete.add_argument("--wait", type=int, default=15)
-    p_delete.set_defaults(func=cmd_delete)
 
     args = parser.parse_args()
     args.func(args)

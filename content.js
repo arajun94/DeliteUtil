@@ -75,8 +75,6 @@
 
     if (data.type === "dlt-util-state") {
       set_state(data);
-    } else if (data.type === "dlt-util-delete") {
-      handle_delete(data.kno);
     }
   });
 
@@ -686,87 +684,6 @@
 
     const el = document.querySelector("#ego[data-kno]");
     return el && el.dataset.kno ? el.dataset.kno : null;
-  }
-
-  function get_memo_heading_level(kno) {
-    const nodes = Array.from(
-      document.querySelectorAll(
-        "article.mg.oln[data-kno], .mg.oln[data-kno], div.hng .mg[data-kno]"
-      )
-    );
-    const article =
-      nodes.find((el) => normalize_kno(el.dataset.kno) === kno) || null;
-    const icon = article ? article.querySelector(".ikon") : null;
-    return icon && icon.tagName && icon.tagName.toLowerCase() === "h2" ? 2 : 1;
-  }
-
-  async function memo_exists(base) {
-    try {
-      await xhrGET(`${base}?fmt=JSON`);
-      return true;
-    } catch (error) {
-      if (error && error.status === 404) return false;
-      throw error;
-    }
-  }
-
-  async function delete_memo(base, ego_kno, preferred_hdg) {
-    // 公式クライアントと同じく、知名・描写を同時に空にした1回の描写編集で
-    // 輪郭を削除する。hdg_lvl_bs は表示階層によって 1/2 が変わる。
-    const levels = preferred_hdg === 2 ? [2, 1] : [1, 2];
-    let last_error = null;
-
-    for (const level of levels) {
-      try {
-        const body = new URLSearchParams({ ego: ego_kno, knm: "", dln: "" });
-        await xhrPOST(
-          `${base}?dln&fmt=HTML&hdg_lvl_bs=${level}`,
-          body.toString()
-        );
-      } catch (error) {
-        // 削除完了時に404を返すことがあるため、存在確認で判断する
-        if (!(error && error.status === 404)) throw error;
-        last_error = error;
-      }
-
-      if (!(await memo_exists(base))) return;
-      last_error = last_error || new Error("輪郭が残っています");
-    }
-
-    throw last_error || new Error("輪郭を削除できませんでした");
-  }
-
-  async function handle_delete(kno) {
-    try {
-      const target = normalize_kno(kno);
-      if (!target) throw new Error("対象の輪郭を特定できません");
-
-      const ego = normalize_ego(get_current_ego());
-      if (!ego) throw new Error("ログイン状態を確認できません");
-
-      const target_ego = target.split("/")[0];
-      if (normalize_ego(target_ego) !== ego) {
-        throw new Error("自分の輪郭ではありません");
-      }
-
-      const [ego_part, id] = target.replace(/^K#/, "").split("/");
-      const ego_kno = `K#${ego_part}`;
-      const base = `${DLT_ORIGIN}/KNo.${ego_part}/${id}`;
-
-      await delete_memo(base, ego_kno, get_memo_heading_level(target));
-
-      alert("輪郭を削除しました。");
-      location.href = `${DLT_ORIGIN}/KNo.${ego_part}`;
-    } catch (error) {
-      console.warn("[Dlite Util] 削除に失敗しました", error);
-      const detail =
-        error && error.message
-          ? error.message
-          : error && error.status
-            ? `HTTP ${error.status}`
-            : "不明なエラー";
-      alert(`削除に失敗しました: ${detail}`);
-    }
   }
 
   function is_blank_oln(oln) {

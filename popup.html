@@ -35,7 +35,7 @@
         <div class="option">
           <div class="option-text">
             <span class="option-label">知名の自動処理</span>
-            <span class="option-desc">知名内の輪括を解析し、波括弧を除去</span>
+            <span class="option-desc">知名内の輪括を引き入れ、波括弧を外します</span>
           </div>
           <label class="switch small">
             <input id="toggle-knm" type="checkbox" role="switch" aria-label="知名の自動処理のオン・オフ">
@@ -48,7 +48,7 @@
         <div class="option">
           <div class="option-text">
             <span class="option-label">描写の自動処理</span>
-            <span class="option-desc">描写内の輪括を解析し、入れ子を平坦化</span>
+            <span class="option-desc">描写内の入れ子を第1階層に直し、名前だけの輪括を引き入れます</span>
           </div>
           <label class="switch small">
             <input id="toggle-dln" type="checkbox" role="switch" aria-label="描写の自動処理のオン・オフ">
@@ -61,7 +61,7 @@
         <div class="option">
           <div class="option-text">
             <span class="option-label">無名無描写</span>
-            <span class="option-desc">空のまま、または知名「無名無描写」で作成</span>
+            <span class="option-desc">知名・描写が空でも輪郭を描出できます</span>
           </div>
           <label class="switch small">
             <input id="toggle-nameless" type="checkbox" role="switch" aria-label="無名無描写輪郭の作成のオン・オフ">
@@ -75,23 +75,10 @@
       <p id="hint" class="hint" role="status" aria-live="polite" hidden></p>
 
       <p class="description">
-        投稿内の輪括（<code>{...}</code>）を解析し、不足する知番を作成・引き入れします。<br>
-        空のまま、または知名「無名無描写」で空の輪郭として描出できます。
+        投稿に含まれる輪括（<code>{...}</code>）を解析し、不足する輪郭を作成して引き入れます。<br>
+        知番付きの輪括（<code>{K#...}</code>）はデライト本体の処理に任せます。<br>
+        設定は保存され、開いているデライトのタブへすぐ反映されます。
       </p>
-    </section>
-
-    <section class="card delete-card">
-      <div class="row-label">
-        <span class="label">この輪郭を削除</span>
-        <span id="delete-info" class="status">確認中...</span>
-      </div>
-      <p class="delete-desc">
-        知名と描写を空にして輪郭を削除します。元に戻せません。
-      </p>
-      <button id="delete-current" class="danger-btn" type="button" disabled>
-        この輪郭を削除
-      </button>
-      <p id="delete-result" class="hint" role="status" aria-live="polite" hidden></p>
     </section>
 
     <p class="note">
