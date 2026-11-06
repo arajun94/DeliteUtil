@@ -402,12 +402,20 @@
           const kno = article.dataset ? article.dataset.kno : null;
           if (!kno) continue;
 
-          const links_kno = Array.from(article.querySelectorAll(".oln"))
-            .map((e) => e.dataset.kno)
-            .filter(Boolean);
-          const links_unk = Array.from(article.querySelectorAll(".oln_unk"))
-            .map((e) => e.dataset.src)
-            .filter(Boolean);
+          // 投稿本文（描写）内でサーバーが解釈したリンクだけを対象にする。
+          // 前景・後景の関係は公式UIが既に設定しているため、記事全体の
+          // .oln を集めると逆方向のリンクまで作ってしまう。
+          const dln = article.querySelector(".dln");
+          const links_kno = dln
+            ? Array.from(dln.querySelectorAll(".oln"))
+                .map((e) => e.dataset.kno)
+                .filter(Boolean)
+            : [];
+          const links_unk = dln
+            ? Array.from(dln.querySelectorAll(".oln_unk"))
+                .map((e) => e.dataset.src)
+                .filter(Boolean)
+            : [];
           return [kno, links_kno, links_unk];
         } catch (error) {
           // 404 などは次の候補・再試行へ
