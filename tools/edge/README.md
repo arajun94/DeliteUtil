@@ -75,6 +75,21 @@ powershell.exe -NoProfile -Command "python C:\Users\arajun\AppData\Local\DliteAu
 - 実行後の `?fmt=JSON` が **404** なら削除成功
 - 結果は `status.json` にも保存
 
+## テスト用Edgeのショートカット
+
+デスクトップに、テスト用プロファイルと拡張機能を指定して Edge を開くショートカットを作成します。
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\Users\arajun\AppData\Local\DliteAutomation\create_test_shortcut.ps1
+```
+
+- デスクトップと `%LOCALAPPDATA%\DliteAutomation` に `Dlite Util テスト用Edge.lnk` を作成します
+- プロファイル: `TestAccountProfile`
+- 拡張機能: `extension`
+- 起動URL: `https://dlt.kitetu.com/?kw=%26`（自分の輪郭一覧）
+- ショートカットを実行すると、テスト用プロファイルの Edge が別ウィンドウで開きます
+- プロファイルの作成・ログインは `manual_open.py` などで事前に行ってください
+
 ## 注意
 
 - 拡張機能を変更したら、毎回 `bash tools/edge/sync.sh` で Windows 側へコピーし、Edge を再起動してください。アンパック拡張は自動リロードされません。

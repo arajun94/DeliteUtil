@@ -10,6 +10,8 @@ cp "$ROOT/manifest.json" "$ROOT/content.js" "$ROOT/bridge.js" \
    "$ROOT/popup.html" "$ROOT/popup.css" "$ROOT/popup.js" \
    "$WIN/extension/"
 cp "$ROOT/tools/edge/edge_automation.py" "$WIN/edge_automation.py"
+cp "$ROOT/tools/edge/create_test_shortcut.ps1" "$WIN/create_test_shortcut.ps1"
 
 echo "synced: $WIN/extension"
 echo "script:  $WIN/edge_automation.py"
+echo "shortcut: $WIN/create_test_shortcut.ps1"
