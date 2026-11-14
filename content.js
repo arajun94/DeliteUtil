@@ -1113,8 +1113,6 @@
 
   // ホバー内は常に「前景が上・後景が下」の通常表示に揃える。
   function normalize_preview_ball_layout(ball) {
-    if (!ball.classList.contains("btm")) return;
-
     ball.classList.remove("btm");
     ball.classList.add("top");
 
@@ -1123,7 +1121,7 @@
 
     const bg = article.querySelector(":scope > .bg");
 
-    // 記事の後ろにある前景側（前景チップ・リンク・入力・件数）を記事の前へ移す。
+    // 記事の後ろにある前景側（前景チップ・リンク・入力・件数・ボタン）を記事の前へ移す。
     const after = [];
     let node = article.nextSibling;
     while (node) {
