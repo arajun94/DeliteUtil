@@ -41,9 +41,9 @@
   let restored_drw = null;
   let draw_form_links_cleared = false;
   let last_saved_draw_links = "";
-  let draw_form_hover = null;
   const DRAW_BALL_ID = "dlt-util-draw-ball";
   const draw_ball_cache = new Map();
+  const draw_ball_page_cache = new Map();
   let draw_ball_current = null;
   let draw_ball_close_timer = null;
   let draw_ball_mini_guard = null;
@@ -92,9 +92,7 @@
     if (typeof data.draw_form === "boolean") {
       enabled_draw_form = data.draw_form;
       persist_flag(DRAW_FORM_STORAGE_KEY, enabled_draw_form);
-      if (!enabled_draw_form) close_draw_ball();
       enhance_draw_form_ui();
-      apply_draw_form_mini_actions();
     }
 
     sync_draw_form_links();
@@ -837,10 +835,12 @@
     document.addEventListener("dragover", handle_draw_form_drag_over, true);
     document.addEventListener("dragleave", handle_draw_form_drag_leave, true);
     document.addEventListener("drop", handle_draw_form_drop, true);
-    document.addEventListener("mouseover", handle_draw_form_chip_hover, true);
-    document.addEventListener("click", handle_draw_form_mini_action_click, true);
+    document.addEventListener("mouseover", handle_ball_chip_hover, true);
     window.addEventListener("scroll", handle_draw_ball_viewport_change, true);
     window.addEventListener("resize", handle_draw_ball_viewport_change);
+    document.documentElement.addEventListener("mouseleave", () => {
+      if (draw_ball_current) close_draw_ball();
+    });
 
     ensure_draw_ball_style();
     enhance_draw_form_ui();
@@ -852,7 +852,6 @@
         link_field_timer = null;
         enhance_draw_form_ui();
         sync_draw_form_links();
-        apply_draw_form_mini_actions();
       }, 80);
     });
     observer.observe(document.documentElement || document, {
@@ -907,30 +906,27 @@
     input.focus();
   }
 
-  function handle_draw_form_chip_hover(event) {
-    if (!enabled || !enabled_draw_form) return;
+  function handle_ball_chip_hover(event) {
+    if (!enabled) return;
 
     const target = event.target;
     if (!(target instanceof Element)) return;
 
-    // 吹き描き内では公式ミニを出さず、そのまま操作を続ける。
+    // 吹き描き内はそのまま操作を続ける。
     if (target.closest(`#${DRAW_BALL_ID}`)) {
       cancel_draw_ball_close();
-      target.classList.add("lck_shw_mini");
-      const inside = target.closest(".oln, .ikon");
-      if (inside) inside.classList.add("lck_shw_mini");
       return;
     }
 
-    const chip = target.closest(
-      "#drw .fg > .oln.ikon[data-kno], #drw .bg > .oln.ikon[data-kno]"
-    );
+    const chip = target.closest(".oln.ikon[data-kno]");
     if (chip) {
+      if (chip.closest(".bln.mini")) return;
       cancel_draw_ball_close();
+      target.classList.add("lck_shw_mini");
       chip.classList.add("lck_shw_mini");
       hide_official_mini();
       if (!draw_ball_current || draw_ball_current.el !== chip) {
-        open_draw_form_ball(chip);
+        open_ball_preview(chip);
       }
       return;
     }
@@ -938,163 +934,6 @@
     if (draw_ball_current) {
       schedule_draw_ball_close();
     }
-  }
-
-  function has_draw_form_chip(direction, kno) {
-    const drw = document.getElementById("drw");
-    if (!drw) return false;
-    const zone = drw.querySelector(`.${direction}`);
-    if (!zone) return false;
-    return Array.from(
-      zone.querySelectorAll(":scope > .oln.ikon[data-kno]")
-    ).some((chip) => chip.dataset.kno === kno);
-  }
-
-  function set_draw_form_mini_button(button, action, direction) {
-    if (!button) return;
-
-    button.dataset.dltUtilDirection = direction;
-    button.disabled = false;
-    button.removeAttribute("disabled");
-
-    if (action === "remove") {
-      button.classList.remove("in", "btn_pls", "dlt-util-draw-add");
-      button.classList.add("out", "btn_mns", "dlt-util-draw-remove");
-      button.title = "外す";
-      set_draw_form_mini_button_icon(button, "btn_mns");
-    } else {
-      button.classList.remove("out", "btn_mns", "dlt-util-draw-remove");
-      button.classList.add("in", "btn_pls", "dlt-util-draw-add");
-      button.title = direction === "bg" ? "後景に追加" : "前景に追加";
-      set_draw_form_mini_button_icon(button, "btn_pls");
-    }
-  }
-
-  function set_draw_form_mini_button_icon(button, icon) {
-    button.querySelectorAll("use").forEach((use) => {
-      const href =
-        use.getAttribute("xlink:href") || use.getAttribute("href") || "";
-      if (!href.includes("#")) return;
-      const next = href.replace(/#[^#]*$/, `#${icon}`);
-      use.setAttribute("xlink:href", next);
-      use.setAttribute("href", next);
-    });
-  }
-
-  function apply_draw_form_mini_actions() {
-    if (!enabled || !enabled_draw_form) {
-      const root = document.querySelector(".bln.fg.mini, .bln.mini");
-      if (root) {
-        root
-          .querySelectorAll(".dlt-util-draw-add, .dlt-util-draw-remove")
-          .forEach((button) => {
-            button.classList.remove(
-              "dlt-util-draw-add",
-              "dlt-util-draw-remove"
-            );
-            delete button.dataset.dltUtilDirection;
-          });
-      }
-      return;
-    }
-
-    const root = document.querySelector(".bln.fg.mini, .bln.mini");
-    if (!root) return;
-
-    const target = draw_form_hover;
-    const mg = root.querySelector(".mg.oln.mini");
-    if (
-      !target ||
-      !target.el ||
-      !target.el.isConnected ||
-      !mg ||
-      mg.dataset.kno !== target.kno
-    ) {
-      root
-        .querySelectorAll(".dlt-util-draw-add, .dlt-util-draw-remove")
-        .forEach((button) => {
-          button.classList.remove(
-            "dlt-util-draw-add",
-            "dlt-util-draw-remove"
-          );
-          delete button.dataset.dltUtilDirection;
-        });
-      return;
-    }
-
-    const fg_button = root.querySelector(":scope > button");
-    const bg_button = root.querySelector(".bg.mini > button");
-    const fg_has = has_draw_form_chip("fg", target.kno);
-    const bg_has = has_draw_form_chip("bg", target.kno);
-
-    set_draw_form_mini_button(
-      fg_button,
-      fg_has ? "remove" : "add",
-      "fg"
-    );
-    set_draw_form_mini_button(
-      bg_button,
-      bg_has ? "remove" : "add",
-      "bg"
-    );
-  }
-
-  function handle_draw_form_mini_action_click(event) {
-    if (!enabled || !enabled_draw_form) return;
-    const add_button = event.target.closest(".dlt-util-draw-add");
-    const remove_button = event.target.closest(".dlt-util-draw-remove");
-    if (!add_button && !remove_button) return;
-
-    const button = add_button || remove_button;
-    const kno = button.dataset.dltUtilKno || draw_form_hover?.kno;
-    const direction =
-      button.dataset.dltUtilDirection || draw_form_hover?.direction;
-    if (!kno || !direction) return;
-
-    event.preventDefault();
-    event.stopImmediatePropagation();
-
-    const label =
-      button.dataset.dltUtilLabel ||
-      (draw_form_hover?.el?.querySelector(".knm")?.textContent || "").trim();
-
-    if (add_button) {
-      try {
-        add_official_draw_form_chip(direction, kno, label || kno);
-      } catch (error) {
-        notify_link_error(error);
-        return;
-      }
-    } else {
-      remove_draw_form_chip(direction, kno);
-    }
-
-    refresh_draw_ball_buttons();
-    apply_draw_form_mini_actions();
-  }
-
-  function remove_draw_form_chip(direction, kno) {
-    const drw = document.getElementById("drw");
-    if (!drw) return;
-    const zone = drw.querySelector(`.${direction}`);
-    if (!zone) return;
-
-    const chip = Array.from(
-      zone.querySelectorAll(":scope > .oln.ikon[data-kno]")
-    ).find((el) => el.dataset.kno === kno);
-    if (!chip) return;
-
-    chip.remove();
-
-    const ae = get_delite_ae();
-    const bln = ae?.DG?.main?.own_oln_new?.bln();
-    if (bln) {
-      bln.upd_cnt_fg(Object.keys(bln.fg()).length);
-      bln.upd_cnt_bg(Object.keys(bln.bg()).length);
-    }
-
-    save_draw_form_links(drw);
-    apply_draw_form_mini_actions();
   }
 
   function ensure_draw_ball_style() {
@@ -1105,11 +944,11 @@
       #dlt-util-draw-ball {
         position: fixed;
         z-index: 9997;
-        width: min(640px, calc(100vw - 24px));
-        max-height: min(78vh, 800px);
+        width: min(660px, calc(100vw - 24px));
+        max-height: min(80vh, 860px);
         overflow: auto;
         overflow-x: hidden;
-        padding: 8px 10px 12px;
+        padding: 8px 12px 12px 28px;
         border: 1px solid var(--bdr-col-mini, rgba(128, 128, 128, 0.4));
         border-radius: 12px;
         background: var(--bg-col-bln-mg, #fff);
@@ -1122,76 +961,12 @@
         padding: 12px;
         color: gray;
       }
-      #dlt-util-draw-ball .dlt-util-draw-ball-actions {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 8px;
-        margin: 0 0 6px;
-      }
-      #dlt-util-draw-ball .dlt-util-draw-ball-action {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        padding: 4px 10px;
-        border-radius: 999px;
-        border: 1px solid var(--bdr-col-mini, rgba(128, 128, 128, 0.4));
-        background: var(--bg-col-btn, #aed);
-        color: #000;
-        cursor: pointer;
-        font: inherit;
-        font-size: 0.85em;
-      }
-      #dlt-util-draw-ball .dlt-util-draw-ball-action.out {
-        background: #f3c9c9;
-      }
-      #dlt-util-draw-ball .dlt-util-draw-ball-action .icn_ {
-        --icn-sz: 14px;
-      }
       #dlt-util-draw-ball .bln {
         margin: 0 !important;
       }
       #dlt-util-draw-ball .dln {
         max-height: 12em;
         overflow: auto;
-      }
-      #dlt-util-draw-ball .oln.ikon {
-        cursor: pointer;
-      }
-      #dlt-util-draw-ball .dlt-util-draw-ball-chip {
-        display: inline-flex;
-        align-items: center;
-        flex-wrap: nowrap;
-        max-width: 100%;
-        white-space: nowrap;
-        vertical-align: middle;
-      }
-      #dlt-util-draw-ball .dlt-util-draw-ball-chip > a.knm {
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
-      #dlt-util-draw-ball .dlt-util-draw-ball-chip-btn {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        width: 18px;
-        height: 18px;
-        margin-left: 4px;
-        padding: 0;
-        border-radius: 50%;
-        background: var(--bg-col-btn, #aed);
-        cursor: pointer;
-        vertical-align: middle;
-        flex: 0 0 auto;
-      }
-      #dlt-util-draw-ball .dlt-util-draw-ball-chip-btn.out {
-        background: #f3c9c9;
-      }
-      #dlt-util-draw-ball .dlt-util-draw-ball-chip-btn svg {
-        width: 12px;
-        height: 12px;
-      }
-      #dlt-util-draw-ball .dlt-util-draw-ball-chip-btn .icn_ {
-        --icn-sz: 12px;
       }
     `;
     (document.head || document.documentElement || document).appendChild(
@@ -1227,61 +1002,115 @@
     draw_ball_mini_guard = null;
   }
 
-  async function fetch_draw_ball_page(url) {
+  function kno_to_page(kno) {
+    return kno.replace("K#", "KNo.");
+  }
+
+  function get_page_base_kno() {
+    const hng = document.querySelector(".bln.hng article.mg.oln[data-kno]");
+    if (hng && hng.dataset.kno) return hng.dataset.kno;
+    const main = document.querySelector("#ls article.mg.oln[data-kno]");
+    return (main && main.dataset.kno) || null;
+  }
+
+  function resolve_ball_preview_context(chip) {
+    const item = chip.dataset.kno;
+    if (!item) return null;
+
+    const ball = chip.closest(".bln");
+    const direction = chip.closest(".bg") ? "bg" : "fg";
+
+    // 描出フォーム内には基準になる輪郭がないため、ページの輪郭を使う。
+    if (ball && ball.closest("#drw")) {
+      const base = get_page_base_kno();
+      return { item, base: base || item, direction, self: !base };
+    }
+
+    if (ball) {
+      const article = ball.querySelector("article.mg.oln[data-kno]");
+      const base = (article && article.dataset.kno) || null;
+      return { item, base: base || item, direction, self: !base };
+    }
+
+    return { item, base: item, direction: "fg", self: true };
+  }
+
+  async function fetch_ball_page(url) {
+    const cached = draw_ball_page_cache.get(url);
+    if (cached && Date.now() - cached.ts < 30000) return cached.html;
+
     const response = await fetch(`${DLT_ORIGIN}${url}`, {
       credentials: "include",
       headers: { Accept: "text/html" },
     });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return response.text();
+    const html = await response.text();
+    draw_ball_page_cache.set(url, { ts: Date.now(), html });
+    return html;
   }
 
-  // ?bg= / ?fg= ページのサーバー描画から、その輪郭の
-  // div.bln.l.top.I.fg / div.bln.l.btm.I.fg をそのまま取り出す。
-  async function load_draw_ball_markup(kno, direction) {
-    const key = `${direction}:${kno}`;
-    const cached = draw_ball_cache.get(key);
-    if (cached && Date.now() - cached.ts < 30000) return cached.html;
-
-    const page_kno = kno.replace("K#", "KNo.");
-    const view = direction === "fg" ? "bg" : "fg";
-    const html = await fetch_draw_ball_page(`/?${view}=${page_kno}`);
-
+  function extract_ball_from_html(html, kno) {
     const doc = new DOMParser().parseFromString(html, "text/html");
     const article = Array.from(
       doc.querySelectorAll("article.mg.oln[data-kno]")
     ).find((el) => el.dataset.kno === kno);
-    const ball = article ? article.closest(".bln") : null;
+    return article ? article.closest(".bln") : null;
+  }
+
+  // ホバー中のチップが属する輪郭（base）の一覧ページから、
+  // そのチップ自身の公式ボール（div.bln）をそのまま取り出す。
+  async function load_ball_preview_markup(context) {
+    const key = `${context.direction}:${context.base}:${context.item}`;
+    const cached = draw_ball_cache.get(key);
+    if (cached && Date.now() - cached.ts < 30000) return cached.html;
+
+    const view = context.direction === "bg" ? "fg" : "bg";
+    const base_url = `/?${view}=${kno_to_page(context.base)}`;
+    let html = await fetch_ball_page(base_url);
+    let ball = extract_ball_from_html(html, context.item);
+
+    if (!ball) {
+      // 一覧の1ページ目に無い場合は、その輪郭自身のビューを使う。
+      const own_url = `/?${view}=${kno_to_page(context.item)}`;
+      if (own_url !== base_url) {
+        html = await fetch_ball_page(own_url);
+        ball = extract_ball_from_html(html, context.item);
+      }
+    }
     if (!ball) throw new Error("ball not found");
 
     const clone = ball.cloneNode(true);
-    sanitize_draw_ball(clone);
+    sanitize_ball_preview(clone);
     const markup = clone.outerHTML;
     draw_ball_cache.set(key, { ts: Date.now(), html: markup });
     return markup;
   }
 
-  function sanitize_draw_ball(ball) {
+  function sanitize_ball_preview(ball) {
     ball.querySelectorAll("[id]").forEach((el) => el.removeAttribute("id"));
     ball
-      .querySelectorAll(
-        ".upub, nav.misc, button.ro, aside.etc, button.ed, .fixbl, .knoz, .shdw, button.mxmz, script, style"
-      )
-      .forEach((el) => el.remove());
-    ball
-      .querySelectorAll("a.sgn_bg, input.drg_in, button.drg")
+      .querySelectorAll(".fixbl, script, style")
       .forEach((el) => el.remove());
   }
 
-  function open_draw_form_ball(chip) {
-    const kno = chip.dataset.kno;
-    if (!kno) return;
+  function hydrate_ball_preview(ball) {
+    const ae = get_delite_ae();
+    if (!ae) return;
+    try {
+      const wrapper = ae(ball);
+      if (ae.img && typeof ae.img.init === "function") ae.img.init(wrapper);
+      if (ae.icn && typeof ae.icn.init === "function") ae.icn.init(wrapper);
+    } catch (error) {
+      // アイコンが補完できなくても表示は続ける
+    }
+  }
 
-    const direction = chip.closest("#drw .bg") ? "bg" : "fg";
-    const label = (chip.querySelector(".knm")?.textContent || "").trim();
-    const current = { kno, direction, label, el: chip };
+  function open_ball_preview(chip) {
+    const context = resolve_ball_preview_context(chip);
+    if (!context) return;
+
+    const current = { ...context, el: chip };
     draw_ball_current = current;
-    draw_form_hover = { kno, direction, el: chip };
 
     ensure_draw_ball_style();
     hide_official_mini();
@@ -1302,14 +1131,14 @@
     layer.appendChild(loading);
     position_draw_ball(layer, chip);
 
-    load_draw_ball_markup(kno, direction)
+    load_ball_preview_markup(context)
       .then((markup) => {
         if (draw_ball_current !== current) return;
         if (!chip.isConnected) {
           close_draw_ball();
           return;
         }
-        render_draw_ball(layer, markup, current);
+        render_ball_preview(layer, markup);
         position_draw_ball(layer, chip);
       })
       .catch(() => {
@@ -1345,7 +1174,6 @@
     const layer = document.getElementById(DRAW_BALL_ID);
     if (layer) layer.remove();
     draw_ball_current = null;
-    draw_form_hover = null;
   }
 
   function handle_draw_ball_viewport_change() {
@@ -1383,160 +1211,15 @@
     layer.style.top = `${Math.round(top)}px`;
   }
 
-  function render_draw_ball(layer, markup, current) {
+  function render_ball_preview(layer, markup) {
     const template = document.createElement("template");
     template.innerHTML = markup;
     const ball = template.content.firstElementChild;
     if (!ball) throw new Error("empty ball");
 
-    const article = ball.querySelector("article.mg.oln[data-kno]");
-    const kno = (article && article.dataset.kno) || current.kno;
-    const label = (
-      (article && article.querySelector(".ikon .knm")?.textContent) ||
-      current.label ||
-      ""
-    ).trim();
-
-    decorate_draw_ball(ball);
-
     layer.textContent = "";
-    layer.appendChild(build_draw_ball_actions(kno, label));
     layer.appendChild(ball);
-    refresh_draw_ball_buttons();
-  }
-
-  function decorate_draw_ball(ball) {
-    // 前景チップは .bln.fg 直下、後景チップは article .bg 直下にある。
-    const chips = [
-      ...ball.querySelectorAll(":scope > .oln.ikon[data-kno]"),
-      ...ball.querySelectorAll(".bg > .oln.ikon[data-kno]"),
-    ];
-
-    // 公式ミニが吹き描きの上に重ならないようにする。
-    ball
-      .querySelectorAll(".ikon, a.oln")
-      .forEach((el) => el.classList.add("lck_shw_mini"));
-
-    for (const chip of chips) {
-      if (!chip.dataset.kno) continue;
-      const direction = chip.closest(".bg") ? "bg" : "fg";
-      const label = (chip.querySelector(".knm")?.textContent || "").trim();
-
-      chip.classList.add("lck_shw_mini", "dlt-util-draw-ball-chip");
-      chip.title = label || chip.dataset.kno;
-      chip
-        .querySelectorAll(":scope > .dlt-util-draw-ball-chip-btn")
-        .forEach((button) => button.remove());
-
-      chip.appendChild(
-        build_draw_ball_chip_button(chip.dataset.kno, direction, label)
-      );
-    }
-  }
-
-  function build_draw_ball_actions(kno, label) {
-    const row = document.createElement("div");
-    row.className = "dlt-util-draw-ball-actions";
-    row.append(
-      build_draw_ball_action_button(kno, "fg", label),
-      build_draw_ball_action_button(kno, "bg", label)
-    );
-    return row;
-  }
-
-  function build_draw_ball_action_button(kno, direction, label) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "dlt-util-draw-ball-action";
-    button.dataset.dltUtilKno = kno;
-    button.dataset.dltUtilDirection = direction;
-    button.dataset.dltUtilLabel = label || kno;
-    button.dataset.dltUtilBallAction = "1";
-
-    const icon = draw_ball_span("icn_ sz16");
-    icon.appendChild(make_draw_ball_icon("btn_pls"));
-    const text = draw_ball_span("dlt-util-draw-ball-action-label");
-    button.append(icon, text);
-    return button;
-  }
-
-  function build_draw_ball_chip_button(kno, direction, label) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "dlt-util-draw-ball-chip-btn";
-    button.dataset.dltUtilKno = kno;
-    button.dataset.dltUtilDirection = direction;
-    button.dataset.dltUtilLabel = label || kno;
-    button.appendChild(make_draw_ball_icon("btn_pls"));
-    return button;
-  }
-
-  function refresh_draw_ball_buttons() {
-    const layer = document.getElementById(DRAW_BALL_ID);
-    if (!layer) return;
-
-    layer
-      .querySelectorAll(
-        "button[data-dlt-util-kno][data-dlt-util-direction]"
-      )
-      .forEach((button) => {
-        const kno = button.dataset.dltUtilKno;
-        const direction = button.dataset.dltUtilDirection;
-        if (!kno || !direction) return;
-
-        const has = has_draw_form_chip(direction, kno);
-        set_draw_form_mini_button(
-          button,
-          has ? "remove" : "add",
-          direction
-        );
-
-        const caption =
-          direction === "fg"
-            ? has
-              ? "前景から外す"
-              : "前景に引き入れ"
-            : has
-              ? "後景から外す"
-              : "後景に引き入れ";
-        button.title = caption;
-
-        if (button.dataset.dltUtilBallAction === "1") {
-          const text = button.querySelector(
-            ".dlt-util-draw-ball-action-label"
-          );
-          if (text) text.textContent = caption;
-        }
-      });
-  }
-
-  function draw_ball_span(className, text) {
-    const el = document.createElement("span");
-    if (className) el.className = className;
-    if (text !== undefined) el.textContent = text;
-    return el;
-  }
-
-  function make_draw_ball_icon(icon) {
-    const SVG_NS = "http://www.w3.org/2000/svg";
-    const XLINK_NS = "http://www.w3.org/1999/xlink";
-    const svg = document.createElementNS(SVG_NS, "svg");
-    svg.setAttribute("viewBox", "0 0 32 32");
-    const use = document.createElementNS(SVG_NS, "use");
-    let href = "/icn.svgz";
-    const sample = document.querySelector("use");
-    if (sample) {
-      const sample_href =
-        sample.getAttribute("xlink:href") || sample.getAttribute("href");
-      if (sample_href && sample_href.includes("#")) {
-        href = sample_href.slice(0, sample_href.indexOf("#"));
-      }
-    }
-    const url = `${href}#${icon}`;
-    use.setAttribute("href", url);
-    use.setAttributeNS(XLINK_NS, "xlink:href", url);
-    svg.appendChild(use);
-    return svg;
+    hydrate_ball_preview(ball);
   }
 
   function handle_link_field_event(event) {
