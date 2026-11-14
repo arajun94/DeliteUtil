@@ -1902,8 +1902,6 @@
     const item = article && article.dataset.kno;
     if (!item) return;
 
-    const panel = input.closest(".dlt-util-draw-ball");
-    const depth = panel ? Number(panel.dataset.dltUtilDepth || 0) : 0;
     const in_bg = !!input.closest(".bg");
     const original = input.value;
     const name = remove_links(value).trim();
@@ -1959,11 +1957,21 @@
         // 同期できなくても処理は続ける
       }
 
+      // ホバーは閉じず、公式ボタンと同じように表示中の輪郭の
+      // 前景・後景チップと件数（(n +m) 表示）を即時更新する。
+      try {
+        const article =
+          ball && ball.querySelector("article.mg.oln[data-kno]");
+        const oln = article && article._dltUtilOln;
+        if (oln && typeof oln.sync_g === "function") oln.sync_g();
+      } catch (error) {
+        // 更新できなくても入力欄はクリアする
+      }
+
       input.value = "";
       input.readOnly = false;
       input.removeAttribute("aria-busy");
       input.style.opacity = "";
-      close_panels_from_depth(depth);
     } catch (error) {
       input.value = original;
       input.readOnly = false;
