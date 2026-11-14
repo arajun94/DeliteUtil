@@ -126,6 +126,7 @@
   // 名前を入力したとき、既存の輪郭を検索し、なければ作成して知番に置き換える。
   start_link_field_ui();
   start_official_draw_form_patch();
+  start_official_mini_patch();
 
   const XHRProto = XMLHttpRequest.prototype;
   const originalOpen = XHRProto.open;
@@ -2129,6 +2130,51 @@
     if (name_match) name = name_match[1].trim();
 
     return { kno, name };
+  }
+
+  function start_official_mini_patch() {
+    if (patch_official_mini()) return;
+
+    const timer = setInterval(() => {
+      if (patch_official_mini()) clearInterval(timer);
+    }, 250);
+    const timeout = setTimeout(() => clearInterval(timer), 30000);
+    if (typeof timer.unref === "function") timer.unref();
+    if (typeof timeout.unref === "function") timeout.unref();
+  }
+
+  function patch_official_mini() {
+    const ae = get_delite_ae();
+    if (!ae || !ae.bln || !ae.bln.mini) return false;
+    if (ae.bln.mini._dltUtilPatched) return true;
+
+    const original = ae.bln.mini.shw;
+    if (typeof original !== "function") return false;
+
+    ae.bln.mini.shw = function (elm_tgt, ...args) {
+      try {
+        if (enabled) {
+          const raw =
+            elm_tgt && typeof elm_tgt.raw === "function"
+              ? elm_tgt.raw(0)
+              : elm_tgt;
+          if (
+            raw instanceof Element &&
+            raw.closest(
+              "a.oln, .ikon, .oln.ikon, .oln_unk, .bln.mini, .dlt-util-draw-ball"
+            )
+          ) {
+            return this;
+          }
+        }
+      } catch (error) {
+        // 判定できなくても公式処理へ進む
+      }
+      return original.apply(this, [elm_tgt, ...args]);
+    };
+
+    ae.bln.mini._dltUtilPatched = true;
+    return true;
   }
 
   function start_official_draw_form_patch() {
