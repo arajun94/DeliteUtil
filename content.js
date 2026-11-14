@@ -1135,22 +1135,36 @@
     const cached = draw_ball_cache.get(key);
     if (cached && Date.now() - cached.ts < 30000) return cached.html;
 
-    const view = context.direction === "bg" ? "fg" : "bg";
-    const base_url = `/?${view}=${kno_to_page(context.base)}`;
-    let html = await fetch_ball_page(base_url);
-    let ball = extract_ball_from_html(html, context.item);
+    let ball = null;
 
-    if (!ball) {
-      // 一覧の1ページ目に無い場合は、その輪郭自身のビューを使う。
-      const own_url = `/?${view}=${kno_to_page(context.item)}`;
-      if (own_url !== base_url) {
-        html = await fetch_ball_page(own_url);
-        ball = extract_ball_from_html(html, context.item);
+    if (context.draw_form) {
+      // 描出フォームのチップには基準になる輪郭が無いことがある。
+      // その場合は、チップ自身の前景ビュー（通常のボール）を使う。
+      const own_url = `/?fg=${kno_to_page(context.item)}`;
+      const html = await fetch_ball_page(own_url);
+      ball = extract_ball_from_html(html, context.item);
+    } else {
+      const view = context.direction === "bg" ? "fg" : "bg";
+      const base_url = `/?${view}=${kno_to_page(context.base)}`;
+      const html = await fetch_ball_page(base_url);
+      ball = extract_ball_from_html(html, context.item);
+
+      if (!ball) {
+        // 一覧の1ページ目に無い場合は、その輪郭自身のビューを使う。
+        const own_url = `/?${view}=${kno_to_page(context.item)}`;
+        if (own_url !== base_url) {
+          const own_html = await fetch_ball_page(own_url);
+          ball = extract_ball_from_html(own_html, context.item);
+        }
       }
     }
     if (!ball) throw new Error("ball not found");
 
     const clone = ball.cloneNode(true);
+    if (context.draw_form) {
+      // ページの注目輪郭としての見た目（ホバー状態・公開設定）は外す。
+      clone.classList.remove("hng", "xpd");
+    }
     sanitize_ball_preview(clone);
     const markup = clone.outerHTML;
     draw_ball_cache.set(key, { ts: Date.now(), html: markup });
@@ -1470,19 +1484,57 @@
       ball,
       current && current.orientation ? current.orientation : "top"
     );
+    if (current && current.draw_form) {
+      ensure_draw_form_preview_button(ball, current);
+    }
     hydrate_ball_preview(ball);
     init_official_preview(layer, ball);
 
     if (current && current.draw_form) {
-      const button = ball.querySelector(".bln button.drg");
-      if (button) {
-        const target_zone = button.closest(".bg") ? "bg" : "fg";
-        const has = has_draw_form_chip(target_zone, current.item);
-        const ae = get_delite_ae();
-        if (ae && ae.bln && typeof ae.bln.ch_btn_lkl === "function") {
-          ae.bln.ch_btn_lkl(ae(button), has);
+      update_draw_form_preview_button_state(ball, current);
+    }
+  }
+
+  // 描出フォームの吹き描きでは、公式の注目輪郭ボールに引き入れ／解除の
+  // ボタンが無いため、公式と同じボタンを反対側のゾーンへ補う。
+  function ensure_draw_form_preview_button(ball, current) {
+    const target_zone = current.direction === "bg" ? "fg" : "bg";
+    let button = ball.querySelector("button.drg");
+    if (!button) {
+      button = document.createElement("button");
+      button.type = "button";
+      button.className = "drg in icn_ btn_pls";
+      const article = ball.querySelector(":scope > article.mg.oln");
+      if (target_zone === "fg") {
+        if (article) article.before(button);
+        else ball.appendChild(button);
+      } else {
+        let zone = article && article.querySelector(":scope > .bg");
+        if (!zone) {
+          zone = document.createElement("div");
+          zone.className = "bg";
+          if (article) article.appendChild(zone);
+          else ball.appendChild(zone);
         }
+        zone.appendChild(button);
       }
+    }
+    button.dataset.dltUtilZone = target_zone;
+    return button;
+  }
+
+  function update_draw_form_preview_button_state(ball, current) {
+    const button = ball.querySelector("button.drg");
+    if (!button) return;
+    const target_zone =
+      button.dataset.dltUtilZone || (button.closest(".bg") ? "bg" : "fg");
+    const has = has_draw_form_chip(target_zone, current.item);
+    const ae = get_delite_ae();
+    if (ae && ae.bln && typeof ae.bln.ch_btn_lkl === "function") {
+      ae.bln.ch_btn_lkl(ae(button), has);
+    } else {
+      button.classList.toggle("out", has);
+      button.classList.toggle("in", !has);
     }
   }
 
@@ -1520,7 +1572,7 @@
       }
     }
     const article = document.querySelector(
-      `.dlt-util-draw-ball article.mg.oln[data-kno="${base}"]`
+      `article.mg.oln[data-kno="${base}"]`
     );
     if (!article) return null;
     if (article._dltUtilOln) return article._dltUtilOln;
@@ -1573,11 +1625,31 @@
     if (base && base !== hng) {
       const base_oln = get_preview_base_oln(ae, base);
       if (base_oln) {
+        // タイムラインなど div.hng が無いページでは、公式ボタンが
+        // ae('div.hng .mg').d('kno') の読み取りで失敗する。
+        // クリック処理の間だけ、基準輪郭を持つ div.hng を補う。
+        let temp_hng = null;
+        if (!document.querySelector("div.hng .mg")) {
+          try {
+            temp_hng = document.createElement("div");
+            temp_hng.className = "hng";
+            temp_hng.style.display = "none";
+            const mg = document.createElement("div");
+            mg.className = "mg";
+            mg.dataset.kno = base;
+            temp_hng.appendChild(mg);
+            document.body.appendChild(temp_hng);
+          } catch (error) {
+            temp_hng = null;
+          }
+        }
+
         const original_hng = ae.DG.hng;
         ae.DG.hng = { oln: () => base_oln };
         setTimeout(() => {
           ae.DG.hng = original_hng;
-        }, 300);
+          if (temp_hng) temp_hng.remove();
+        }, 400);
       }
     }
 
@@ -1613,7 +1685,8 @@
     const item = panel.dataset.dltUtilItem;
     if (!item) return;
 
-    const target_zone = button.closest(".bg") ? "bg" : "fg";
+    const target_zone =
+      button.dataset.dltUtilZone || (button.closest(".bg") ? "bg" : "fg");
     const article = panel.querySelector("article.mg.oln[data-kno]");
     const label = (
       article?.querySelector(".ikon .knm")?.textContent || ""
@@ -1634,12 +1707,9 @@
       return;
     }
 
-    const ae = get_delite_ae();
-    if (ae && ae.bln && typeof ae.bln.ch_btn_lkl === "function") {
-      ae.bln.ch_btn_lkl(
-        ae(button),
-        has_draw_form_chip(target_zone, item)
-      );
+    const ball = button.closest(".bln");
+    if (ball) {
+      update_draw_form_preview_button_state(ball, { item });
     }
   }
 
@@ -1865,18 +1935,9 @@
         if (matched) label = await get_kno_name(kno);
         add_official_draw_form_chip(zone, kno, label || kno);
 
-        const button = panel.querySelector(".bln button.drg");
-        if (
-          button &&
-          ae &&
-          ae.bln &&
-          typeof ae.bln.ch_btn_lkl === "function"
-        ) {
-          const target_zone = button.closest(".bg") ? "bg" : "fg";
-          ae.bln.ch_btn_lkl(
-            ae(button),
-            has_draw_form_chip(target_zone, item)
-          );
+        const ball = panel.querySelector(".bln");
+        if (ball) {
+          update_draw_form_preview_button_state(ball, { item });
         }
 
         input.value = "";
