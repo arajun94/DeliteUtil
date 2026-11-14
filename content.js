@@ -546,7 +546,12 @@
   }
 
   async function search_knos_by_knms(knms, param) {
-    if (knms.length === 0) return [];
+    const result = await search_or_create_knos_by_knms(knms, param);
+    return result.knos;
+  }
+
+  async function search_or_create_knos_by_knms(knms, param) {
+    if (knms.length === 0) return { knos: [], created: [] };
 
     // 既存の輪郭と、新規作成した輪郭の両方を引き入れ対象に残す。
     // （以前は1件でも未作成があると既存分の結果を捨ててしまっていた）
@@ -572,6 +577,7 @@
       .map((xhr, i) => [xhr, knms[i]])
       .filter(([xhr]) => xhr && xhr.status === 404)
       .map(([, knm]) => knm);
+    const created_knms = [];
 
     if (unexisted_knms.length > 0) {
       const ego = normalize_ego(param.get("ego"));
@@ -615,7 +621,11 @@
       }
     }
 
-    return Array.from(found.values());
+    for (const knm of unexisted_knms) {
+      if (found.has(knm)) created_knms.push(knm);
+    }
+
+    return { knos: Array.from(found.values()), created: created_knms };
   }
 
   function resolve_upub(param) {
@@ -1922,6 +1932,7 @@
       const ego = normalize_ego(get_current_ego());
       let kno = null;
       let label = name;
+      let created = false;
 
       const matched = extract_kno(value);
       if (matched) {
@@ -1935,13 +1946,21 @@
           dln: "",
           upub: resolve_ui_upub(),
         });
-        const knos = await search_knos_by_knms([name], param);
-        kno = knos[0];
+        const result = await search_or_create_knos_by_knms(
+          [name],
+          param
+        );
+        kno = result.knos[0];
+        created = result.created.includes(name);
       }
 
       if (!kno) throw new Error(`輪郭「${name}」を取得できませんでした`);
 
       add_official_draw_form_chip(direction, kno, label || kno);
+
+      if (created) {
+        refresh_preview_list_for_new_outline(kno).catch(() => {});
+      }
 
       input.value = "";
       input.readOnly = false;
@@ -1976,6 +1995,7 @@
     try {
       const ego = normalize_ego(get_current_ego());
       let kno = null;
+      let created = false;
 
       const matched = extract_kno(value);
       if (matched) {
@@ -1988,8 +2008,12 @@
           dln: "",
           upub: resolve_ui_upub(),
         });
-        const knos = await search_knos_by_knms([name], param);
-        kno = knos[0];
+        const result = await search_or_create_knos_by_knms(
+          [name],
+          param
+        );
+        kno = result.knos[0];
+        created = result.created.includes(name);
       }
 
       if (!kno) throw new Error(`輪郭「${name}」を取得できませんでした`);
@@ -2034,12 +2058,102 @@
       input.readOnly = false;
       input.removeAttribute("aria-busy");
       input.style.opacity = "";
+
+      // 新しく描出した輪郭は、開いている一覧（待欄・後景一覧・
+      // 前景一覧など）にも即時反映する。
+      if (created) {
+        refresh_preview_list_for_new_outline(kno).catch(() => {});
+      }
     } catch (error) {
       input.value = original;
       input.readOnly = false;
       input.removeAttribute("aria-busy");
       input.style.opacity = "";
       notify_link_error(error);
+    }
+  }
+
+  // 新しく描出した輪郭を、いま開いている一覧へ即時追加する。
+  // サーバーの一覧フラグメント（&ls）と同じ順序になる位置へ挿入する。
+  async function refresh_preview_list_for_new_outline(kno) {
+    if (!kno) return;
+    if (!/[?&](kw|fg|bg)=/.test(location.search)) return;
+
+    const ls = document.querySelector("#ls");
+    if (!ls) return;
+    if (ls.querySelector(`article.mg.oln[data-kno="${kno}"]`)) return;
+
+    const response = await fetch(`${location.pathname}${location.search}&ls`, {
+      credentials: "include",
+      headers: { Accept: "text/html" },
+    });
+    if (!response.ok) return;
+    const html = await response.text();
+
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    const server_balls = [...doc.querySelectorAll(".bln")].filter(
+      (ball) => ball.querySelector(":scope > article.mg.oln[data-kno]")
+    );
+    const kno_of = (ball) =>
+      ball.querySelector(":scope > article.mg.oln[data-kno]")?.dataset
+        .kno || null;
+    const index = server_balls.findIndex((ball) => kno_of(ball) === kno);
+    if (index < 0) return;
+
+    const clone = server_balls[index].cloneNode(true);
+    clone.querySelectorAll("[id]").forEach((el) => el.removeAttribute("id"));
+    clone
+      .querySelectorAll("script, style")
+      .forEach((el) => el.remove());
+
+    // 一覧の後ろ側で最初に見つかる既存の輪郭の手前へ挿入する。
+    let before = null;
+    for (let i = index + 1; i < server_balls.length && !before; i++) {
+      const next_kno = kno_of(server_balls[i]);
+      if (!next_kno) continue;
+      const live = ls.querySelector(
+        `article.mg.oln[data-kno="${next_kno}"]`
+      );
+      const ball = live && live.closest(".bln");
+      if (ball && ball.parentElement) before = ball;
+    }
+
+    if (before) {
+      before.before(clone);
+    } else {
+      const pg = ls.querySelector(":scope > div.pg");
+      const top = pg && pg.querySelector(":scope > nav.pgr.top");
+      if (top) top.after(clone);
+      else if (pg) pg.prepend(clone);
+      else return;
+    }
+
+    const ae = get_delite_ae();
+    if (!ae) return;
+    try {
+      if (
+        ae.DG &&
+        ae.DG.main &&
+        typeof ae.DG.main.init_oln === "function"
+      ) {
+        ae.DG.main.init_oln(ae(clone));
+      }
+    } catch (error) {
+      // 公式の初期化ができなくても表示は続ける
+    }
+    try {
+      if (ae.img && typeof ae.img.init === "function") {
+        ae.img.init(ae(clone));
+      }
+    } catch (error) {
+      // アイコンが補完できなくても表示は続ける
+    }
+    try {
+      if (ae.icn && typeof ae.icn.init === "function") {
+        ae.icn.init(ae(clone));
+      }
+    } catch (error) {
+      // アイコンが補完できなくても表示は続ける
     }
   }
 
