@@ -92,6 +92,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\Users\arajun\AppData\
 
 ## 注意
 
+- テスト用プロファイルでは `edge://extensions` の「開発者モード」をオンにしてください。オフのままだとアンパック拡張が無効になり、content script が動作しません。
 - 拡張機能を変更したら、毎回 `bash tools/edge/sync.sh` で Windows 側へコピーし、Edge を再起動してください。アンパック拡張は自動リロードされません。
 - 専用プロファイルにはデライトのログイン Cookie が保存されます。ローカルPC外には共有しないでください。
 - このディレクトリは拡張機能本体には含まれません（`manifest.json` から参照されません）。

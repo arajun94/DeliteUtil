@@ -30,6 +30,7 @@
   let enabled_nameless = load_flag(NAMELESS_STORAGE_KEY);
   let delete_ui_started = false;
   let delete_ui_timer = null;
+  let link_field_ui_started = false;
 
   function load_flag(key) {
     try {
@@ -88,6 +89,10 @@
   // 書き直し画面の「完了」ボタン横に、公式ボタンコンポーネントを複製した
   // 削除ボタンを追加する。
   start_delete_ui();
+
+  // 前景・後景の「引き入れたい輪郭」「引き入れられたい輪郭」欄に
+  // 名前を入力したとき、既存の輪郭を検索し、なければ作成して知番に置き換える。
+  start_link_field_ui();
 
   const XHRProto = XMLHttpRequest.prototype;
   const originalOpen = XHRProto.open;
@@ -756,6 +761,113 @@
 
     const root = document.documentElement || document;
     observer.observe(root, { childList: true, subtree: true });
+  }
+
+  function start_link_field_ui() {
+    if (link_field_ui_started) return;
+    link_field_ui_started = true;
+
+    document.addEventListener("keydown", handle_link_field_event, true);
+    document.addEventListener("click", handle_link_field_event, true);
+  }
+
+  function handle_link_field_event(event) {
+    if (event.__dltUtilResolved) return;
+
+    const target = event.target;
+    if (
+      !target ||
+      target.tagName !== "INPUT" ||
+      !target.classList.contains("drg_in")
+    ) {
+      return;
+    }
+
+    if (event.type === "keydown") {
+      if (event.key !== "Enter" || event.isComposing) return;
+    }
+
+    const value = target.value.trim();
+    if (!value || value.includes("K#")) return;
+
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    resolve_link_field(target, event.type);
+  }
+
+  async function resolve_link_field(input, trigger) {
+    const original = input.value;
+    const name = remove_links(original).trim();
+    if (!name) return;
+
+    input.readOnly = true;
+    input.setAttribute("aria-busy", "true");
+    input.style.opacity = "0.6";
+
+    try {
+      const ego = normalize_ego(get_current_ego());
+      if (!ego) throw new Error("ログイン状態を確認できません");
+
+      const param = new URLSearchParams({
+        ego,
+        knm: name,
+        dln: "",
+        upub: resolve_ui_upub(),
+      });
+      const knos = await search_knos_by_knms([name], param);
+      const kno = knos[0];
+      if (!kno) throw new Error(`輪郭「${name}」を取得できませんでした`);
+
+      input.value = kno;
+      input.readOnly = false;
+      input.removeAttribute("aria-busy");
+      input.style.opacity = "";
+
+      // 公式クライアントが知番を入力された場合と同じ処理を通す。
+      const synthetic =
+        trigger === "keydown"
+          ? new KeyboardEvent("keydown", {
+              key: "Enter",
+              bubbles: true,
+              cancelable: true,
+            })
+          : new MouseEvent("click", { bubbles: true, cancelable: true });
+      synthetic.__dltUtilResolved = true;
+      input.dispatchEvent(synthetic);
+    } catch (error) {
+      input.value = original;
+      input.readOnly = false;
+      input.removeAttribute("aria-busy");
+      input.style.opacity = "";
+      notify_link_error(error);
+    }
+  }
+
+  function resolve_ui_upub() {
+    const selected =
+      document.querySelector("#drw .upub .seld") ||
+      document.querySelector(".hng article.mg.oln[data-kno] .upub .seld") ||
+      document.querySelector(".hng .upub .seld") ||
+      document.querySelector(".upub .seld");
+
+    if (selected && (selected.value === "14" || selected.value === "0")) {
+      return selected.value;
+    }
+
+    const ego = normalize_ego(get_current_ego());
+    try {
+      const value = localStorage.getItem(`Aejs_DG_upub__${ego}`);
+      return value === "14" ? "14" : "0";
+    } catch (error) {
+      return "0";
+    }
+  }
+
+  function notify_link_error(error) {
+    const message =
+      error && error.message ? error.message : "輪郭を取得できませんでした";
+    console.warn("[Dlite Util]", message, error);
+    alert(`引き入れできませんでした: ${message}`);
   }
 
   function install_delete_buttons() {
