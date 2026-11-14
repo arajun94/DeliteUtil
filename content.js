@@ -862,7 +862,11 @@
   }
 
   function enhance_draw_form_ui() {
-    if (draw_ball_current && !draw_ball_current.el.isConnected) {
+    if (
+      draw_ball_current &&
+      !draw_ball_current.nested &&
+      !draw_ball_current.el.isConnected
+    ) {
       close_draw_ball();
     }
 
@@ -913,9 +917,17 @@
     const target = event.target;
     if (!(target instanceof Element)) return;
 
-    // 吹き描き内はそのまま操作を続ける。
+    // 吹き描き内のチップも、その輪郭の吹き描きへ掘り下げる。
     if (target.closest(`#${DRAW_BALL_ID}`)) {
       cancel_draw_ball_close();
+      const inner_chip = target.closest(".oln.ikon[data-kno]");
+      if (inner_chip && !inner_chip.closest(".bln.mini")) {
+        inner_chip.classList.add("lck_shw_mini");
+        hide_official_mini();
+        if (!draw_ball_current || draw_ball_current.el !== inner_chip) {
+          open_ball_preview(inner_chip);
+        }
+      }
       return;
     }
 
@@ -944,7 +956,7 @@
     style.textContent = `
       #dlt-util-draw-ball {
         position: fixed;
-        z-index: 9997;
+        z-index: 10000;
         width: min(660px, calc(100vw - 24px));
         max-height: min(80vh, 860px);
         overflow: auto;
@@ -981,8 +993,12 @@
       if (ae && ae.bln && ae.bln.mini && ae.bln.mini.b_shw()) {
         ae.bln.mini.hid();
       }
+      if (ae && ae.tip) {
+        if (typeof ae.tip.ulck === "function") ae.tip.ulck();
+        if (typeof ae.tip.hid === "function") ae.tip.hid();
+      }
     } catch (error) {
-      // 公式ミニが無い状態でも処理を続ける
+      // 公式ミニ・チップが無い状態でも処理を続ける
     }
   }
 
@@ -1110,46 +1126,74 @@
     const context = resolve_ball_preview_context(chip);
     if (!context) return;
 
-    const current = { ...context, el: chip };
+    const nested = !!chip.closest(`#${DRAW_BALL_ID}`);
+    let layer = document.getElementById(DRAW_BALL_ID);
+    // 入れ子のときは今の吹き描きの位置を保ち、内容だけを差し替える。
+    const previous_rect =
+      nested && layer ? layer.getBoundingClientRect() : null;
+    const rect = previous_rect || chip.getBoundingClientRect();
+    const current = {
+      ...context,
+      el: chip,
+      nested,
+      anchor: {
+        left: rect.left,
+        top: rect.top,
+        right: rect.right,
+        bottom: rect.bottom,
+      },
+    };
     draw_ball_current = current;
 
     ensure_draw_ball_style();
     hide_official_mini();
     start_draw_ball_mini_guard();
 
-    let layer = document.getElementById(DRAW_BALL_ID);
     if (!layer) {
       layer = document.createElement("div");
       layer.id = DRAW_BALL_ID;
       document.body.appendChild(layer);
     }
     layer.className = "dlt-util-draw-ball";
-    layer.textContent = "";
 
-    const loading = document.createElement("div");
-    loading.className = "dlt-util-draw-ball-ldg";
-    loading.textContent = "読み込み中…";
-    layer.appendChild(loading);
-    position_draw_ball(layer, chip);
+    // 吹き描き内のチップから開くときは、読み込み完了まで元の表示を残す。
+    if (!nested) {
+      layer.textContent = "";
+      const loading = document.createElement("div");
+      loading.className = "dlt-util-draw-ball-ldg";
+      loading.textContent = "読み込み中…";
+      layer.appendChild(loading);
+      position_ball_preview(layer, current.anchor);
+    }
 
     load_ball_preview_markup(context)
       .then((markup) => {
         if (draw_ball_current !== current) return;
-        if (!chip.isConnected) {
+        if (!nested && !chip.isConnected) {
           close_draw_ball();
           return;
         }
         render_ball_preview(layer, markup);
-        position_draw_ball(layer, chip);
+        if (nested) {
+          // 入れ子では元の吹き描きの位置を保つ。
+          layer.style.left = `${Math.round(current.anchor.left)}px`;
+          layer.style.top = `${Math.round(current.anchor.top)}px`;
+        } else {
+          position_ball_preview(layer, current.anchor);
+        }
       })
       .catch(() => {
         if (draw_ball_current !== current) return;
+        if (nested) {
+          // 読み込めないときは元の吹き描きを残す。
+          return;
+        }
         layer.textContent = "";
         const error = document.createElement("div");
         error.className = "dlt-util-draw-ball-ldg";
         error.textContent = "輪郭を読み込めませんでした";
         layer.appendChild(error);
-        position_draw_ball(layer, chip);
+        position_ball_preview(layer, current.anchor);
       });
   }
 
@@ -1181,6 +1225,8 @@
     if (!draw_ball_current) return;
     const layer = document.getElementById(DRAW_BALL_ID);
     if (!layer) return;
+    // 入れ子の吹き描きは元のチップが消えているため、位置を固定する。
+    if (draw_ball_current.nested) return;
     if (!draw_ball_current.el || !draw_ball_current.el.isConnected) {
       close_draw_ball();
       return;
@@ -1188,9 +1234,8 @@
     position_draw_ball(layer, draw_ball_current.el);
   }
 
-  function position_draw_ball(layer, chip) {
-    if (!layer || !chip || !chip.isConnected) return;
-    const rect = chip.getBoundingClientRect();
+  function position_ball_preview(layer, rect) {
+    if (!layer || !rect) return;
     const margin = 8;
     const width = layer.offsetWidth;
     const height = layer.offsetHeight;
@@ -1210,6 +1255,11 @@
 
     layer.style.left = `${Math.round(left)}px`;
     layer.style.top = `${Math.round(top)}px`;
+  }
+
+  function position_draw_ball(layer, chip) {
+    if (!layer || !chip || !chip.isConnected) return;
+    position_ball_preview(layer, chip.getBoundingClientRect());
   }
 
   function render_ball_preview(layer, markup) {
@@ -1282,7 +1332,9 @@
         // 同期できなくてもページ表示は維持する
       }
 
-      close_draw_ball();
+      if (draw_ball_current === current) {
+        close_draw_ball();
+      }
     };
 
     try {
@@ -1316,6 +1368,15 @@
 
     const value = target.value.trim();
     if (!value) return;
+
+    // ホバー内の公式引き入れ欄は、名前解決／新規作成して実際に引き入れる。
+    if (target.closest(`#${DRAW_BALL_ID}`)) {
+      if (event.type !== "keydown") return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      resolve_ball_preview_link(target, value);
+      return;
+    }
 
     // 描出フォーム内の欄は、まだ輪郭が存在しないため公式の引き入れ処理が
     // 使えない。公式編集モードと同じ輪郭チップをフォームに追加し、
@@ -1381,6 +1442,86 @@
       input.readOnly = false;
       input.removeAttribute("aria-busy");
       input.style.opacity = "";
+    } catch (error) {
+      input.value = original;
+      input.readOnly = false;
+      input.removeAttribute("aria-busy");
+      input.style.opacity = "";
+      notify_link_error(error);
+    }
+  }
+
+  async function resolve_ball_preview_link(input, value) {
+    if (!enabled || !enabled_link_field) return;
+
+    const ball = input.closest(`#${DRAW_BALL_ID} .bln`);
+    const article = ball && ball.querySelector("article.mg.oln[data-kno]");
+    const item = article && article.dataset.kno;
+    if (!item) return;
+
+    const in_bg = !!input.closest(".bg");
+    const preview = draw_ball_current;
+    const original = input.value;
+    const name = remove_links(value).trim();
+    if (!name) return;
+
+    input.readOnly = true;
+    input.setAttribute("aria-busy", "true");
+    input.style.opacity = "0.6";
+
+    try {
+      const ego = normalize_ego(get_current_ego());
+      let kno = null;
+
+      const matched = extract_kno(value);
+      if (matched) {
+        kno = complete_relative_kno(matched, ego);
+      } else {
+        if (!ego) throw new Error("ログイン状態を確認できません");
+        const param = new URLSearchParams({
+          ego,
+          knm: name,
+          dln: "",
+          upub: resolve_ui_upub(),
+        });
+        const knos = await search_knos_by_knms([name], param);
+        kno = knos[0];
+      }
+
+      if (!kno) throw new Error(`輪郭「${name}」を取得できませんでした`);
+
+      const ae = get_delite_ae();
+      if (!ae || !ae.KNEST) throw new Error("引き入れを初期化できません");
+
+      const fg = in_bg ? item : kno;
+      const bg = in_bg ? kno : item;
+
+      await new Promise((resolve, reject) => {
+        ae.KNEST.drg_in(fg, bg, (res, stt) => {
+          if (stt === 200) {
+            resolve();
+          } else {
+            reject(new Error(`HTTP ${stt}`));
+          }
+        });
+      });
+
+      draw_ball_cache.clear();
+      draw_ball_page_cache.clear();
+      try {
+        sync_ball_oln(ae, item);
+        sync_ball_oln(ae, kno);
+      } catch (error) {
+        // 同期できなくても処理は続ける
+      }
+
+      input.value = "";
+      input.readOnly = false;
+      input.removeAttribute("aria-busy");
+      input.style.opacity = "";
+      if (draw_ball_current === preview) {
+        close_draw_ball();
+      }
     } catch (error) {
       input.value = original;
       input.readOnly = false;
