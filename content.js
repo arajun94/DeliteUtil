@@ -824,7 +824,7 @@
     document.addEventListener("dragleave", handle_draw_form_drag_leave, true);
     document.addEventListener("drop", handle_draw_form_drop, true);
     document.addEventListener("mouseover", handle_draw_form_chip_hover, true);
-    document.addEventListener("click", handle_draw_form_mini_remove_click, true);
+    document.addEventListener("click", handle_draw_form_mini_action_click, true);
 
     enhance_draw_form_ui();
     sync_draw_form_links();
@@ -835,7 +835,7 @@
         link_field_timer = null;
         enhance_draw_form_ui();
         sync_draw_form_links();
-        apply_draw_form_mini_remove();
+        apply_draw_form_mini_actions();
       }, 80);
     });
     observer.observe(document.documentElement || document, {
@@ -890,26 +890,32 @@
         direction: chip.closest(".bg") ? "bg" : "fg",
         el: chip,
       };
-      schedule_draw_form_mini_remove();
+      schedule_draw_form_mini_actions();
       return;
     }
 
-    // 通常の輪郭チップに移ったら、描出フォーム用の外すボタンを解除する。
+    // 公式のホバーメニュー上に移動した場合も、追加/外すボタンを更新する。
+    if (event.target.closest(".bln.fg.mini, .bln.mini")) {
+      apply_draw_form_mini_actions();
+      return;
+    }
+
+    // 通常の輪郭チップに移ったら、描出フォーム用のボタンを解除する。
     if (event.target.closest(".oln.ikon")) {
       draw_form_hover = null;
-      apply_draw_form_mini_remove();
+      apply_draw_form_mini_actions();
     }
   }
 
-  function schedule_draw_form_mini_remove() {
-    apply_draw_form_mini_remove();
+  function schedule_draw_form_mini_actions() {
+    apply_draw_form_mini_actions();
     if (mini_remove_interval) clearInterval(mini_remove_interval);
 
     let count = 0;
     mini_remove_interval = setInterval(() => {
-      apply_draw_form_mini_remove();
+      apply_draw_form_mini_actions();
       count += 1;
-      if (count >= 20 || !draw_form_hover) {
+      if (count >= 30 || !draw_form_hover) {
         clearInterval(mini_remove_interval);
         mini_remove_interval = null;
       }
@@ -919,7 +925,48 @@
     }
   }
 
-  function apply_draw_form_mini_remove() {
+  function has_draw_form_chip(direction, kno) {
+    const drw = document.getElementById("drw");
+    if (!drw) return false;
+    const zone = drw.querySelector(`.${direction}`);
+    if (!zone) return false;
+    return Array.from(
+      zone.querySelectorAll(":scope > .oln.ikon[data-kno]")
+    ).some((chip) => chip.dataset.kno === kno);
+  }
+
+  function set_draw_form_mini_button(button, action, direction) {
+    if (!button) return;
+
+    button.dataset.dltUtilDirection = direction;
+    button.disabled = false;
+    button.removeAttribute("disabled");
+
+    if (action === "remove") {
+      button.classList.remove("in", "btn_pls", "dlt-util-draw-add");
+      button.classList.add("out", "btn_mns", "dlt-util-draw-remove");
+      button.title = "外す";
+      set_draw_form_mini_button_icon(button, "btn_mns");
+    } else {
+      button.classList.remove("out", "btn_mns", "dlt-util-draw-remove");
+      button.classList.add("in", "btn_pls", "dlt-util-draw-add");
+      button.title = direction === "bg" ? "後景に追加" : "前景に追加";
+      set_draw_form_mini_button_icon(button, "btn_pls");
+    }
+  }
+
+  function set_draw_form_mini_button_icon(button, icon) {
+    button.querySelectorAll("use").forEach((use) => {
+      const href =
+        use.getAttribute("xlink:href") || use.getAttribute("href") || "";
+      if (!href.includes("#")) return;
+      const next = href.replace(/#[^#]*$/, `#${icon}`);
+      use.setAttribute("xlink:href", next);
+      use.setAttribute("href", next);
+    });
+  }
+
+  function apply_draw_form_mini_actions() {
     if (!enabled) return;
 
     const root = document.querySelector(".bln.fg.mini, .bln.mini");
@@ -934,46 +981,67 @@
       !mg ||
       mg.dataset.kno !== target.kno
     ) {
-      root.querySelectorAll("button.dlt-util-draw-remove").forEach((button) => {
-        button.classList.remove("dlt-util-draw-remove");
-      });
+      root
+        .querySelectorAll(".dlt-util-draw-add, .dlt-util-draw-remove")
+        .forEach((button) => {
+          button.classList.remove(
+            "dlt-util-draw-add",
+            "dlt-util-draw-remove"
+          );
+          delete button.dataset.dltUtilDirection;
+        });
       return;
     }
 
-    const button =
-      target.direction === "bg"
-        ? root.querySelector(".bg.mini > button")
-        : root.querySelector(":scope > button");
-    if (!button) return;
+    const fg_button = root.querySelector(":scope > button");
+    const bg_button = root.querySelector(".bg.mini > button");
+    const fg_has = has_draw_form_chip("fg", target.kno);
+    const bg_has = has_draw_form_chip("bg", target.kno);
 
-    root.querySelectorAll("button.dlt-util-draw-remove").forEach((other) => {
-      if (other !== button) other.classList.remove("dlt-util-draw-remove");
-    });
-
-    button.classList.remove("in", "btn_pls");
-    button.classList.add("out", "btn_mns", "dlt-util-draw-remove");
-    button.disabled = false;
-    button.removeAttribute("disabled");
-    button.title = "外す";
-    button.querySelectorAll("use").forEach((use) => {
-      const href =
-        use.getAttribute("xlink:href") || use.getAttribute("href") || "";
-      if (!href.includes("#")) return;
-      const next = href.replace(/#[^#]*$/, "#btn_mns");
-      use.setAttribute("xlink:href", next);
-      use.setAttribute("href", next);
-    });
+    set_draw_form_mini_button(
+      fg_button,
+      fg_has ? "remove" : "add",
+      "fg"
+    );
+    set_draw_form_mini_button(
+      bg_button,
+      bg_has ? "remove" : "add",
+      "bg"
+    );
   }
 
-  function handle_draw_form_mini_remove_click(event) {
-    const button = event.target.closest(".dlt-util-draw-remove");
-    if (!button) return;
+  function handle_draw_form_mini_action_click(event) {
+    const add_button = event.target.closest(".dlt-util-draw-add");
+    const remove_button = event.target.closest(".dlt-util-draw-remove");
+    if (!add_button && !remove_button) return;
+
     event.preventDefault();
     event.stopImmediatePropagation();
 
     const target = draw_form_hover;
     if (!target) return;
-    remove_draw_form_chip(target.direction, target.kno);
+
+    const button = add_button || remove_button;
+    const direction = button.dataset.dltUtilDirection || target.direction;
+
+    if (add_button) {
+      add_draw_form_chip_from_mini(direction, target.kno);
+    } else {
+      remove_draw_form_chip(direction, target.kno);
+    }
+  }
+
+  function add_draw_form_chip_from_mini(direction, kno) {
+    const label = (
+      draw_form_hover?.el?.querySelector(".knm")?.textContent || ""
+    ).trim();
+
+    try {
+      add_official_draw_form_chip(direction, kno, label || kno);
+      apply_draw_form_mini_actions();
+    } catch (error) {
+      notify_link_error(error);
+    }
   }
 
   function remove_draw_form_chip(direction, kno) {
@@ -997,14 +1065,7 @@
     }
 
     save_draw_form_links(drw);
-    draw_form_hover = null;
-
-    const root = document.querySelector(".bln.fg.mini, .bln.mini");
-    if (root) {
-      root.querySelectorAll(".dlt-util-draw-remove").forEach((button) => {
-        button.classList.remove("dlt-util-draw-remove");
-      });
-    }
+    apply_draw_form_mini_actions();
   }
 
   function handle_link_field_event(event) {
