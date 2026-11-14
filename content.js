@@ -1162,8 +1162,10 @@
 
     const clone = ball.cloneNode(true);
     if (context.draw_form) {
-      // ページの注目輪郭としての見た目（ホバー状態・公開設定）は外す。
+      // ページの注目輪郭としての見た目（ホバー状態・公開設定・上部の
+      // メニュー）は外す。nav.misc は知名の上に余白を作るため取り除く。
       clone.classList.remove("hng", "xpd");
+      clone.querySelectorAll("nav.misc").forEach((el) => el.remove());
     }
     sanitize_ball_preview(clone);
     const markup = clone.outerHTML;
