@@ -1050,6 +1050,11 @@
     return "top";
   }
 
+  function preview_placement(orientation, direction) {
+    const top_zone = orientation === "btm" ? "bg" : "fg";
+    return direction === top_zone ? "above" : "below";
+  }
+
   function resolve_ball_preview_context(chip) {
     const item = chip.dataset.kno;
     if (!item) return null;
@@ -1066,17 +1071,25 @@
         document.querySelector(".bln.hng") ||
         document.querySelector("#ls .bln");
       const orientation = preview_orientation(page_ball || ball);
-      return { item, base: base || item, direction, orientation };
+      return {
+        item,
+        base: base || item,
+        direction,
+        orientation,
+        placement: preview_placement(orientation, direction),
+      };
     }
 
     if (ball) {
       const article = ball.querySelector("article.mg.oln[data-kno]");
       const base = (article && article.dataset.kno) || null;
+      const orientation = preview_orientation(ball);
       return {
         item,
         base: base || item,
         direction,
-        orientation: preview_orientation(ball),
+        orientation,
+        placement: preview_placement(orientation, direction),
       };
     }
 
@@ -1085,6 +1098,7 @@
       base: item,
       direction: "fg",
       orientation: "top",
+      placement: "above",
     };
   }
 
@@ -1238,7 +1252,11 @@
 
     const record = { depth, el: chip, layer, context };
     draw_ball_panels.push(record);
-    position_panel(layer, chip.getBoundingClientRect());
+    position_panel(
+      layer,
+      chip.getBoundingClientRect(),
+      context.placement
+    );
 
     load_ball_preview_markup(context)
       .then((markup) => {
@@ -1313,7 +1331,7 @@
       }
 
       close_panels_from_depth(target_depth + 1);
-    }, 600);
+    }, 200);
   }
 
   function cancel_draw_ball_close() {
@@ -1333,11 +1351,15 @@
     reposition_draw_ball_stack();
   }
 
-  // 通常のホバーと同じく、ホバーしたチップの左下を基準に配置する。
-  function position_panel(layer, rect) {
+  // 基準ボールの上のゾーンのチップは上に、下のゾーンのチップは下に出す。
+  function position_panel(layer, rect, placement) {
     if (!layer || !rect) return;
     const margin = 8;
     const width = layer.offsetWidth || 660;
+
+    // 前回の max-height を外して、内容の本来の高さを測る。
+    layer.style.maxHeight = "none";
+    const natural_height = layer.offsetHeight;
 
     let left = rect.left;
     if (left + width > window.innerWidth - margin) {
@@ -1345,24 +1367,41 @@
     }
     left = Math.max(margin, left);
 
-    let top = rect.bottom + 6;
-    if (top + layer.offsetHeight > window.innerHeight - margin) {
-      const above = rect.top - layer.offsetHeight - 6;
-      top =
-        above >= margin
-          ? above
-          : window.innerHeight - layer.offsetHeight - margin;
+    const above_avail = rect.top - margin - 6;
+    const below_top = rect.bottom + 6;
+    const below_avail = window.innerHeight - below_top - margin;
+
+    const use_above = () => {
+      const max_height = Math.min(860, above_avail);
+      layer.style.maxHeight = `${max_height}px`;
+      const height = Math.min(natural_height, max_height);
+      return rect.top - height - 6;
+    };
+    const use_below = () => {
+      layer.style.maxHeight = `${Math.min(860, below_avail)}px`;
+      return below_top;
+    };
+
+    let top;
+    if (placement === "above" && above_avail >= 120) {
+      top = use_above();
+    } else if (placement === "below" && below_avail >= 120) {
+      top = use_below();
+    } else if (above_avail >= 120) {
+      top = use_above();
+    } else if (below_avail >= 120) {
+      top = use_below();
+    } else {
+      top = margin;
+      layer.style.maxHeight = `${Math.max(
+        160,
+        window.innerHeight - margin * 2
+      )}px`;
     }
     top = Math.max(margin, top);
 
     layer.style.left = `${Math.round(left)}px`;
     layer.style.top = `${Math.round(top)}px`;
-
-    const available = window.innerHeight - top - margin;
-    layer.style.maxHeight = `${Math.max(
-      160,
-      Math.min(860, available)
-    )}px`;
   }
 
   function reposition_draw_ball_stack() {
@@ -1372,7 +1411,11 @@
         // 公式の sync_g で元のチップが差し替わっても、吹き描きは維持する。
         continue;
       }
-      position_panel(panel.layer, panel.el.getBoundingClientRect());
+      position_panel(
+        panel.layer,
+        panel.el.getBoundingClientRect(),
+        panel.context && panel.context.placement
+      );
     }
 
     // 積んだ結果が画面外へはみ出す場合は、積み全体を上へずらす。
