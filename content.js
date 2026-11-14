@@ -1105,9 +1105,37 @@
 
     const clone = ball.cloneNode(true);
     sanitize_ball_preview(clone);
+    normalize_preview_ball_layout(clone);
     const markup = clone.outerHTML;
     draw_ball_cache.set(key, { ts: Date.now(), html: markup });
     return markup;
+  }
+
+  // ホバー内は常に「前景が上・後景が下」の通常表示に揃える。
+  function normalize_preview_ball_layout(ball) {
+    if (!ball.classList.contains("btm")) return;
+
+    ball.classList.remove("btm");
+    ball.classList.add("top");
+
+    const article = ball.querySelector(":scope > article.mg.oln");
+    if (!article) return;
+
+    const bg = article.querySelector(":scope > .bg");
+
+    // 記事の後ろにある前景側（前景チップ・リンク・入力・件数）を記事の前へ移す。
+    const after = [];
+    let node = article.nextSibling;
+    while (node) {
+      after.push(node);
+      node = node.nextSibling;
+    }
+    for (const item of after) {
+      ball.insertBefore(item, article);
+    }
+
+    // 後景側を記事の末尾へ移す。
+    if (bg) article.appendChild(bg);
   }
 
   function sanitize_ball_preview(ball) {
