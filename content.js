@@ -102,6 +102,7 @@
   // 前景・後景の「引き入れたい輪郭」「引き入れられたい輪郭」欄に
   // 名前を入力したとき、既存の輪郭を検索し、なければ作成して知番に置き換える。
   start_link_field_ui();
+  start_official_draw_form_patch();
 
   const XHRProto = XMLHttpRequest.prototype;
   const originalOpen = XHRProto.open;
@@ -807,6 +808,9 @@
     document.addEventListener("keydown", handle_link_field_event, true);
     document.addEventListener("click", handle_link_field_event, true);
     document.addEventListener("click", handle_draw_form_sgn_click, true);
+    document.addEventListener("dragover", handle_draw_form_drag_over, true);
+    document.addEventListener("dragleave", handle_draw_form_drag_leave, true);
+    document.addEventListener("drop", handle_draw_form_drop, true);
 
     enhance_draw_form_ui();
 
@@ -930,33 +934,7 @@
 
       if (!kno) throw new Error(`輪郭「${name}」を取得できませんでした`);
 
-      const label_text = label || kno;
-      const oln = ae.oln({
-        kno,
-        knm: label_text,
-        knm_HTML: escape_html(label_text),
-        dln: "",
-      });
-      const oln_new = ae.DG.main.own_oln_new;
-      const bln = oln_new.bln();
-
-      // 新しい輪郭はまだ知番を持たないため、公式の new_elm_ikon が
-      // 自分の ego を参照できるよう、追加処理の間だけ仮の知番を置く。
-      const previous_kno = oln_new.kno();
-      if (!previous_kno) {
-        oln_new.own_kno = ae.kno(`${ego}/0000`);
-      }
-      try {
-        if (direction === "bg") {
-          bln.add_elm_bg(oln);
-        } else {
-          bln.add_elm_fg(oln);
-        }
-      } finally {
-        if (!previous_kno) oln_new.own_kno = previous_kno;
-      }
-      bln.upd_cnt_fg(Object.keys(bln.fg()).length);
-      bln.upd_cnt_bg(Object.keys(bln.bg()).length);
+      add_official_draw_form_chip(direction, kno, label || kno);
 
       input.value = "";
       input.readOnly = false;
@@ -988,6 +966,166 @@
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;");
+  }
+
+  function add_official_draw_form_chip(direction, kno, label) {
+    const ae = get_delite_ae();
+    if (!ae || !ae.DG || !ae.DG.main || !ae.DG.main.own_oln_new) {
+      throw new Error("描出フォームを初期化できません");
+    }
+
+    const label_text = label || kno;
+    const oln = ae.oln({
+      kno,
+      knm: label_text,
+      knm_HTML: escape_html(label_text),
+      dln: "",
+    });
+    const oln_new = ae.DG.main.own_oln_new;
+    const bln = oln_new.bln();
+
+    // 新しい輪郭はまだ知番を持たないため、公式の new_elm_ikon が
+    // 自分の ego を参照できるよう、追加処理の間だけ仮の知番を置く。
+    const ego = normalize_ego(get_current_ego());
+    const previous_kno = oln_new.kno();
+    if (!previous_kno && ego) {
+      oln_new.own_kno = ae.kno(`${ego}/0000`);
+    }
+    try {
+      if (direction === "bg") {
+        bln.add_elm_bg(oln);
+      } else {
+        bln.add_elm_fg(oln);
+      }
+    } finally {
+      if (!previous_kno) oln_new.own_kno = previous_kno;
+    }
+    bln.upd_cnt_fg(Object.keys(bln.fg()).length);
+    bln.upd_cnt_bg(Object.keys(bln.bg()).length);
+  }
+
+  function handle_draw_form_drag_over(event) {
+    if (!enabled || !enabled_link_field) return;
+    const zone = event.target.closest("#drw .fg, #drw .bg");
+    if (!zone) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+    zone.classList.add("hl");
+  }
+
+  function handle_draw_form_drag_leave(event) {
+    const zone = event.target.closest("#drw .fg, #drw .bg");
+    if (!zone) return;
+    if (!event.relatedTarget || !zone.contains(event.relatedTarget)) {
+      zone.classList.remove("hl");
+    }
+  }
+
+  function handle_draw_form_drop(event) {
+    const zone = event.target.closest("#drw .fg, #drw .bg");
+    if (!zone) return;
+    if (!enabled || !enabled_link_field) return;
+
+    event.preventDefault();
+    event.stopPropagation();
+    zone.classList.remove("hl");
+
+    const data = read_draw_form_drag_data(event.dataTransfer);
+    if (!data || !data.kno) return;
+
+    const direction = zone.classList.contains("bg") ? "bg" : "fg";
+    try {
+      add_official_draw_form_chip(direction, data.kno, data.name);
+    } catch (error) {
+      notify_link_error(error);
+    }
+  }
+
+  function read_draw_form_drag_data(dataTransfer) {
+    if (!dataTransfer) return null;
+
+    let raw = "";
+    try {
+      raw = dataTransfer.getData("application/json");
+    } catch (error) {
+      raw = "";
+    }
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.ikon) raw = parsed.ikon;
+      } catch (error) {
+        // JSON でない場合は text/plain を試す
+      }
+    }
+    if (!raw) {
+      try {
+        raw = dataTransfer.getData("text/plain");
+      } catch (error) {
+        raw = "";
+      }
+    }
+    if (!raw) return null;
+
+    const kno_match = raw.match(
+      /K#(?:[0-9A-Z]{1,4})?\/[0-9A-Z]{4}(?:-[0-9A-Z]{4})?/i
+    );
+    if (!kno_match) return null;
+
+    const kno = complete_relative_kno(
+      kno_match[0],
+      normalize_ego(get_current_ego())
+    );
+    let name = "";
+    const name_match = raw.match(/[{｛]\s*([^{}｝]*?)\s+K#[0-9A-Z/\-]+/i);
+    if (name_match) name = name_match[1].trim();
+
+    return { kno, name };
+  }
+
+  function start_official_draw_form_patch() {
+    if (patch_official_new_elm_ikon()) return;
+    const timer = setInterval(() => {
+      if (patch_official_new_elm_ikon()) clearInterval(timer);
+    }, 250);
+    const timeout = setTimeout(() => clearInterval(timer), 30000);
+    if (typeof timer.unref === "function") timer.unref();
+    if (typeof timeout.unref === "function") timeout.unref();
+  }
+
+  function patch_official_new_elm_ikon() {
+    const ae = get_delite_ae();
+    if (!ae || !ae.DG || typeof ae.DG.new_elm_ikon !== "function") {
+      return false;
+    }
+    if (ae.DG._dltUtilNewElmIkonPatched) return true;
+
+    const original = ae.DG.new_elm_ikon;
+    ae.DG.new_elm_ikon = function (oln) {
+      const self = this;
+      let current = null;
+      try {
+        current = self && typeof self.oln === "function" ? self.oln() : null;
+      } catch (error) {
+        current = null;
+      }
+
+      if (current && typeof current.kno === "function" && !current.kno()) {
+        const ego = normalize_ego(get_current_ego());
+        const previous_kno = current.own_kno;
+        if (ego) current.own_kno = ae.kno(`${ego}/0000`);
+        try {
+          return original.call(self, oln);
+        } finally {
+          current.own_kno = previous_kno;
+        }
+      }
+      return original.call(self, oln);
+    };
+
+    ae.DG._dltUtilNewElmIkonPatched = true;
+    return true;
   }
 
   async function resolve_link_field(input, trigger) {
