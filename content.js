@@ -836,6 +836,7 @@
     document.addEventListener("dragleave", handle_draw_form_drag_leave, true);
     document.addEventListener("drop", handle_draw_form_drop, true);
     document.addEventListener("mouseover", handle_ball_chip_hover, true);
+    document.addEventListener("click", prepare_official_preview_action, true);
     document.addEventListener("click", handle_ball_preview_action_click, true);
     window.addEventListener("scroll", handle_draw_ball_viewport_change, true);
     window.addEventListener("resize", handle_draw_ball_viewport_change);
@@ -862,10 +863,6 @@
   }
 
   function enhance_draw_form_ui() {
-    const root_panel = draw_ball_panels[0];
-    if (root_panel && !root_panel.el.isConnected) {
-      close_draw_ball();
-    }
 
     const active = enabled && enabled_draw_form && enabled_link_field;
     document.querySelectorAll("#drw .sgn_bg").forEach((sgn) => {
@@ -1260,10 +1257,7 @@
     for (const panel of draw_ball_panels) {
       if (!panel.layer || !panel.layer.isConnected) continue;
       if (!panel.el || !panel.el.isConnected) {
-        if (panel.depth === 0) {
-          close_draw_ball();
-          return;
-        }
+        // 公式の sync_g で元のチップが差し替わっても、吹き描きは維持する。
         continue;
       }
       position_panel(panel.layer, panel.el.getBoundingClientRect());
@@ -1301,6 +1295,115 @@
     layer.textContent = "";
     layer.appendChild(ball);
     hydrate_ball_preview(ball);
+    init_official_preview(layer, ball);
+  }
+
+  function init_official_preview(layer, ball) {
+    const ae = get_delite_ae();
+    if (!ae || !ae.oln) return;
+    const article = ball.querySelector("article.mg.oln[data-kno]");
+    if (!article) return;
+
+    try {
+      const oln = ae.oln(ae(article));
+      if (typeof oln.set_DG === "function") {
+        oln.set_DG(ae.DG.main || ae.DG.hng || null);
+      }
+      article._dltUtilOln = oln;
+      layer._dltUtilOln = oln;
+      layer.dataset.dltUtilOfficial = "1";
+
+      // 公式ミニ・チップが重ならないようにする。
+      ball
+        .querySelectorAll(
+          ".ikon, .ikon *, .oln.ikon, .oln.ikon *, a.oln, a.oln *"
+        )
+        .forEach((el) => el.classList.add("lck_shw_mini"));
+    } catch (error) {
+      layer.dataset.dltUtilOfficial = "0";
+    }
+  }
+
+  function get_preview_base_oln(ae, base) {
+    if (!ae || !base) return null;
+    for (const dg of [ae.DG.hng, ae.DG.main]) {
+      if (dg && dg.own_oln && dg.own_oln[base]) {
+        return dg.oln(base);
+      }
+    }
+    const article = document.querySelector(
+      `.dlt-util-draw-ball article.mg.oln[data-kno="${base}"]`
+    );
+    if (!article) return null;
+    if (article._dltUtilOln) return article._dltUtilOln;
+    try {
+      const oln = ae.oln(ae(article));
+      if (typeof oln.set_DG === "function") {
+        oln.set_DG(ae.DG.main || ae.DG.hng || null);
+      }
+      article._dltUtilOln = oln;
+      return oln;
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function prepare_official_preview_action(event) {
+    const button = event.target.closest(
+      ".dlt-util-draw-ball[data-dlt-util-official='1'] .bln button.drg"
+    );
+    if (!button) return;
+
+    const panel = button.closest(".dlt-util-draw-ball");
+    const ae = get_delite_ae();
+    if (!ae || !panel) return;
+
+    const base = panel.dataset.dltUtilBase;
+    const item = panel.dataset.dltUtilItem;
+
+    // 単一輪郭ページでは ae.loc.qst() が null になるため、公式処理用に補う。
+    try {
+      if (
+        ae.loc &&
+        typeof ae.loc.qst === "function" &&
+        ae.loc.qst() == null
+      ) {
+        const original = ae.loc.qst;
+        ae.loc.qst = () => ({});
+        setTimeout(() => {
+          ae.loc.qst = original;
+        }, 300);
+      }
+    } catch (error) {
+      // 補えなくても公式処理を試す
+    }
+
+    // 公式ボタンはページの注目輪郭を相手側にするため、
+    // 吹き描きの基準輪郭を一時的に注目輪郭として渡す。
+    const hng = get_page_hng_kno();
+    if (base && base !== hng) {
+      const base_oln = get_preview_base_oln(ae, base);
+      if (base_oln) {
+        const original_hng = ae.DG.hng;
+        ae.DG.hng = { oln: () => base_oln };
+        setTimeout(() => {
+          ae.DG.hng = original_hng;
+        }, 300);
+      }
+    }
+
+    // 公式処理のあと、ページ上の該当輪郭も同期する。
+    setTimeout(() => {
+      try {
+        sync_ball_oln(ae, base);
+        sync_ball_oln(ae, item);
+        draw_ball_cache.clear();
+        draw_ball_page_cache.clear();
+        reposition_draw_ball_stack();
+      } catch (error) {
+        // 同期できなくても表示は維持する
+      }
+    }, 900);
   }
 
   function sync_ball_oln(ae, kno) {
@@ -1326,6 +1429,7 @@
     if (!button) return;
 
     const panel = button.closest(".dlt-util-draw-ball");
+    if (panel && panel.dataset.dltUtilOfficial === "1") return;
     const base = panel && panel.dataset.dltUtilBase;
     const item = panel && panel.dataset.dltUtilItem;
     if (!base || !item || base === item) return;
@@ -1400,8 +1504,32 @@
     const value = target.value.trim();
     if (!value) return;
 
-    // ホバー内の公式引き入れ欄は、名前解決／新規作成して実際に引き入れる。
-    if (target.closest(".dlt-util-draw-ball")) {
+    // ホバー内の引き入れ欄。
+    const preview_panel = target.closest(".dlt-util-draw-ball");
+    if (preview_panel) {
+      if (preview_panel.dataset.dltUtilOfficial === "1") {
+        // 公式の初期化済みボールは、公式の Enter 処理に任せる。
+        if (event.type === "keydown") {
+          const ball = target.closest(".dlt-util-draw-ball .bln");
+          const article =
+            ball && ball.querySelector("article.mg.oln[data-kno]");
+          const item = article && article.dataset.kno;
+          const kno = extract_kno(value);
+          setTimeout(() => {
+            try {
+              const ae = get_delite_ae();
+              if (!ae) return;
+              sync_ball_oln(ae, item);
+              if (kno) sync_ball_oln(ae, kno);
+              draw_ball_cache.clear();
+              draw_ball_page_cache.clear();
+            } catch (error) {
+              // 同期できなくても表示は維持する
+            }
+          }, 900);
+        }
+        return;
+      }
       if (event.type !== "keydown") return;
       event.preventDefault();
       event.stopImmediatePropagation();
