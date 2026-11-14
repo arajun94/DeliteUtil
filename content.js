@@ -1223,6 +1223,20 @@
     hydrate_ball_preview(ball);
   }
 
+  function sync_ball_oln(ae, kno) {
+    if (!ae || !kno || !ae.DG) return;
+    const registries = [ae.DG.hng, ae.DG.main];
+    for (const dg of registries) {
+      if (!dg || !dg.own_oln || !dg.own_oln[kno]) continue;
+      if (typeof dg.oln !== "function") continue;
+      const oln = dg.oln(kno);
+      if (oln && typeof oln.sync_g === "function") {
+        oln.sync_g();
+      }
+      return;
+    }
+  }
+
   function handle_ball_preview_action_click(event) {
     if (!enabled) return;
 
@@ -1245,10 +1259,30 @@
     const bg = in_bg ? current.base : current.item;
     const is_out = button.classList.contains("out");
 
-    const done = () => {
+    const done = (res, stt) => {
+      if (stt !== 200) {
+        try {
+          ae.bln.ch_btn_lkl(ae(button), is_out);
+        } catch (error) {
+          // 表示を戻せなくても処理は続ける
+        }
+        notify_link_error(new Error(`HTTP ${stt}`));
+        return;
+      }
+
       // 次回ホバー時に最新の一覧を取り直す。
       draw_ball_cache.clear();
       draw_ball_page_cache.clear();
+
+      // 公式一覧ページと同じように、基準輪郭の前景・後景を即時更新する。
+      try {
+        sync_ball_oln(ae, current.base);
+        sync_ball_oln(ae, current.item);
+      } catch (error) {
+        // 同期できなくてもページ表示は維持する
+      }
+
+      close_draw_ball();
     };
 
     try {
