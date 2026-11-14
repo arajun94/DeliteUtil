@@ -1006,11 +1006,9 @@
     return kno.replace("K#", "KNo.");
   }
 
-  function get_page_base_kno() {
+  function get_page_hng_kno() {
     const hng = document.querySelector(".bln.hng article.mg.oln[data-kno]");
-    if (hng && hng.dataset.kno) return hng.dataset.kno;
-    const main = document.querySelector("#ls article.mg.oln[data-kno]");
-    return (main && main.dataset.kno) || null;
+    return (hng && hng.dataset.kno) || null;
   }
 
   function resolve_ball_preview_context(chip) {
@@ -1020,19 +1018,21 @@
     const ball = chip.closest(".bln");
     const direction = chip.closest(".bg") ? "bg" : "fg";
 
+    const hng = get_page_hng_kno();
+
     // 描出フォーム内には基準になる輪郭がないため、ページの輪郭を使う。
     if (ball && ball.closest("#drw")) {
-      const base = get_page_base_kno();
-      return { item, base: base || item, direction, self: !base };
+      const base = hng;
+      return { item, base: base || item, direction };
     }
 
     if (ball) {
       const article = ball.querySelector("article.mg.oln[data-kno]");
       const base = (article && article.dataset.kno) || null;
-      return { item, base: base || item, direction, self: !base };
+      return { item, base: base || item, direction };
     }
 
-    return { item, base: item, direction: "fg", self: true };
+    return { item, base: item, direction: "fg" };
   }
 
   async function fetch_ball_page(url) {
