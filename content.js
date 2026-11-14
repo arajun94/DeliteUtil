@@ -39,6 +39,8 @@
   let restored_drw = null;
   let draw_form_links_cleared = false;
   let last_saved_draw_links = "";
+  let draw_form_hover = null;
+  let mini_remove_interval = null;
 
   function load_flag(key) {
     try {
@@ -821,6 +823,8 @@
     document.addEventListener("dragover", handle_draw_form_drag_over, true);
     document.addEventListener("dragleave", handle_draw_form_drag_leave, true);
     document.addEventListener("drop", handle_draw_form_drop, true);
+    document.addEventListener("mouseover", handle_draw_form_chip_hover, true);
+    document.addEventListener("click", handle_draw_form_mini_remove_click, true);
 
     enhance_draw_form_ui();
     sync_draw_form_links();
@@ -831,6 +835,7 @@
         link_field_timer = null;
         enhance_draw_form_ui();
         sync_draw_form_links();
+        apply_draw_form_mini_remove();
       }, 80);
     });
     observer.observe(document.documentElement || document, {
@@ -871,6 +876,135 @@
     input.style.display = "inline-block";
     input.classList.add("shw");
     input.focus();
+  }
+
+  function handle_draw_form_chip_hover(event) {
+    if (!enabled) return;
+    const chip = event.target.closest(
+      "#drw .fg > .oln.ikon[data-kno], #drw .bg > .oln.ikon[data-kno]"
+    );
+
+    if (chip) {
+      draw_form_hover = {
+        kno: chip.dataset.kno,
+        direction: chip.closest(".bg") ? "bg" : "fg",
+        el: chip,
+      };
+      schedule_draw_form_mini_remove();
+      return;
+    }
+
+    // 通常の輪郭チップに移ったら、描出フォーム用の外すボタンを解除する。
+    if (event.target.closest(".oln.ikon")) {
+      draw_form_hover = null;
+      apply_draw_form_mini_remove();
+    }
+  }
+
+  function schedule_draw_form_mini_remove() {
+    apply_draw_form_mini_remove();
+    if (mini_remove_interval) clearInterval(mini_remove_interval);
+
+    let count = 0;
+    mini_remove_interval = setInterval(() => {
+      apply_draw_form_mini_remove();
+      count += 1;
+      if (count >= 20 || !draw_form_hover) {
+        clearInterval(mini_remove_interval);
+        mini_remove_interval = null;
+      }
+    }, 100);
+    if (typeof mini_remove_interval.unref === "function") {
+      mini_remove_interval.unref();
+    }
+  }
+
+  function apply_draw_form_mini_remove() {
+    if (!enabled) return;
+
+    const root = document.querySelector(".bln.fg.mini, .bln.mini");
+    if (!root) return;
+
+    const target = draw_form_hover;
+    const mg = root.querySelector(".mg.oln.mini");
+    if (
+      !target ||
+      !target.el ||
+      !target.el.isConnected ||
+      !mg ||
+      mg.dataset.kno !== target.kno
+    ) {
+      root.querySelectorAll("button.dlt-util-draw-remove").forEach((button) => {
+        button.classList.remove("dlt-util-draw-remove");
+      });
+      return;
+    }
+
+    const button =
+      target.direction === "bg"
+        ? root.querySelector(".bg.mini > button")
+        : root.querySelector(":scope > button");
+    if (!button) return;
+
+    root.querySelectorAll("button.dlt-util-draw-remove").forEach((other) => {
+      if (other !== button) other.classList.remove("dlt-util-draw-remove");
+    });
+
+    button.classList.remove("in", "btn_pls");
+    button.classList.add("out", "btn_mns", "dlt-util-draw-remove");
+    button.disabled = false;
+    button.removeAttribute("disabled");
+    button.title = "外す";
+    button.querySelectorAll("use").forEach((use) => {
+      const href =
+        use.getAttribute("xlink:href") || use.getAttribute("href") || "";
+      if (!href.includes("#")) return;
+      const next = href.replace(/#[^#]*$/, "#btn_mns");
+      use.setAttribute("xlink:href", next);
+      use.setAttribute("href", next);
+    });
+  }
+
+  function handle_draw_form_mini_remove_click(event) {
+    const button = event.target.closest(".dlt-util-draw-remove");
+    if (!button) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+
+    const target = draw_form_hover;
+    if (!target) return;
+    remove_draw_form_chip(target.direction, target.kno);
+  }
+
+  function remove_draw_form_chip(direction, kno) {
+    const drw = document.getElementById("drw");
+    if (!drw) return;
+    const zone = drw.querySelector(`.${direction}`);
+    if (!zone) return;
+
+    const chip = Array.from(
+      zone.querySelectorAll(":scope > .oln.ikon[data-kno]")
+    ).find((el) => el.dataset.kno === kno);
+    if (!chip) return;
+
+    chip.remove();
+
+    const ae = get_delite_ae();
+    const bln = ae?.DG?.main?.own_oln_new?.bln();
+    if (bln) {
+      bln.upd_cnt_fg(Object.keys(bln.fg()).length);
+      bln.upd_cnt_bg(Object.keys(bln.bg()).length);
+    }
+
+    save_draw_form_links(drw);
+    draw_form_hover = null;
+
+    const root = document.querySelector(".bln.fg.mini, .bln.mini");
+    if (root) {
+      root.querySelectorAll(".dlt-util-draw-remove").forEach((button) => {
+        button.classList.remove("dlt-util-draw-remove");
+      });
+    }
   }
 
   function handle_link_field_event(event) {
