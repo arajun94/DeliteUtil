@@ -1935,26 +1935,6 @@
       if (!kno) throw new Error(`輪郭「${name}」を取得できませんでした`);
 
       const ae = get_delite_ae();
-
-      // 描出フォームから開いた吹き描きでは、描出フォームの欄として追加する。
-      if (panel && panel.dataset.dltUtilDrawForm === "1") {
-        const zone = in_bg ? "bg" : "fg";
-        let label = name;
-        if (matched) label = await get_kno_name(kno);
-        add_official_draw_form_chip(zone, kno, label || kno);
-
-        const ball = panel.querySelector(".bln");
-        if (ball) {
-          update_draw_form_preview_button_state(ball, { item });
-        }
-
-        input.value = "";
-        input.readOnly = false;
-        input.removeAttribute("aria-busy");
-        input.style.opacity = "";
-        return;
-      }
-
       if (!ae || !ae.KNEST) throw new Error("引き入れを初期化できません");
 
       const fg = in_bg ? item : kno;
