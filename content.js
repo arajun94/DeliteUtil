@@ -33,6 +33,7 @@
   let delete_ui_started = false;
   let delete_ui_timer = null;
   let link_field_ui_started = false;
+  const draw_form_links = { fg: [], bg: [] };
 
   function load_flag(key) {
     try {
@@ -55,6 +56,7 @@
     if (typeof data.enabled === "boolean") {
       enabled = data.enabled;
       persist_flag(ENABLED_STORAGE_KEY, enabled);
+      if (!enabled) clear_draw_form_links();
     }
     if (typeof data.knm === "boolean") {
       enabled_knm = data.knm;
@@ -71,6 +73,7 @@
     if (typeof data.link_field === "boolean") {
       enabled_link_field = data.link_field;
       persist_flag(LINK_FIELD_STORAGE_KEY, enabled_link_field);
+      if (!enabled_link_field) clear_draw_form_links();
     }
   }
 
@@ -138,7 +141,7 @@
       (is_nameless_name(knm_value) ||
         (is_blank_string(knm_value) && is_blank_string(dln_value)));
 
-    if (is_nameless) {
+    if (is_nameless && !has_draw_form_links()) {
       console.info("[Dlite Util] 無名無描写輪郭として描出します");
       // ページ本来の onloadend はそのまま残す（一覧の再読み込みを妨げない）
       return queue.enqueue(() => {
@@ -152,13 +155,18 @@
       });
     }
 
-    // 知名・描写ともオフなら、ここから先の自動処理は行わない
-    if (!enabled_knm && !enabled_dln) {
+    // 知名・描写ともオフでも、描出フォームの引き入れが積まれていれば
+    // 描出後の反映のためにフックを続ける。
+    if (!enabled_knm && !enabled_dln && !has_draw_form_links()) {
       return originalSend.apply(this, arguments);
     }
 
     // 実際に送信する時点の設定を auto_drg にも渡す
-    const options = { knm: enabled_knm, dln: enabled_dln };
+    const options = {
+      knm: enabled_knm,
+      dln: enabled_dln,
+      nameless: is_nameless,
+    };
     // 投稿（queue の100ms待ちを含む）と並行して輪括の検索・作成を進める。
     // 先に検索を開始することで、投稿直後の一覧でも新しい投稿が埋もれにくくする。
     const kno_search_promise = search_knos(param, options).catch((error) => {
@@ -207,7 +215,22 @@
       options.knm = enabled_knm;
       options.dln = enabled_dln;
 
-      if (!enabled || (!options.knm && !options.dln)) {
+      if (!enabled) {
+        return originalSend.apply(this, [body]);
+      }
+
+      if (is_nameless) {
+        if (!enabled_nameless) {
+          return originalSend.apply(this, [body]);
+        }
+        // 描出フォームの引き入れが積まれていても、輪郭自体は空で作る。
+        const new_param = new URLSearchParams(param);
+        new_param.set("knm", "");
+        new_param.set("dln", "");
+        return originalSend.apply(this, [new_param.toString()]);
+      }
+
+      if (!options.knm && !options.dln) {
         return originalSend.apply(this, [body]);
       }
 
@@ -223,7 +246,8 @@
   };
 
   async function auto_drg(param, options, search_promise) {
-    if (!enabled || (!options.knm && !options.dln)) return;
+    if (!enabled) return;
+    if (!options.knm && !options.dln && !has_draw_form_links()) return;
 
     const raw_knm = param.get("knm");
     const stripped_knm = remove_links(raw_knm);
@@ -234,10 +258,15 @@
       .filter((name) => typeof name === "string" && name.length > 0);
 
     const bracket_names = extract_name_links(param.get("dln"));
+    const queued_draw_form_links = has_draw_form_links();
 
-    // 知名がなくても、描写内の輪括名から投稿先を特定できる。
-    // どちらも投稿先の手がかりがない場合だけ中止する。
-    if (lookup_names.length === 0 && bracket_names.length === 0) {
+    // 知名がなくても、描写内の輪括名や描出フォームの引き入れから
+    // 投稿先を特定できる。手がかりが何もない場合だけ中止する。
+    if (
+      lookup_names.length === 0 &&
+      bracket_names.length === 0 &&
+      !queued_draw_form_links
+    ) {
       console.warn(
         "[Dlite Util] 投稿先を特定できる知名・輪括がないため、自動処理を中止しました"
       );
@@ -253,11 +282,15 @@
 
     // 投稿直後の記事から、投稿先の知番と、既にサーバー側で
     // 解釈されている輪括（知名・描写の両方）を取得する。
-    // 知名のない輪郭は、描写内の輪括名が一致する最新の記事から特定する。
-    const pstd_kno_and_link_promise =
-      lookup_names.length > 0
+    // 無名・空の輪郭や、描出フォームの引き入れだけがある場合は、
+    // 直前に作成された自分の最新輪郭を投稿先とする。
+    const pstd_kno_and_link_promise = options.nameless
+      ? get_pstd_kno_newest()
+      : lookup_names.length > 0
         ? get_pstd_kno_and_link(lookup_names)
-        : get_pstd_kno_by_content(param, bracket_names);
+        : bracket_names.length > 0
+          ? get_pstd_kno_by_content(param, bracket_names)
+          : get_pstd_kno_newest();
 
     const [search_links, [kno, links_kno]] = await Promise.all([
       kno_search_promise,
@@ -287,12 +320,17 @@
     // 両方を引き入れる。これにより投稿直後の表示にも関係が反映される。
     const links = Array.from(new Set([...pstd_links, ...search_links]));
 
-    if (!enabled || (!enabled_knm && !enabled_dln)) return;
-    await drg_in(kno, links);
+    if (!enabled) return;
+    if (!enabled_knm && !enabled_dln && !has_draw_form_links()) return;
+
+    const queued = take_draw_form_links();
+    const fg_links = Array.from(new Set([...links, ...queued.fg]));
+    if (fg_links.length > 0) await drg_in(kno, fg_links);
+    if (queued.bg.length > 0) await drg_in_bg(kno, queued.bg);
 
     // 公式クライアントの一覧再読み込みが引き入れの反映より先に走ると、
     // 画面に前景リンクが現れないことがあるため、少し待ってから戻る。
-    if (links.length > 0) await delay(400);
+    if (fg_links.length > 0 || queued.bg.length > 0) await delay(400);
   }
 
   async function search_knos(param, options) {
@@ -500,6 +538,45 @@
     );
   }
 
+  async function get_pstd_kno_newest() {
+    const ego = normalize_ego(get_current_ego());
+    if (!ego) throw new Error("ログイン状態を確認できません");
+
+    for (let attempt = 0; attempt < 4; attempt++) {
+      try {
+        const xhr = await xhrGET(
+          `${DLT_ORIGIN}/?kw=${encodeURIComponent(ego)}&ls&_=${Date.now()}`
+        );
+        const doc = new DOMParser().parseFromString(
+          xhr.responseText,
+          "text/html"
+        );
+        const article = doc.querySelector("article.mg.oln[data-kno]");
+        if (article) {
+          const kno = article.dataset.kno;
+          if (!kno) continue;
+          const dln = article.querySelector(".dln");
+          const links_kno = dln
+            ? Array.from(dln.querySelectorAll(".oln"))
+                .map((el) => el.dataset.kno)
+                .filter(Boolean)
+            : [];
+          const links_unk = dln
+            ? Array.from(dln.querySelectorAll(".oln_unk"))
+                .map((el) => el.dataset.src)
+                .filter(Boolean)
+            : [];
+          return [kno, links_kno, links_unk];
+        }
+      } catch (error) {
+        // 一覧の取得に失敗した場合は再試行する
+      }
+      if (attempt < 3) await delay(300 * (attempt + 1));
+    }
+
+    throw new Error("投稿先の輪郭を特定できませんでした");
+  }
+
   function parse_article(html) {
     const parser = new DOMParser();
     const doc = parser.parseFromString(html, "text/html");
@@ -615,6 +692,23 @@
         body.append("fg_drg_in", unique_links[j]);
       }
       body.append("bg_drg_in", kno);
+      await xhrPOST(`${DLT_ORIGIN}/?fmt=stt`, body.toString());
+    }
+  }
+
+  async function drg_in_bg(kno, links) {
+    if (!kno || links.length === 0) return;
+
+    const unique_links = Array.from(
+      new Set(links.filter((link) => link && link !== kno))
+    );
+    if (unique_links.length === 0) return;
+
+    // 後景は1件ずつ送る（fg_drg_in は新しい輪郭、bg_drg_in が後景）。
+    for (const link of unique_links) {
+      const body = new URLSearchParams();
+      body.append("fg_drg_in", kno);
+      body.append("bg_drg_in", link);
       await xhrPOST(`${DLT_ORIGIN}/?fmt=stt`, body.toString());
     }
   }
@@ -803,6 +897,8 @@
 
     document.addEventListener("keydown", handle_link_field_event, true);
     document.addEventListener("click", handle_link_field_event, true);
+    document.addEventListener("click", handle_draw_form_clear_click, true);
+    document.addEventListener("click", handle_draw_form_chip_click, true);
   }
 
   function handle_link_field_event(event) {
@@ -823,11 +919,215 @@
     }
 
     const value = target.value.trim();
-    if (!value || value.includes("K#")) return;
+    if (!value) return;
+
+    // 描出フォーム内の欄は、まだ輪郭が存在しないため公式の引き入れ処理が
+    // 使えない。ここでは知番を解決してキューに積み、描出後に反映する。
+    if (target.closest("#drw")) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      resolve_draw_form_link(target, value);
+      return;
+    }
+
+    if (value.includes("K#")) return;
 
     event.preventDefault();
     event.stopImmediatePropagation();
     resolve_link_field(target, event.type);
+  }
+
+  async function resolve_draw_form_link(input, value) {
+    if (!enabled || !enabled_link_field) return;
+
+    const direction = input.closest(".bg") ? "bg" : "fg";
+    const original = input.value;
+    const name = remove_links(value).trim();
+    if (!name) return;
+
+    input.readOnly = true;
+    input.setAttribute("aria-busy", "true");
+    input.style.opacity = "0.6";
+
+    try {
+      const ego = normalize_ego(get_current_ego());
+      let kno = null;
+      let label = name;
+
+      const matched = extract_kno(value);
+      if (matched) {
+        kno = complete_relative_kno(matched, ego);
+        label = "";
+      } else {
+        if (!ego) throw new Error("ログイン状態を確認できません");
+        const param = new URLSearchParams({
+          ego,
+          knm: name,
+          dln: "",
+          upub: resolve_ui_upub(),
+        });
+        const knos = await search_knos_by_knms([name], param);
+        kno = knos[0];
+      }
+
+      if (!kno) throw new Error(`輪郭「${name}」を取得できませんでした`);
+
+      add_draw_form_link(direction, kno, label, input);
+      input.value = "";
+      input.readOnly = false;
+      input.removeAttribute("aria-busy");
+      input.style.opacity = "";
+    } catch (error) {
+      input.value = original;
+      input.readOnly = false;
+      input.removeAttribute("aria-busy");
+      input.style.opacity = "";
+      notify_link_error(error);
+    }
+  }
+
+  function add_draw_form_link(direction, kno, name, input) {
+    const list = draw_form_links[direction];
+    const existing = list.find((item) => item.kno === kno);
+    if (existing) {
+      if (existing.el) {
+        existing.el.classList.remove("dlt-util-drw-link-flash");
+        void existing.el.offsetWidth;
+        existing.el.classList.add("dlt-util-drw-link-flash");
+        setTimeout(() => {
+          if (existing.el) existing.el.classList.remove("dlt-util-drw-link-flash");
+        }, 600);
+      }
+      input.value = "";
+      return;
+    }
+
+    ensure_draw_form_link_style();
+
+    const chip = document.createElement("span");
+    chip.className = "dlt-util-drw-link";
+    chip.dataset.kno = kno;
+    chip.dataset.direction = direction;
+
+    if (name) {
+      const label = document.createElement("span");
+      label.className = "dlt-util-drw-link-label";
+      label.textContent = name;
+      chip.appendChild(label);
+    }
+
+    const kno_el = document.createElement("span");
+    kno_el.className = "dlt-util-drw-link-kno";
+    kno_el.textContent = kno;
+    chip.appendChild(kno_el);
+
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "dlt-util-drw-link-remove";
+    remove.setAttribute("aria-label", "この引き入れを削除");
+    remove.textContent = "×";
+    chip.appendChild(remove);
+
+    if (input.parentElement) input.parentElement.insertBefore(chip, input);
+    list.push({ kno, name, el: chip });
+    input.value = "";
+  }
+
+  function remove_draw_form_link(direction, kno) {
+    const list = draw_form_links[direction];
+    const index = list.findIndex((item) => item.kno === kno);
+    if (index < 0) return;
+    if (list[index].el) list[index].el.remove();
+    list.splice(index, 1);
+  }
+
+  function clear_draw_form_links() {
+    for (const direction of ["fg", "bg"]) {
+      for (const item of draw_form_links[direction]) {
+        if (item.el) item.el.remove();
+      }
+      draw_form_links[direction] = [];
+    }
+  }
+
+  function take_draw_form_links() {
+    const result = {
+      fg: draw_form_links.fg.map((item) => item.kno),
+      bg: draw_form_links.bg.map((item) => item.kno),
+    };
+    clear_draw_form_links();
+    return result;
+  }
+
+  function has_draw_form_links() {
+    return draw_form_links.fg.length > 0 || draw_form_links.bg.length > 0;
+  }
+
+  function handle_draw_form_clear_click(event) {
+    if (event.target.closest("#sgn_drw")) {
+      clear_draw_form_links();
+    }
+  }
+
+  function handle_draw_form_chip_click(event) {
+    const button = event.target.closest(".dlt-util-drw-link-remove");
+    if (!button) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const chip = button.closest(".dlt-util-drw-link");
+    if (!chip) return;
+    remove_draw_form_link(chip.dataset.direction, chip.dataset.kno);
+  }
+
+  function ensure_draw_form_link_style() {
+    if (document.getElementById("dlt-util-drw-link-style")) return;
+    const style = document.createElement("style");
+    style.id = "dlt-util-drw-link-style";
+    style.textContent = `
+      .dlt-util-drw-link {
+        display: inline-flex;
+        align-items: baseline;
+        gap: 4px;
+        max-width: 22em;
+        margin: 0 .3em .2em 0;
+        padding: 1px 5px;
+        border: 1px solid var(--bdr-col-in, #90eecc);
+        border-radius: 4px;
+        background: var(--bg-col-btn, #aed);
+        color: #000;
+        font-size: .85em;
+        line-height: 1.5;
+        vertical-align: middle;
+      }
+      .dlt-util-drw-link-label {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        max-width: 14em;
+      }
+      .dlt-util-drw-link-kno {
+        font-family: Consolas, Menlo, Monaco, monospace, sans-serif;
+        font-size: .9em;
+      }
+      .dlt-util-drw-link-remove {
+        padding: 0 2px;
+        border: 0;
+        background: transparent;
+        color: #a92d36;
+        font: inherit;
+        line-height: 1;
+        cursor: pointer;
+      }
+      .dlt-util-drw-link-remove:hover {
+        color: #000;
+      }
+      .dlt-util-drw-link-flash {
+        outline: 2px solid #ffefaa;
+        outline-offset: 1px;
+      }
+    `;
+    const parent = document.head || document.documentElement || document;
+    if (parent) parent.appendChild(style);
   }
 
   async function resolve_link_field(input, trigger) {
