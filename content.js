@@ -289,6 +289,10 @@
 
     if (!enabled || (!enabled_knm && !enabled_dln)) return;
     await drg_in(kno, links);
+
+    // 公式クライアントの一覧再読み込みが引き入れの反映より先に走ると、
+    // 画面に前景リンクが現れないことがあるため、少し待ってから戻る。
+    if (links.length > 0) await delay(400);
   }
 
   async function search_knos(param, options) {
@@ -399,11 +403,11 @@
       throw new Error("検索する知名がありません");
     }
 
-    for (let attempt = 0; attempt < 3; attempt++) {
+    for (let attempt = 0; attempt < 4; attempt++) {
       for (const knm of candidates) {
         try {
           const xhr = await xhrGET(
-            `${DLT_ORIGIN}/?kw=%26${encodeURIComponent(knm)}&ls`
+            `${DLT_ORIGIN}/?kw=%26${encodeURIComponent(knm)}&ls&_=${Date.now()}`
           );
           const article = parse_article(xhr.responseText);
           if (!article) continue;
@@ -430,7 +434,7 @@
           // 404 などは次の候補・再試行へ
         }
       }
-      if (attempt < 2) await delay(300);
+      if (attempt < 3) await delay(300 * (attempt + 1));
     }
 
     throw new Error(`輪郭「${candidates[0]}」の取得に失敗しました`);
@@ -445,11 +449,12 @@
     }
 
     const ego = normalize_ego(param.get("ego"));
-    const url = `${DLT_ORIGIN}/?kw=${encodeURIComponent(ego)}&ls`;
 
-    for (let attempt = 0; attempt < 3; attempt++) {
+    for (let attempt = 0; attempt < 4; attempt++) {
       try {
-        const xhr = await xhrGET(url);
+        const xhr = await xhrGET(
+          `${DLT_ORIGIN}/?kw=${encodeURIComponent(ego)}&ls&_=${Date.now()}`
+        );
         const doc = new DOMParser().parseFromString(
           xhr.responseText,
           "text/html"
@@ -487,7 +492,7 @@
       } catch (error) {
         // 一覧の取得に失敗した場合は再試行する
       }
-      if (attempt < 2) await delay(300);
+      if (attempt < 3) await delay(300 * (attempt + 1));
     }
 
     throw new Error(
@@ -499,6 +504,14 @@
     const parser = new DOMParser();
     const doc = parser.parseFromString(html, "text/html");
     return doc.querySelector("article");
+  }
+
+  function knm_search_url(knm) {
+    // 作成直後の検索がキャッシュや索引の遅れで 404 にならないよう、
+    // 毎回タイムスタンプを付けて検索する。
+    return `${DLT_ORIGIN}/?kw=%26${encodeURIComponent(
+      remove_links(knm)
+    )}&rdr&fmt=JSON&_=${Date.now()}`;
   }
 
   async function search_knos_by_knms(knms, param) {
@@ -519,9 +532,7 @@
     }
 
     let xhr_promises = knms.map((knm) =>
-      xhrGET(
-        `${DLT_ORIGIN}/?kw=%26${encodeURIComponent(remove_links(knm))}&rdr&fmt=JSON`
-      ).catch((xhr) => xhr)
+      xhrGET(knm_search_url(knm)).catch((xhr) => xhr)
     );
     let xhrs = await Promise.all(xhr_promises);
     xhrs.forEach((xhr, i) => collect(xhr, knms[i]));
@@ -547,13 +558,30 @@
       // 1件の作成失敗で他の輪郭まで巻き添えにしない
       await Promise.allSettled(create_unexisted_knms);
 
-      xhr_promises = unexisted_knms.map((knm) =>
-        xhrGET(
-          `${DLT_ORIGIN}/?kw=%26${encodeURIComponent(remove_links(knm))}&rdr&fmt=JSON`
-        ).catch((xhr) => xhr)
-      );
-      xhrs = await Promise.all(xhr_promises);
-      xhrs.forEach((xhr, i) => collect(xhr, unexisted_knms[i]));
+      // 作成直後は検索に反映されるまで時間がかかることがある。
+      // すぐ 404 になっても諦めず、少し間隔を空けて再検索する。
+      let remaining = unexisted_knms.filter((knm) => !found.has(knm));
+      for (
+        let attempt = 0;
+        attempt < 4 && remaining.length > 0;
+        attempt++
+      ) {
+        if (attempt > 0) await delay(300 * attempt);
+        const retry_xhrs = await Promise.all(
+          remaining.map((knm) =>
+            xhrGET(knm_search_url(knm)).catch((xhr) => xhr)
+          )
+        );
+        retry_xhrs.forEach((xhr, i) => collect(xhr, remaining[i]));
+        remaining = remaining.filter((knm) => !found.has(knm));
+      }
+
+      if (remaining.length > 0) {
+        console.warn(
+          "[Dlite Util] 作成した輪郭を検索で確認できませんでした",
+          remaining
+        );
+      }
     }
 
     return Array.from(found.values());
