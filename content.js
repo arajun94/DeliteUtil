@@ -8,6 +8,7 @@
   const KNM_STORAGE_KEY = "dlt_util_knm";
   const DLN_STORAGE_KEY = "dlt_util_dln";
   const NAMELESS_STORAGE_KEY = "dlt_util_nameless";
+  const LINK_FIELD_STORAGE_KEY = "dlt_util_link_field";
   const DEFAULT_ENABLED = true;
 
   // 知名にこの名前を入れると、知名・描写とも空の輪郭として描出する。
@@ -28,6 +29,7 @@
   let enabled_knm = load_flag(KNM_STORAGE_KEY);
   let enabled_dln = load_flag(DLN_STORAGE_KEY);
   let enabled_nameless = load_flag(NAMELESS_STORAGE_KEY);
+  let enabled_link_field = load_flag(LINK_FIELD_STORAGE_KEY);
   let delete_ui_started = false;
   let delete_ui_timer = null;
   let link_field_ui_started = false;
@@ -65,6 +67,10 @@
     if (typeof data.nameless === "boolean") {
       enabled_nameless = data.nameless;
       persist_flag(NAMELESS_STORAGE_KEY, enabled_nameless);
+    }
+    if (typeof data.link_field === "boolean") {
+      enabled_link_field = data.link_field;
+      persist_flag(LINK_FIELD_STORAGE_KEY, enabled_link_field);
     }
   }
 
@@ -773,6 +779,7 @@
 
   function handle_link_field_event(event) {
     if (event.__dltUtilResolved) return;
+    if (!enabled || !enabled_link_field) return;
 
     const target = event.target;
     if (
@@ -796,6 +803,8 @@
   }
 
   async function resolve_link_field(input, trigger) {
+    if (!enabled || !enabled_link_field) return;
+
     const original = input.value;
     const name = remove_links(original).trim();
     if (!name) return;

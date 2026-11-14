@@ -6,12 +6,14 @@
     knm: "dltUtilKnm",
     dln: "dltUtilDln",
     nameless: "dltUtilNameless",
+    link_field: "dltUtilLinkField",
   };
 
   const toggle = document.getElementById("toggle");
   const toggleKnm = document.getElementById("toggle-knm");
   const toggleDln = document.getElementById("toggle-dln");
   const toggleNameless = document.getElementById("toggle-nameless");
+  const toggleLinkField = document.getElementById("toggle-link-field");
   const status = document.getElementById("status");
   const options = document.getElementById("options");
   const hint = document.getElementById("hint");
@@ -21,6 +23,7 @@
     knm: true,
     dln: true,
     nameless: true,
+    link_field: true,
   };
 
   // 初期読み込み中にユーザーが操作した項目は、その操作を優先する
@@ -29,6 +32,7 @@
     knm: false,
     dln: false,
     nameless: false,
+    link_field: false,
   };
 
   function render() {
@@ -36,9 +40,11 @@
     toggleKnm.checked = state.knm;
     toggleDln.checked = state.dln;
     toggleNameless.checked = state.nameless;
+    toggleLinkField.checked = state.link_field;
 
     const effective =
-      state.enabled && (state.knm || state.dln || state.nameless);
+      state.enabled &&
+      (state.knm || state.dln || state.nameless || state.link_field);
     status.textContent = !state.enabled ? "無効" : effective ? "有効" : "停止中";
     status.dataset.enabled = String(effective);
 
@@ -46,19 +52,29 @@
     toggleKnm.disabled = disabled;
     toggleDln.disabled = disabled;
     toggleNameless.disabled = disabled;
+    toggleLinkField.disabled = disabled;
     options.classList.toggle("is-disabled", disabled);
     options.setAttribute("aria-disabled", String(disabled));
 
     if (disabled) {
       hint.hidden = false;
       hint.textContent = "全体がオフの間は、個別の設定は反映されません。";
-    } else if (!state.knm && !state.dln && !state.nameless) {
+    } else if (
+      !state.knm &&
+      !state.dln &&
+      !state.nameless &&
+      !state.link_field
+    ) {
       hint.hidden = false;
       hint.textContent = "すべての項目がオフのため、処理は行われません。";
     } else if (!state.knm && !state.dln) {
+      const available = [];
+      if (state.nameless) available.push("無名無描写");
+      if (state.link_field) available.push("欄の名前入力");
       hint.hidden = false;
-      hint.textContent =
-        "知名・描写の自動処理はオフです。無名無描写の作成のみ利用できます。";
+      hint.textContent = `知名・描写の自動処理はオフです。${available.join(
+        "と"
+      )}のみ利用できます。`;
     } else {
       hint.hidden = true;
       hint.textContent = "";
@@ -81,6 +97,7 @@
       [STORAGE_KEYS.knm]: true,
       [STORAGE_KEYS.dln]: true,
       [STORAGE_KEYS.nameless]: true,
+      [STORAGE_KEYS.link_field]: true,
     },
     (values) => {
       if (chrome.runtime.lastError) {
@@ -123,6 +140,13 @@
     state.nameless = toggleNameless.checked;
     render();
     save("nameless", state.nameless);
+  });
+
+  toggleLinkField.addEventListener("change", () => {
+    touched.link_field = true;
+    state.link_field = toggleLinkField.checked;
+    render();
+    save("link_field", state.link_field);
   });
 
   chrome.storage.onChanged.addListener((changes, areaName) => {
