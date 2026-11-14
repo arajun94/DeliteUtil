@@ -34,6 +34,11 @@
   let delete_ui_timer = null;
   let link_field_ui_started = false;
   let link_field_timer = null;
+  const DRAW_FORM_LINKS_STORAGE_PREFIX = "dlt_util_draw_form_links__";
+  let draw_form_restored = false;
+  let restored_drw = null;
+  let draw_form_links_cleared = false;
+  let last_saved_draw_links = "";
 
   function load_flag(key) {
     try {
@@ -75,6 +80,8 @@
       persist_flag(LINK_FIELD_STORAGE_KEY, enabled_link_field);
       enhance_draw_form_ui();
     }
+
+    sync_draw_form_links();
   }
 
   // popup / bridge.js からの状態通知
@@ -144,6 +151,7 @@
 
     if (is_nameless) {
       console.info("[Dlite Util] 無名無描写輪郭として描出します");
+      attach_draw_form_clear_on_success(this);
       // ページ本来の onloadend はそのまま残す（一覧の再読み込みを妨げない）
       return queue.enqueue(() => {
         if (!enabled || !enabled_nameless) {
@@ -195,6 +203,8 @@
         finish();
         return;
       }
+
+      clear_saved_draw_form_links();
 
       auto_drg(param, options, kno_search_promise)
         .catch((error) => {
@@ -813,12 +823,14 @@
     document.addEventListener("drop", handle_draw_form_drop, true);
 
     enhance_draw_form_ui();
+    sync_draw_form_links();
 
     const observer = new MutationObserver(() => {
       if (link_field_timer) return;
       link_field_timer = setTimeout(() => {
         link_field_timer = null;
         enhance_draw_form_ui();
+        sync_draw_form_links();
       }, 80);
     });
     observer.observe(document.documentElement || document, {
@@ -848,6 +860,10 @@
     if (!sgn) return;
     event.preventDefault();
     event.stopPropagation();
+
+    draw_form_links_cleared = false;
+    draw_form_restored = false;
+    restored_drw = null;
 
     const parent = sgn.parentElement;
     const input = parent ? parent.querySelector("input.drg_in") : null;
@@ -968,7 +984,7 @@
       .replace(/>/g, "&gt;");
   }
 
-  function add_official_draw_form_chip(direction, kno, label) {
+  function add_official_draw_form_chip(direction, kno, label, b_save = true) {
     const ae = get_delite_ae();
     if (!ae || !ae.DG || !ae.DG.main || !ae.DG.main.own_oln_new) {
       throw new Error("描出フォームを初期化できません");
@@ -1002,6 +1018,143 @@
     }
     bln.upd_cnt_fg(Object.keys(bln.fg()).length);
     bln.upd_cnt_bg(Object.keys(bln.bg()).length);
+    if (b_save) save_draw_form_links(document.getElementById("drw"));
+  }
+
+  function draw_form_links_storage_key() {
+    const ego = normalize_ego(get_current_ego());
+    const context = `${location.pathname}${location.search}`;
+    return `${DRAW_FORM_LINKS_STORAGE_PREFIX}${ego}__${context}`;
+  }
+
+  function collect_draw_form_chips(drw, direction) {
+    if (!drw) return [];
+    const zone = drw.querySelector(`.${direction}`);
+    if (!zone) return [];
+    return Array.from(
+      zone.querySelectorAll(":scope > .oln.ikon[data-kno]")
+    )
+      .map((chip) => ({
+        kno: chip.dataset.kno,
+        name: (chip.querySelector(".knm")?.textContent || "").trim(),
+      }))
+      .filter((item) => item.kno);
+  }
+
+  function save_draw_form_links(drw) {
+    if (!enabled || draw_form_links_cleared || !drw) return;
+    const fg = collect_draw_form_chips(drw, "fg");
+    const bg = collect_draw_form_chips(drw, "bg");
+    const json = JSON.stringify({ fg, bg });
+    if (json === last_saved_draw_links) return;
+    last_saved_draw_links = json;
+    try {
+      localStorage.setItem(draw_form_links_storage_key(), json);
+    } catch (error) {
+      // 保存できなくても描出自体は続行する
+    }
+  }
+
+  function restore_draw_form_links(drw) {
+    if (!enabled || !drw) return false;
+
+    const fg_zone = drw.querySelector(".fg");
+    const bg_zone = drw.querySelector(".bg");
+    if (!fg_zone || !bg_zone) return false;
+
+    const ae = get_delite_ae();
+    if (!ae || !ae.DG || !ae.DG.main || !ae.DG.main.own_oln_new) {
+      return false;
+    }
+
+    let saved = null;
+    try {
+      saved = JSON.parse(
+        localStorage.getItem(draw_form_links_storage_key()) || "null"
+      );
+    } catch (error) {
+      saved = null;
+    }
+
+    if (!saved || (!saved.fg?.length && !saved.bg?.length)) {
+      last_saved_draw_links = JSON.stringify({ fg: [], bg: [] });
+      return true;
+    }
+
+    for (const item of saved.fg || []) {
+      if (!item || !item.kno) continue;
+      try {
+        add_official_draw_form_chip(
+          "fg",
+          item.kno,
+          item.name || item.kno,
+          false
+        );
+      } catch (error) {
+        console.warn("[Dlite Util] 前景リンクを復元できませんでした", error);
+      }
+    }
+    for (const item of saved.bg || []) {
+      if (!item || !item.kno) continue;
+      try {
+        add_official_draw_form_chip(
+          "bg",
+          item.kno,
+          item.name || item.kno,
+          false
+        );
+      } catch (error) {
+        console.warn("[Dlite Util] 後景リンクを復元できませんでした", error);
+      }
+    }
+
+    last_saved_draw_links = JSON.stringify({
+      fg: saved.fg || [],
+      bg: saved.bg || [],
+    });
+    return true;
+  }
+
+  function sync_draw_form_links() {
+    if (!enabled) return;
+    const drw = document.getElementById("drw");
+    if (!drw) return;
+
+    if (restored_drw !== drw) {
+      restored_drw = drw;
+      draw_form_restored = false;
+    }
+
+    if (!draw_form_restored) {
+      draw_form_restored = restore_draw_form_links(drw);
+    }
+    if (draw_form_restored) save_draw_form_links(drw);
+  }
+
+  function clear_saved_draw_form_links() {
+    draw_form_links_cleared = true;
+    last_saved_draw_links = "";
+    try {
+      localStorage.removeItem(draw_form_links_storage_key());
+    } catch (error) {
+      // 保存領域が使えなくても続行
+    }
+  }
+
+  function attach_draw_form_clear_on_success(xhr) {
+    if (!xhr || xhr._dltUtilDrawFormClearWrapper) return;
+    const original = xhr.onloadend;
+    const wrapper = function (event) {
+      if (this.status >= 200 && this.status < 300) {
+        clear_saved_draw_form_links();
+      }
+      if (typeof original === "function") {
+        original.call(this, event);
+      }
+    };
+    wrapper._dltUtilDrawFormClearWrapper = true;
+    wrapper._dltUtilOriginal = original;
+    xhr.onloadend = wrapper;
   }
 
   function handle_draw_form_drag_over(event) {
