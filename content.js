@@ -43,8 +43,6 @@
   let last_saved_draw_links = "";
   let draw_form_hover = null;
   let mini_remove_interval = null;
-  const draw_form_mini_cache = new Map();
-  const draw_form_mini_pending = new Map();
 
   function load_flag(key) {
     try {
@@ -908,7 +906,6 @@
         direction: chip.closest(".bg") ? "bg" : "fg",
         el: chip,
       };
-      prefetch_draw_form_mini_content(chip.dataset.kno);
       schedule_draw_form_mini_actions();
       return;
     }
@@ -916,7 +913,6 @@
     // 公式のホバーメニュー上に移動した場合も、追加/外すボタンを更新する。
     if (event.target.closest(".bln.fg.mini, .bln.mini")) {
       apply_draw_form_mini_actions();
-      apply_draw_form_mini_content();
       return;
     }
 
@@ -929,13 +925,11 @@
 
   function schedule_draw_form_mini_actions() {
     apply_draw_form_mini_actions();
-    apply_draw_form_mini_content();
     if (mini_remove_interval) clearInterval(mini_remove_interval);
 
     let count = 0;
     mini_remove_interval = setInterval(() => {
       apply_draw_form_mini_actions();
-      apply_draw_form_mini_content();
       count += 1;
       if (count >= 30 || !draw_form_hover) {
         clearInterval(mini_remove_interval);
@@ -1044,68 +1038,6 @@
       bg_has ? "remove" : "add",
       "bg"
     );
-  }
-
-  function draw_form_kno_path(kno) {
-    if (typeof kno !== "string") return null;
-    const match = /^K#(.+)$/i.exec(kno);
-    if (!match) return null;
-    const body = match[1];
-    if (body.startsWith("/")) {
-      const ego = normalize_ego(get_current_ego());
-      return ego ? `/KNo.${ego}${body}` : null;
-    }
-    return `/KNo.${body}`;
-  }
-
-  // 公式ミニの描写は遅れて読み込まれることがある。
-  // ?bg= ページと同じ内容を確実に出すため、輪郭JSONを先に取得して補完する。
-  function prefetch_draw_form_mini_content(kno) {
-    if (!kno || draw_form_mini_cache.has(kno)) {
-      apply_draw_form_mini_content();
-      return;
-    }
-    if (draw_form_mini_pending.has(kno)) return;
-
-    const path = draw_form_kno_path(kno);
-    if (!path) return;
-
-    const task = fetch(`${DLT_ORIGIN}${path}?fmt=JSON&b_fg=F&b_bg=F`, {
-      credentials: "include",
-      headers: { Accept: "application/json" },
-    })
-      .then((response) => (response.ok ? response.json() : null))
-      .then((data) => {
-        draw_form_mini_cache.set(
-          kno,
-          data && typeof data.dln === "string" ? data.dln : ""
-        );
-      })
-      .catch(() => {
-        // 取得できなくても公式ミニの表示はそのまま残す
-      })
-      .finally(() => {
-        draw_form_mini_pending.delete(kno);
-        apply_draw_form_mini_content();
-      });
-    draw_form_mini_pending.set(kno, task);
-  }
-
-  function apply_draw_form_mini_content() {
-    if (!enabled || !enabled_draw_form) return;
-    const root = document.querySelector(".bln.fg.mini, .bln.mini");
-    if (!root) return;
-    const mg = root.querySelector(".mg.oln.mini");
-    if (!mg) return;
-    const kno = mg.dataset.kno;
-    if (!kno || !draw_form_mini_cache.has(kno)) return;
-
-    const html = draw_form_mini_cache.get(kno);
-    if (!html) return;
-
-    const dln = mg.querySelector(".dln");
-    if (!dln || dln.innerHTML.trim()) return;
-    dln.innerHTML = html;
   }
 
   function handle_draw_form_mini_action_click(event) {
@@ -1314,7 +1246,6 @@
     }
     bln.upd_cnt_fg(Object.keys(bln.fg()).length);
     bln.upd_cnt_bg(Object.keys(bln.bg()).length);
-    prefetch_draw_form_mini_content(kno);
     if (b_save) save_draw_form_links(document.getElementById("drw"));
   }
 
