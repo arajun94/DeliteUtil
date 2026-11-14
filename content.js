@@ -1570,17 +1570,8 @@
     }
   }
 
-  function get_preview_base_oln(ae, base) {
-    if (!ae || !base) return null;
-    for (const dg of [ae.DG.hng, ae.DG.main]) {
-      if (dg && dg.own_oln && dg.own_oln[base]) {
-        return dg.oln(base);
-      }
-    }
-    const article = document.querySelector(
-      `article.mg.oln[data-kno="${base}"]`
-    );
-    if (!article) return null;
+  function panel_article_oln(ae, article) {
+    if (!ae || !article) return null;
     if (article._dltUtilOln) return article._dltUtilOln;
     try {
       const oln = ae.oln(ae(article));
@@ -1592,6 +1583,30 @@
     } catch (error) {
       return null;
     }
+  }
+
+  function get_preview_base_oln(ae, base, scope) {
+    if (!ae || !base) return null;
+
+    // 子の吹き描きでは、親の吹き描きに表示中の輪郭を基準にする。
+    // 親のボールを直接更新できるよう、スコープ内の記事を優先する。
+    if (scope) {
+      const scoped = scope.querySelector(
+        `article.mg.oln[data-kno="${base}"]`
+      );
+      const scoped_oln = panel_article_oln(ae, scoped);
+      if (scoped_oln) return scoped_oln;
+    }
+
+    for (const dg of [ae.DG.hng, ae.DG.main]) {
+      if (dg && dg.own_oln && dg.own_oln[base]) {
+        return dg.oln(base);
+      }
+    }
+    const article = document.querySelector(
+      `article.mg.oln[data-kno="${base}"]`
+    );
+    return panel_article_oln(ae, article);
   }
 
   function prepare_official_preview_action(event) {
@@ -1607,6 +1622,19 @@
 
     const base = panel.dataset.dltUtilBase;
     const item = panel.dataset.dltUtilItem;
+    const depth = Number(panel.dataset.dltUtilDepth || 0);
+    const parent = depth > 0 ? panel_by_depth(depth - 1) : null;
+    const parent_article =
+      parent && parent.layer
+        ? parent.layer.querySelector(
+            `article.mg.oln[data-kno="${base}"]`
+          )
+        : null;
+    const parent_oln = panel_article_oln(ae, parent_article);
+
+    // 子の吹き描きでは、親の吹き描きに表示中の輪郭を基準にし、
+    // 公式ボタン操作後の同期で親ホバーも即時更新する。
+    const base_oln = parent_oln || get_preview_base_oln(ae, base);
 
     // 単一輪郭ページでは ae.loc.qst() が null になるため、公式処理用に補う。
     try {
@@ -1628,35 +1656,32 @@
     // 公式ボタンはページの注目輪郭を相手側にするため、
     // 吹き描きの基準輪郭を一時的に注目輪郭として渡す。
     const hng = get_page_hng_kno();
-    if (base && base !== hng) {
-      const base_oln = get_preview_base_oln(ae, base);
-      if (base_oln) {
-        // タイムラインなど div.hng が無いページでは、公式ボタンが
-        // ae('div.hng .mg').d('kno') の読み取りで失敗する。
-        // クリック処理の間だけ、基準輪郭を持つ div.hng を補う。
-        let temp_hng = null;
-        if (!document.querySelector("div.hng .mg")) {
-          try {
-            temp_hng = document.createElement("div");
-            temp_hng.className = "hng";
-            temp_hng.style.display = "none";
-            const mg = document.createElement("div");
-            mg.className = "mg";
-            mg.dataset.kno = base;
-            temp_hng.appendChild(mg);
-            document.body.appendChild(temp_hng);
-          } catch (error) {
-            temp_hng = null;
-          }
+    if (base && (base !== hng || parent) && base_oln) {
+      // タイムラインなど div.hng が無いページでは、公式ボタンが
+      // ae('div.hng .mg').d('kno') の読み取りで失敗する。
+      // クリック処理の間だけ、基準輪郭を持つ div.hng を補う。
+      let temp_hng = null;
+      if (!document.querySelector("div.hng .mg")) {
+        try {
+          temp_hng = document.createElement("div");
+          temp_hng.className = "hng";
+          temp_hng.style.display = "none";
+          const mg = document.createElement("div");
+          mg.className = "mg";
+          mg.dataset.kno = base;
+          temp_hng.appendChild(mg);
+          document.body.appendChild(temp_hng);
+        } catch (error) {
+          temp_hng = null;
         }
-
-        const original_hng = ae.DG.hng;
-        ae.DG.hng = { oln: () => base_oln };
-        setTimeout(() => {
-          ae.DG.hng = original_hng;
-          if (temp_hng) temp_hng.remove();
-        }, 400);
       }
+
+      const original_hng = ae.DG.hng;
+      ae.DG.hng = { oln: () => base_oln };
+      setTimeout(() => {
+        ae.DG.hng = original_hng;
+        if (temp_hng) temp_hng.remove();
+      }, 400);
     }
 
     // 公式処理のあと、ページ上の該当輪郭も同期する。
@@ -1666,6 +1691,30 @@
         sync_ball_oln(ae, item);
         draw_ball_cache.clear();
         draw_ball_page_cache.clear();
+
+        // クリックした吹き描き自身のチップ・件数も更新する。
+        const article = panel.querySelector(
+          "article.mg.oln[data-kno]"
+        );
+        const oln = panel_article_oln(ae, article);
+        if (oln && typeof oln.sync_g === "function") oln.sync_g();
+
+        // 親ホバーが公式同期の対象にならなかった場合も更新する。
+        if (parent && !parent_oln) {
+          const parent_art = parent.layer
+            ? parent.layer.querySelector(
+                `article.mg.oln[data-kno="${base}"]`
+              )
+            : null;
+          const parent_sync = panel_article_oln(ae, parent_art);
+          if (
+            parent_sync &&
+            typeof parent_sync.sync_g === "function"
+          ) {
+            parent_sync.sync_g();
+          }
+        }
+
         reposition_draw_ball_stack();
       } catch (error) {
         // 同期できなくても表示は維持する
@@ -1774,6 +1823,19 @@
         sync_ball_oln(ae, item);
       } catch (error) {
         // 同期できなくてもページ表示は維持する
+      }
+
+      // 子の吹き描きから操作した場合は、親ホバーの輪郭も更新する。
+      const parent = depth > 0 ? panel_by_depth(depth - 1) : null;
+      const parent_art =
+        parent && parent.layer
+          ? parent.layer.querySelector(
+              `article.mg.oln[data-kno="${base}"]`
+            )
+          : null;
+      const parent_oln = panel_article_oln(ae, parent_art);
+      if (parent_oln && typeof parent_oln.sync_g === "function") {
+        parent_oln.sync_g();
       }
 
       close_panels_from_depth(depth);
