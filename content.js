@@ -127,6 +127,7 @@
   start_link_field_ui();
   start_official_draw_form_patch();
   start_official_mini_patch();
+  start_knest_relations_patch();
 
   const XHRProto = XMLHttpRequest.prototype;
   const originalOpen = XHRProto.open;
@@ -1697,7 +1698,9 @@
     // 公式処理のあと、ページ上の該当輪郭も同期する。
     setTimeout(() => {
       try {
-        sync_ball_oln(ae, base);
+        // 子ホバーの場合、公式同期は親ホバーのボールを更新するため、
+        // ページ上の基準輪郭も別途同期する。
+        if (parent_oln) sync_ball_oln(ae, base);
         sync_ball_oln(ae, item);
         draw_ball_cache.clear();
         draw_ball_page_cache.clear();
@@ -1959,7 +1962,7 @@
       add_official_draw_form_chip(direction, kno, label || kno);
 
       if (created) {
-        refresh_preview_list_for_new_outline(kno).catch(() => {});
+        schedule_current_list_refresh();
       }
 
       input.value = "";
@@ -2062,7 +2065,7 @@
       // 新しく描出した輪郭は、開いている一覧（待欄・後景一覧・
       // 前景一覧など）にも即時反映する。
       if (created) {
-        refresh_preview_list_for_new_outline(kno).catch(() => {});
+        schedule_current_list_refresh();
       }
     } catch (error) {
       input.value = original;
@@ -2073,15 +2076,96 @@
     }
   }
 
-  // 新しく描出した輪郭を、いま開いている一覧へ即時追加する。
-  // サーバーの一覧フラグメント（&ls）と同じ順序になる位置へ挿入する。
-  async function refresh_preview_list_for_new_outline(kno) {
-    if (!kno) return;
+  // 現在開いている一覧（待欄・前景一覧・後景一覧）の輪郭を知る。
+  function current_view_outline() {
+    const matched = location.pathname.match(
+      /^\/KNo\.([A-Za-z0-9]+)\/([A-Za-z0-9]+)\/?$/
+    );
+    if (matched) {
+      return { type: "memo", kno: `K#${matched[1]}/${matched[2]}` };
+    }
+
+    const params = new URLSearchParams(location.search);
+    const fg = params.get("fg");
+    const bg = params.get("bg");
+    if (fg) return { type: "fg", kno: hash_kno(fg) };
+    if (bg) return { type: "bg", kno: hash_kno(bg) };
+    return null;
+  }
+
+  function hash_kno(value) {
+    return String(value).replace(/^KNo\./, "K#");
+  }
+
+  function relation_kno(ae, value) {
+    if (value == null) return null;
+    try {
+      return ae.kno(value).s();
+    } catch (error) {
+      return hash_kno(value);
+    }
+  }
+
+  let list_refresh_timer = null;
+
+  function schedule_current_list_refresh() {
+    if (!enabled) return;
+    if (list_refresh_timer) clearTimeout(list_refresh_timer);
+    list_refresh_timer = setTimeout(() => {
+      list_refresh_timer = null;
+      sync_current_list_from_server().catch(() => {});
+    }, 350);
+    if (typeof list_refresh_timer.unref === "function") {
+      list_refresh_timer.unref();
+    }
+  }
+
+  // 前景・後景の関係が変わったとき、現在の一覧に関係する場合だけ更新する。
+  function note_relation_change(ae, fg, bg) {
+    const view = current_view_outline();
+    if (!view) return;
+
+    const fg_kno = relation_kno(ae, fg);
+    const bg_kno = relation_kno(ae, bg);
+    let hit = false;
+    if (view.type === "memo") {
+      hit = fg_kno === view.kno || bg_kno === view.kno;
+    } else if (view.type === "fg") {
+      hit = fg_kno === view.kno;
+    } else if (view.type === "bg") {
+      hit = bg_kno === view.kno;
+    }
+    if (hit) schedule_current_list_refresh();
+  }
+
+  function note_relation_change_pl(ae, fgs, bgs) {
+    const view = current_view_outline();
+    if (!view) return;
+
+    const fg_set = (fgs || []).map((one) => relation_kno(ae, one));
+    const bg_set = (bgs || []).map((one) => relation_kno(ae, one));
+    let hit = false;
+    if (view.type === "memo") {
+      hit = fg_set.includes(view.kno) || bg_set.includes(view.kno);
+    } else if (view.type === "fg") {
+      hit = fg_set.includes(view.kno);
+    } else if (view.type === "bg") {
+      hit = bg_set.includes(view.kno);
+    }
+    if (hit) schedule_current_list_refresh();
+  }
+
+  // サーバーの一覧フラグメント（&ls）と現在の一覧を突き合わせ、
+  // 増えた輪郭を追加し、減った輪郭を取り除く。
+  async function sync_current_list_from_server() {
+    if (!enabled) return;
     if (!/[?&](kw|fg|bg)=/.test(location.search)) return;
 
     const ls = document.querySelector("#ls");
     if (!ls) return;
-    if (ls.querySelector(`article.mg.oln[data-kno="${kno}"]`)) return;
+    // 追加読み込み済みでも、先頭ページだけをサーバーの1ページ目と同期する。
+    const pg = ls.querySelector(":scope > div.pg");
+    if (!pg) return;
 
     const response = await fetch(`${location.pathname}${location.search}&ls`, {
       credentials: "include",
@@ -2097,37 +2181,72 @@
     const kno_of = (ball) =>
       ball.querySelector(":scope > article.mg.oln[data-kno]")?.dataset
         .kno || null;
-    const index = server_balls.findIndex((ball) => kno_of(ball) === kno);
-    if (index < 0) return;
+    const server_knos = server_balls.map(kno_of).filter(Boolean);
 
-    const clone = server_balls[index].cloneNode(true);
-    clone.querySelectorAll("[id]").forEach((el) => el.removeAttribute("id"));
-    clone
-      .querySelectorAll("script, style")
-      .forEach((el) => el.remove());
-
-    // 一覧の後ろ側で最初に見つかる既存の輪郭の手前へ挿入する。
-    let before = null;
-    for (let i = index + 1; i < server_balls.length && !before; i++) {
-      const next_kno = kno_of(server_balls[i]);
-      if (!next_kno) continue;
-      const live = ls.querySelector(
-        `article.mg.oln[data-kno="${next_kno}"]`
-      );
-      const ball = live && live.closest(".bln");
-      if (ball && ball.parentElement) before = ball;
+    // サーバーから消えた輪郭のボールを取り除く。
+    for (const ball of [...pg.querySelectorAll(":scope > .bln")]) {
+      const kno = ball.querySelector(
+        ":scope > article.mg.oln[data-kno]"
+      )?.dataset.kno;
+      if (!kno) continue;
+      if (!server_knos.includes(kno)) ball.remove();
     }
 
-    if (before) {
-      before.before(clone);
-    } else {
-      const pg = ls.querySelector(":scope > div.pg");
-      const top = pg && pg.querySelector(":scope > nav.pgr.top");
-      if (top) top.after(clone);
-      else if (pg) pg.prepend(clone);
-      else return;
-    }
+    // サーバーで増えた輪郭を、サーバーと同じ順序になる位置へ追加する。
+    for (let index = 0; index < server_balls.length; index++) {
+      const kno = server_knos[index];
+      if (!kno) continue;
+      if (ls.querySelector(`article.mg.oln[data-kno="${kno}"]`)) {
+        continue;
+      }
 
+      const clone = server_balls[index].cloneNode(true);
+      clone
+        .querySelectorAll("[id]")
+        .forEach((el) => el.removeAttribute("id"));
+      clone
+        .querySelectorAll("script, style")
+        .forEach((el) => el.remove());
+
+      let anchor = null;
+      let place_after = false;
+      for (let i = index - 1; i >= 0 && !anchor; i--) {
+        const prev = server_knos[i];
+        if (!prev) continue;
+        const live = pg.querySelector(
+          `:scope > .bln article.mg.oln[data-kno="${prev}"]`
+        );
+        if (live && live.closest(".bln")) {
+          anchor = live.closest(".bln");
+          place_after = true;
+        }
+      }
+      for (let i = index + 1; i < server_knos.length && !anchor; i++) {
+        const next = server_knos[i];
+        if (!next) continue;
+        const live = pg.querySelector(
+          `:scope > .bln article.mg.oln[data-kno="${next}"]`
+        );
+        if (live && live.closest(".bln")) {
+          anchor = live.closest(".bln");
+          place_after = false;
+        }
+      }
+
+      if (anchor) {
+        if (place_after) anchor.after(clone);
+        else anchor.before(clone);
+      } else {
+        const top = pg.querySelector(":scope > nav.pgr.top");
+        if (top) top.after(clone);
+        else pg.prepend(clone);
+      }
+
+      init_current_list_ball(clone);
+    }
+  }
+
+  function init_current_list_ball(ball) {
     const ae = get_delite_ae();
     if (!ae) return;
     try {
@@ -2136,21 +2255,21 @@
         ae.DG.main &&
         typeof ae.DG.main.init_oln === "function"
       ) {
-        ae.DG.main.init_oln(ae(clone));
+        ae.DG.main.init_oln(ae(ball));
       }
     } catch (error) {
       // 公式の初期化ができなくても表示は続ける
     }
     try {
       if (ae.img && typeof ae.img.init === "function") {
-        ae.img.init(ae(clone));
+        ae.img.init(ae(ball));
       }
     } catch (error) {
       // アイコンが補完できなくても表示は続ける
     }
     try {
       if (ae.icn && typeof ae.icn.init === "function") {
-        ae.icn.init(ae(clone));
+        ae.icn.init(ae(ball));
       }
     } catch (error) {
       // アイコンが補完できなくても表示は続ける
@@ -2512,6 +2631,57 @@
     };
 
     ae.bln.mini._dltUtilPatched = true;
+    return true;
+  }
+
+  function start_knest_relations_patch() {
+    if (patch_knest_relations()) return;
+
+    const timer = setInterval(() => {
+      if (patch_knest_relations()) clearInterval(timer);
+    }, 250);
+    const timeout = setTimeout(() => clearInterval(timer), 30000);
+    if (typeof timer.unref === "function") timer.unref();
+    if (typeof timeout.unref === "function") timeout.unref();
+  }
+
+  // 公式の引き入れ・引き外しを包み、現在の一覧に関係する変更なら
+  // 一覧をサーバーの内容と突き合わせて更新する。
+  function patch_knest_relations() {
+    const ae = get_delite_ae();
+    if (!ae || !ae.KNEST) return false;
+    if (ae.KNEST._dltUtilRelationPatched) return true;
+
+    for (const name of ["drg_in", "drg_out"]) {
+      const original = ae.KNEST[name];
+      if (typeof original !== "function") continue;
+      ae.KNEST[name] = function (fg, bg, cb) {
+        return original.call(this, fg, bg, (res, stt) => {
+          try {
+            if (stt === 200) note_relation_change(ae, fg, bg);
+          } catch (error) {
+            // 一覧を更新できなくても公式処理は続ける
+          }
+          if (typeof cb === "function") cb(res, stt);
+        });
+      };
+    }
+
+    const original_pl = ae.KNEST.drg_in_pl;
+    if (typeof original_pl === "function") {
+      ae.KNEST.drg_in_pl = function (fgs, bgs, cb) {
+        return original_pl.call(this, fgs, bgs, (res, stt) => {
+          try {
+            if (stt === 200) note_relation_change_pl(ae, fgs, bgs);
+          } catch (error) {
+            // 一覧を更新できなくても公式処理は続ける
+          }
+          if (typeof cb === "function") cb(res, stt);
+        });
+      };
+    }
+
+    ae.KNEST._dltUtilRelationPatched = true;
     return true;
   }
 
