@@ -46,6 +46,8 @@
   const draw_ball_page_cache = new Map();
   const draw_ball_panels = [];
   let draw_ball_close_timer = null;
+  let draw_ball_child_close_timer = null;
+  let draw_ball_child_close_depth = null;
   let draw_ball_mini_guard = null;
 
   function load_flag(key) {
@@ -914,6 +916,7 @@
     const chip = target.closest(".oln.ikon[data-kno]");
     if (chip && !chip.closest(".bln.mini")) {
       cancel_draw_ball_close();
+      cancel_draw_ball_child_close();
       target.classList.add("lck_shw_mini");
       chip.classList.add("lck_shw_mini");
       hide_official_mini();
@@ -924,20 +927,24 @@
     const panel = target.closest(".dlt-util-draw-ball");
     if (panel) {
       cancel_draw_ball_close();
-      // 子の吹き描きから離れたら、その子と下の吹き描きを閉じる。
+      cancel_draw_ball_child_close();
+      // 子の吹き描きから離れたら、少し待ってからその子以下を閉じる。
       const depth = Number(panel.dataset.dltUtilDepth || 0);
       if (draw_ball_panels.some((item) => item.depth > depth)) {
-        close_panels_from_depth(depth + 1);
+        schedule_draw_ball_child_close(depth);
       }
       return;
     }
 
     if (draw_ball_panels.length) {
+      cancel_draw_ball_child_close();
       schedule_draw_ball_close();
     }
   }
 
   function open_ball_preview_for_chip(chip) {
+    cancel_draw_ball_child_close();
+
     // ブラウザ標準のツールチップが吹き描きに重ならないようにする。
     if (chip.hasAttribute("title")) chip.removeAttribute("title");
     chip
@@ -1035,6 +1042,14 @@
     return (hng && hng.dataset.kno) || null;
   }
 
+  function preview_orientation(ball) {
+    if (ball) {
+      if (ball.classList.contains("btm")) return "btm";
+      if (ball.classList.contains("top")) return "top";
+    }
+    return "top";
+  }
+
   function resolve_ball_preview_context(chip) {
     const item = chip.dataset.kno;
     if (!item) return null;
@@ -1047,16 +1062,30 @@
     // 描出フォーム内には基準になる輪郭がないため、ページの輪郭を使う。
     if (ball && ball.closest("#drw")) {
       const base = hng;
-      return { item, base: base || item, direction };
+      const page_ball =
+        document.querySelector(".bln.hng") ||
+        document.querySelector("#ls .bln");
+      const orientation = preview_orientation(page_ball || ball);
+      return { item, base: base || item, direction, orientation };
     }
 
     if (ball) {
       const article = ball.querySelector("article.mg.oln[data-kno]");
       const base = (article && article.dataset.kno) || null;
-      return { item, base: base || item, direction };
+      return {
+        item,
+        base: base || item,
+        direction,
+        orientation: preview_orientation(ball),
+      };
     }
 
-    return { item, base: item, direction: "fg" };
+    return {
+      item,
+      base: item,
+      direction: "fg",
+      orientation: "top",
+    };
   }
 
   async function fetch_ball_page(url) {
@@ -1105,35 +1134,39 @@
 
     const clone = ball.cloneNode(true);
     sanitize_ball_preview(clone);
-    normalize_preview_ball_layout(clone);
     const markup = clone.outerHTML;
     draw_ball_cache.set(key, { ts: Date.now(), html: markup });
     return markup;
   }
 
-  // ホバー内は常に「前景が上・後景が下」の通常表示に揃える。
-  function normalize_preview_ball_layout(ball) {
-    ball.classList.remove("btm");
-    ball.classList.add("top");
+  // ホバーの上下を、基準になったボールと同じ向きに揃える。
+  // top: 前景が上・後景が下 / btm: 後景が上・前景が下
+  function normalize_preview_ball_layout(ball, orientation) {
+    const target = orientation === "btm" ? "btm" : "top";
+    ball.classList.remove("top", "btm");
+    ball.classList.add(target);
 
     const article = ball.querySelector(":scope > article.mg.oln");
     if (!article) return;
 
     const bg = article.querySelector(":scope > .bg");
+    const outer = [...ball.childNodes].filter((node) => node !== article);
 
-    // 記事の後ろにある前景側（前景チップ・リンク・入力・件数・ボタン）を記事の前へ移す。
-    const after = [];
-    let node = article.nextSibling;
-    while (node) {
-      after.push(node);
-      node = node.nextSibling;
+    if (target === "top") {
+      // 記事の外側（前景チップ・リンク・入力・件数・ボタン）を記事の前へ。
+      for (const node of outer) {
+        ball.insertBefore(node, article);
+      }
+      // 後景側を記事の末尾へ。
+      if (bg) article.appendChild(bg);
+    } else {
+      // 記事の外側を記事の後ろへ。
+      for (const node of outer) {
+        ball.appendChild(node);
+      }
+      // 後景側を記事の先頭へ。
+      if (bg) article.insertBefore(bg, article.firstChild);
     }
-    for (const item of after) {
-      ball.insertBefore(item, article);
-    }
-
-    // 後景側を記事の末尾へ移す。
-    if (bg) article.appendChild(bg);
   }
 
   function sanitize_ball_preview(ball) {
@@ -1160,6 +1193,8 @@
   }
 
   function close_panels_from_depth(depth) {
+    cancel_draw_ball_child_close();
+
     for (let i = draw_ball_panels.length - 1; i >= 0; i--) {
       const panel = draw_ball_panels[i];
       if (panel.depth < depth) continue;
@@ -1212,16 +1247,17 @@
           close_draw_ball();
           return;
         }
-        render_ball_preview(layer, markup);
+        render_ball_preview(layer, markup, context);
         reposition_draw_ball_stack();
       })
-      .catch(() => {
+      .catch((error) => {
+        console.warn("[Dlite Util] 吹き描きを読み込めませんでした", error);
         if (!draw_ball_panels.includes(record)) return;
         layer.textContent = "";
-        const error = document.createElement("div");
-        error.className = "dlt-util-draw-ball-ldg";
-        error.textContent = "輪郭を読み込めませんでした";
-        layer.appendChild(error);
+        const error_elm = document.createElement("div");
+        error_elm.className = "dlt-util-draw-ball-ldg";
+        error_elm.textContent = "輪郭を読み込めませんでした";
+        layer.appendChild(error_elm);
         reposition_draw_ball_stack();
       });
   }
@@ -1232,7 +1268,52 @@
       draw_ball_close_timer = null;
       if (document.querySelector(".dlt-util-draw-ball:hover")) return;
       close_draw_ball();
-    }, 220);
+    }, 400);
+  }
+
+  function cancel_draw_ball_child_close() {
+    if (draw_ball_child_close_timer) {
+      clearTimeout(draw_ball_child_close_timer);
+      draw_ball_child_close_timer = null;
+    }
+    draw_ball_child_close_depth = null;
+  }
+
+  function schedule_draw_ball_child_close(depth) {
+    cancel_draw_ball_child_close();
+    draw_ball_child_close_depth = depth;
+
+    draw_ball_child_close_timer = setTimeout(() => {
+      const target_depth = draw_ball_child_close_depth;
+      draw_ball_child_close_timer = null;
+      draw_ball_child_close_depth = null;
+      if (target_depth == null) return;
+
+      // 子の吹き描き（またはその下）にマウスが入っていれば閉じない。
+      if (
+        draw_ball_panels.some(
+          (panel) =>
+            panel.depth > target_depth &&
+            panel.layer &&
+            panel.layer.matches(":hover")
+        )
+      ) {
+        return;
+      }
+
+      // 子を開いた元のチップ上に戻っている場合も閉じない。
+      const child = panel_by_depth(target_depth + 1);
+      if (
+        child &&
+        child.el &&
+        child.el.isConnected &&
+        child.el.matches(":hover")
+      ) {
+        return;
+      }
+
+      close_panels_from_depth(target_depth + 1);
+    }, 600);
   }
 
   function cancel_draw_ball_close() {
@@ -1317,7 +1398,7 @@
     }
   }
 
-  function render_ball_preview(layer, markup) {
+  function render_ball_preview(layer, markup, current) {
     const template = document.createElement("template");
     template.innerHTML = markup;
     const ball = template.content.firstElementChild;
@@ -1325,6 +1406,10 @@
 
     layer.textContent = "";
     layer.appendChild(ball);
+    normalize_preview_ball_layout(
+      ball,
+      current && current.orientation ? current.orientation : "top"
+    );
     hydrate_ball_preview(ball);
     init_official_preview(layer, ball);
   }
