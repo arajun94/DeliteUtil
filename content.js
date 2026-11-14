@@ -1224,6 +1224,8 @@
   }
 
   function handle_ball_preview_action_click(event) {
+    if (!enabled) return;
+
     const button = event.target.closest(
       `#${DRAW_BALL_ID} .bln button.drg`
     );
