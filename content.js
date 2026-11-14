@@ -9,6 +9,7 @@
   const DLN_STORAGE_KEY = "dlt_util_dln";
   const NAMELESS_STORAGE_KEY = "dlt_util_nameless";
   const LINK_FIELD_STORAGE_KEY = "dlt_util_link_field";
+  const DRAW_FORM_TOP_STORAGE_KEY = "dlt_util_draw_form_top";
   const DEFAULT_ENABLED = true;
 
   // 知名にこの名前を入れると、知名・描写とも空の輪郭として描出する。
@@ -30,9 +31,12 @@
   let enabled_dln = load_flag(DLN_STORAGE_KEY);
   let enabled_nameless = load_flag(NAMELESS_STORAGE_KEY);
   let enabled_link_field = load_flag(LINK_FIELD_STORAGE_KEY);
+  let enabled_draw_form_top = load_flag(DRAW_FORM_TOP_STORAGE_KEY);
   let delete_ui_started = false;
   let delete_ui_timer = null;
   let link_field_ui_started = false;
+  let draw_form_position_started = false;
+  let draw_form_position_timer = null;
 
   function load_flag(key) {
     try {
@@ -52,9 +56,12 @@
   }
 
   function set_state(data) {
+    let draw_form_changed = false;
+
     if (typeof data.enabled === "boolean") {
       enabled = data.enabled;
       persist_flag(ENABLED_STORAGE_KEY, enabled);
+      draw_form_changed = true;
     }
     if (typeof data.knm === "boolean") {
       enabled_knm = data.knm;
@@ -72,6 +79,13 @@
       enabled_link_field = data.link_field;
       persist_flag(LINK_FIELD_STORAGE_KEY, enabled_link_field);
     }
+    if (typeof data.draw_form_top === "boolean") {
+      enabled_draw_form_top = data.draw_form_top;
+      persist_flag(DRAW_FORM_TOP_STORAGE_KEY, enabled_draw_form_top);
+      draw_form_changed = true;
+    }
+
+    if (draw_form_changed) apply_draw_form_position();
   }
 
   // popup / bridge.js からの状態通知
@@ -99,6 +113,9 @@
   // 前景・後景の「引き入れたい輪郭」「引き入れられたい輪郭」欄に
   // 名前を入力したとき、既存の輪郭を検索し、なければ作成して知番に置き換える。
   start_link_field_ui();
+
+  // 描出フォームをページ上部に移動できるようにする。
+  start_draw_form_position();
 
   const XHRProto = XMLHttpRequest.prototype;
   const originalOpen = XHRProto.open;
@@ -795,6 +812,72 @@
 
     const root = document.documentElement || document;
     observer.observe(root, { childList: true, subtree: true });
+  }
+
+  function start_draw_form_position() {
+    if (draw_form_position_started) return;
+    draw_form_position_started = true;
+
+    apply_draw_form_position();
+
+    const observer = new MutationObserver(() => {
+      if (draw_form_position_timer) return;
+      draw_form_position_timer = setTimeout(() => {
+        draw_form_position_timer = null;
+        apply_draw_form_position();
+      }, 80);
+    });
+
+    observer.observe(document.documentElement || document, {
+      childList: true,
+      subtree: true,
+    });
+  }
+
+  function apply_draw_form_position() {
+    const drw = document.getElementById("drw");
+    const sgn = document.getElementById("sgn_drw");
+    const target = document.querySelector("main#ls.DG, main.DG, .DG");
+    if (!drw || !target) return;
+
+    const active = enabled && enabled_draw_form_top;
+
+    if (active) {
+      ensure_draw_form_style();
+
+      // 「＋」ボタンと描出フォームを、一覧より前の先頭へ移動する。
+      if (sgn && (sgn.parentElement !== target || sgn.nextElementSibling !== drw)) {
+        target.insertBefore(sgn, target.firstChild);
+      }
+      if (drw.parentElement !== target || drw.previousElementSibling !== sgn) {
+        if (sgn && sgn.parentElement === target) {
+          target.insertBefore(drw, sgn.nextSibling);
+        } else {
+          target.insertBefore(drw, target.firstChild);
+        }
+      }
+      drw.classList.add("dlt-util-drw-top");
+    } else if (drw.classList.contains("dlt-util-drw-top")) {
+      // 設定をオフにしたら、元の一覧の末尾へ戻す。
+      const pg =
+        document.querySelector(".pg.autopagerize_page_element") || target;
+      if (sgn) pg.appendChild(sgn);
+      pg.appendChild(drw);
+      drw.classList.remove("dlt-util-drw-top");
+    }
+  }
+
+  function ensure_draw_form_style() {
+    if (document.getElementById("dlt-util-drw-style")) return;
+    const style = document.createElement("style");
+    style.id = "dlt-util-drw-style";
+    style.textContent = `
+      #drw.dlt-util-drw-top {
+        margin: .4em 0 1em;
+      }
+    `;
+    const parent = document.head || document.documentElement || document;
+    if (parent) parent.appendChild(style);
   }
 
   function start_link_field_ui() {
