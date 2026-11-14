@@ -1023,31 +1023,14 @@
 
   function draw_form_links_storage_key() {
     const ego = normalize_ego(get_current_ego());
-    return `${DRAW_FORM_LINKS_STORAGE_PREFIX}${ego}`;
-  }
-
-  function get_current_memo_kno() {
-    const hng = document.querySelector(
-      ".hng .mg[data-kno], div.hng .mg[data-kno]"
-    );
-    if (hng && hng.dataset.kno) return normalize_kno(hng.dataset.kno);
-
-    const match = location.pathname.match(
-      /^\/KNo\.([0-9A-Z]+)\/([0-9A-Z-]+)/i
-    );
-    if (match) {
-      return `K#${match[1].toUpperCase()}/${match[2].toUpperCase()}`;
-    }
-    return null;
+    const context = `${location.pathname}${location.search}`;
+    return `${DRAW_FORM_LINKS_STORAGE_PREFIX}${ego}__${context}`;
   }
 
   function collect_draw_form_chips(drw, direction) {
     if (!drw) return [];
     const zone = drw.querySelector(`.${direction}`);
     if (!zone) return [];
-
-    const current_memo = get_current_memo_kno();
-
     return Array.from(
       zone.querySelectorAll(":scope > .oln.ikon[data-kno]")
     )
@@ -1055,18 +1038,7 @@
         kno: chip.dataset.kno,
         name: (chip.querySelector(".knm")?.textContent || "").trim(),
       }))
-      .filter((item) => {
-        if (!item.kno) return false;
-        // 前景の先頭にある現在の輪郭はページ側の文脈なので共有しない。
-        if (
-          direction === "fg" &&
-          current_memo &&
-          normalize_kno(item.kno) === current_memo
-        ) {
-          return false;
-        }
-        return true;
-      });
+      .filter((item) => item.kno);
   }
 
   function save_draw_form_links(drw) {
