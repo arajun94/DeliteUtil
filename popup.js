@@ -7,6 +7,7 @@
     dln: "dltUtilDln",
     nameless: "dltUtilNameless",
     link_field: "dltUtilLinkField",
+    draw_form: "dltUtilDrawForm",
   };
 
   const toggle = document.getElementById("toggle");
@@ -14,6 +15,7 @@
   const toggleDln = document.getElementById("toggle-dln");
   const toggleNameless = document.getElementById("toggle-nameless");
   const toggleLinkField = document.getElementById("toggle-link-field");
+  const toggleDrawForm = document.getElementById("toggle-draw-form");
   const status = document.getElementById("status");
   const options = document.getElementById("options");
   const hint = document.getElementById("hint");
@@ -24,6 +26,7 @@
     dln: true,
     nameless: true,
     link_field: true,
+    draw_form: true,
   };
 
   // 初期読み込み中にユーザーが操作した項目は、その操作を優先する
@@ -33,6 +36,7 @@
     dln: false,
     nameless: false,
     link_field: false,
+    draw_form: false,
   };
 
   function render() {
@@ -41,10 +45,15 @@
     toggleDln.checked = state.dln;
     toggleNameless.checked = state.nameless;
     toggleLinkField.checked = state.link_field;
+    toggleDrawForm.checked = state.draw_form;
 
     const effective =
       state.enabled &&
-      (state.knm || state.dln || state.nameless || state.link_field);
+      (state.knm ||
+        state.dln ||
+        state.nameless ||
+        state.link_field ||
+        state.draw_form);
     status.textContent = !state.enabled ? "無効" : effective ? "有効" : "停止中";
     status.dataset.enabled = String(effective);
 
@@ -53,6 +62,7 @@
     toggleDln.disabled = disabled;
     toggleNameless.disabled = disabled;
     toggleLinkField.disabled = disabled;
+    toggleDrawForm.disabled = disabled;
     options.classList.toggle("is-disabled", disabled);
     options.setAttribute("aria-disabled", String(disabled));
 
@@ -63,7 +73,8 @@
       !state.knm &&
       !state.dln &&
       !state.nameless &&
-      !state.link_field
+      !state.link_field &&
+      !state.draw_form
     ) {
       hint.hidden = false;
       hint.textContent = "すべての項目がオフのため、処理は行われません。";
@@ -71,6 +82,7 @@
       const available = [];
       if (state.nameless) available.push("無名無描写");
       if (state.link_field) available.push("欄の名前入力");
+      if (state.draw_form) available.push("描出フォーム関連");
       hint.hidden = false;
       hint.textContent = `知名・描写の自動処理はオフです。${available.join(
         "と"
@@ -98,6 +110,7 @@
       [STORAGE_KEYS.dln]: true,
       [STORAGE_KEYS.nameless]: true,
       [STORAGE_KEYS.link_field]: true,
+      [STORAGE_KEYS.draw_form]: true,
     },
     (values) => {
       if (chrome.runtime.lastError) {
@@ -147,6 +160,13 @@
     state.link_field = toggleLinkField.checked;
     render();
     save("link_field", state.link_field);
+  });
+
+  toggleDrawForm.addEventListener("change", () => {
+    touched.draw_form = true;
+    state.draw_form = toggleDrawForm.checked;
+    render();
+    save("draw_form", state.draw_form);
   });
 
   chrome.storage.onChanged.addListener((changes, areaName) => {

@@ -83,14 +83,26 @@
             </span>
           </label>
         </div>
+
+        <div class="option">
+          <div class="option-text">
+            <span class="option-label">描出フォーム関連</span>
+            <span class="option-desc">引き入れ欄・ドラッグ＆ドロップ・ホバー操作・保存をまとめて切り替え</span>
+          </div>
+          <label class="switch small">
+            <input id="toggle-draw-form" type="checkbox" role="switch" aria-label="描出フォーム関連の機能のオン・オフ">
+            <span class="track" aria-hidden="true">
+              <span class="thumb"></span>
+            </span>
+          </label>
+        </div>
       </div>
 
       <p id="hint" class="hint" role="status" aria-live="polite" hidden></p>
 
       <p class="description">
         投稿に含まれる輪括（<code>{...}</code>）を解析し、不足する輪郭を作成して引き入れます。<br>
-        知番付きの輪括（<code>{K#...}</code>）はデライト本体の処理に任せます。<br>
-        設定は保存され、開いているデライトのタブへすぐ反映されます。
+        知番付きの輪括（<code>{K#...}</code>）はデライト本体の処理に任せます。
       </p>
     </section>
 

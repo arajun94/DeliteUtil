@@ -9,6 +9,7 @@
   const DLN_STORAGE_KEY = "dlt_util_dln";
   const NAMELESS_STORAGE_KEY = "dlt_util_nameless";
   const LINK_FIELD_STORAGE_KEY = "dlt_util_link_field";
+  const DRAW_FORM_STORAGE_KEY = "dlt_util_draw_form";
   const DEFAULT_ENABLED = true;
 
   // 知名にこの名前を入れると、知名・描写とも空の輪郭として描出する。
@@ -30,6 +31,7 @@
   let enabled_dln = load_flag(DLN_STORAGE_KEY);
   let enabled_nameless = load_flag(NAMELESS_STORAGE_KEY);
   let enabled_link_field = load_flag(LINK_FIELD_STORAGE_KEY);
+  let enabled_draw_form = load_flag(DRAW_FORM_STORAGE_KEY);
   let delete_ui_started = false;
   let delete_ui_timer = null;
   let link_field_ui_started = false;
@@ -81,6 +83,12 @@
       enabled_link_field = data.link_field;
       persist_flag(LINK_FIELD_STORAGE_KEY, enabled_link_field);
       enhance_draw_form_ui();
+    }
+    if (typeof data.draw_form === "boolean") {
+      enabled_draw_form = data.draw_form;
+      persist_flag(DRAW_FORM_STORAGE_KEY, enabled_draw_form);
+      enhance_draw_form_ui();
+      apply_draw_form_mini_actions();
     }
 
     sync_draw_form_links();
@@ -845,7 +853,7 @@
   }
 
   function enhance_draw_form_ui() {
-    const active = enabled && enabled_link_field;
+    const active = enabled && enabled_draw_form && enabled_link_field;
     document.querySelectorAll("#drw .sgn_bg").forEach((sgn) => {
       if (!sgn.dataset.dltUtilOrigVisibility) {
         sgn.dataset.dltUtilOrigVisibility = sgn.style.visibility || "";
@@ -858,9 +866,17 @@
         sgn.removeAttribute("title");
       }
     });
+
+    if (!active) {
+      document.querySelectorAll("#drw input.drg_in").forEach((input) => {
+        input.classList.remove("shw");
+        input.style.display = "";
+      });
+    }
   }
 
   function handle_draw_form_sgn_click(event) {
+    if (!enabled || !enabled_draw_form || !enabled_link_field) return;
     const sgn = event.target.closest("#drw .sgn_bg");
     if (!sgn) return;
     event.preventDefault();
@@ -879,7 +895,7 @@
   }
 
   function handle_draw_form_chip_hover(event) {
-    if (!enabled) return;
+    if (!enabled || !enabled_draw_form) return;
     const chip = event.target.closest(
       "#drw .fg > .oln.ikon[data-kno], #drw .bg > .oln.ikon[data-kno]"
     );
@@ -967,7 +983,21 @@
   }
 
   function apply_draw_form_mini_actions() {
-    if (!enabled) return;
+    if (!enabled || !enabled_draw_form) {
+      const root = document.querySelector(".bln.fg.mini, .bln.mini");
+      if (root) {
+        root
+          .querySelectorAll(".dlt-util-draw-add, .dlt-util-draw-remove")
+          .forEach((button) => {
+            button.classList.remove(
+              "dlt-util-draw-add",
+              "dlt-util-draw-remove"
+            );
+            delete button.dataset.dltUtilDirection;
+          });
+      }
+      return;
+    }
 
     const root = document.querySelector(".bln.fg.mini, .bln.mini");
     if (!root) return;
@@ -1011,6 +1041,7 @@
   }
 
   function handle_draw_form_mini_action_click(event) {
+    if (!enabled || !enabled_draw_form) return;
     const add_button = event.target.closest(".dlt-util-draw-add");
     const remove_button = event.target.closest(".dlt-util-draw-remove");
     if (!add_button && !remove_button) return;
@@ -1092,6 +1123,7 @@
     // 使えない。公式編集モードと同じ輪郭チップをフォームに追加し、
     // 描出時の fg / bg として送信されるようにする。
     if (target.closest("#drw")) {
+      if (!enabled_draw_form || !enabled_link_field) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       resolve_draw_form_link(target, value);
@@ -1106,7 +1138,7 @@
   }
 
   async function resolve_draw_form_link(input, value) {
-    if (!enabled || !enabled_link_field) return;
+    if (!enabled || !enabled_draw_form || !enabled_link_field) return;
 
     const direction = input.closest(".bg") ? "bg" : "fg";
     const original = input.value;
@@ -1180,6 +1212,7 @@
   }
 
   function add_official_draw_form_chip(direction, kno, label, b_save = true) {
+    if (!enabled || !enabled_draw_form) return;
     const ae = get_delite_ae();
     if (!ae || !ae.DG || !ae.DG.main || !ae.DG.main.own_oln_new) {
       throw new Error("描出フォームを初期化できません");
@@ -1237,7 +1270,9 @@
   }
 
   function save_draw_form_links(drw) {
-    if (!enabled || draw_form_links_cleared || !drw) return;
+    if (!enabled || !enabled_draw_form || draw_form_links_cleared || !drw) {
+      return;
+    }
     const fg = collect_draw_form_chips(drw, "fg");
     const bg = collect_draw_form_chips(drw, "bg");
     const json = JSON.stringify({ fg, bg });
@@ -1251,7 +1286,7 @@
   }
 
   function restore_draw_form_links(drw) {
-    if (!enabled || !drw) return false;
+    if (!enabled || !enabled_draw_form || !drw) return false;
 
     const fg_zone = drw.querySelector(".fg");
     const bg_zone = drw.querySelector(".bg");
@@ -1311,7 +1346,7 @@
   }
 
   function sync_draw_form_links() {
-    if (!enabled) return;
+    if (!enabled || !enabled_draw_form) return;
     const drw = document.getElementById("drw");
     if (!drw) return;
 
@@ -1353,9 +1388,13 @@
   }
 
   function handle_draw_form_drag_over(event) {
-    if (!enabled || !enabled_link_field) return;
     const zone = event.target.closest("#drw .fg, #drw .bg");
     if (!zone) return;
+    if (!enabled || !enabled_draw_form) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
     if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
@@ -1373,7 +1412,11 @@
   function handle_draw_form_drop(event) {
     const zone = event.target.closest("#drw .fg, #drw .bg");
     if (!zone) return;
-    if (!enabled || !enabled_link_field) return;
+    if (!enabled || !enabled_draw_form) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
 
     event.preventDefault();
     event.stopPropagation();
