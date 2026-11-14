@@ -33,6 +33,7 @@
   let delete_ui_started = false;
   let delete_ui_timer = null;
   let link_field_ui_started = false;
+  let link_field_timer = null;
   const draw_form_links = { fg: [], bg: [] };
 
   function load_flag(key) {
@@ -57,6 +58,7 @@
       enabled = data.enabled;
       persist_flag(ENABLED_STORAGE_KEY, enabled);
       if (!enabled) clear_draw_form_links();
+      enhance_draw_form_ui();
     }
     if (typeof data.knm === "boolean") {
       enabled_knm = data.knm;
@@ -74,6 +76,7 @@
       enabled_link_field = data.link_field;
       persist_flag(LINK_FIELD_STORAGE_KEY, enabled_link_field);
       if (!enabled_link_field) clear_draw_form_links();
+      enhance_draw_form_ui();
     }
   }
 
@@ -899,6 +902,74 @@
     document.addEventListener("click", handle_link_field_event, true);
     document.addEventListener("click", handle_draw_form_clear_click, true);
     document.addEventListener("click", handle_draw_form_chip_click, true);
+    document.addEventListener("click", handle_draw_form_add_click, true);
+
+    enhance_draw_form_ui();
+
+    const observer = new MutationObserver(() => {
+      if (link_field_timer) return;
+      link_field_timer = setTimeout(() => {
+        link_field_timer = null;
+        enhance_draw_form_ui();
+      }, 80);
+    });
+    observer.observe(document.documentElement || document, {
+      childList: true,
+      subtree: true,
+    });
+  }
+
+  function enhance_draw_form_ui() {
+    const active = enabled && enabled_link_field;
+    document.querySelectorAll("#drw input.drg_in").forEach((input) => {
+      if (active) {
+        ensure_draw_form_link_style();
+        input.classList.add("dlt-util-drw-show");
+        if (!input.dataset.dltUtilEnhanced) {
+          input.dataset.dltUtilEnhanced = "1";
+          const add = document.createElement("button");
+          add.type = "button";
+          add.className = "dlt-util-drw-add";
+          add.textContent = "追加";
+          const hint = document.createElement("span");
+          hint.className = "dlt-util-drw-hint";
+          hint.textContent = "名前 / K#... を入れて Enter";
+          if (input.parentElement) {
+            input.parentElement.insertBefore(add, input.nextSibling);
+            input.parentElement.insertBefore(hint, add.nextSibling);
+          }
+        }
+      } else {
+        input.classList.remove("dlt-util-drw-show");
+        if (input.dataset.dltUtilEnhanced) {
+          delete input.dataset.dltUtilEnhanced;
+          const parent = input.parentElement;
+          if (parent) {
+            parent
+              .querySelectorAll(".dlt-util-drw-add, .dlt-util-drw-hint")
+              .forEach((el) => el.remove());
+          }
+        }
+      }
+    });
+  }
+
+  function handle_draw_form_add_click(event) {
+    const button = event.target.closest(".dlt-util-drw-add");
+    if (!button) return;
+    event.preventDefault();
+    event.stopPropagation();
+
+    const parent = button.parentElement;
+    const input = parent ? parent.querySelector("input.drg_in") : null;
+    if (!input) return;
+
+    const value = input.value.trim();
+    if (!value) {
+      input.focus();
+      return;
+    }
+    resolve_draw_form_link(input, value);
   }
 
   function handle_link_field_event(event) {
@@ -1124,6 +1195,39 @@
       .dlt-util-drw-link-flash {
         outline: 2px solid #ffefaa;
         outline-offset: 1px;
+      }
+      #drw input.drg_in.dlt-util-drw-show {
+        display: inline-block !important;
+        width: 15em;
+        max-width: 100%;
+        margin: .2em .4em .2em 0;
+        padding: .4em .6em;
+        border: 1px solid var(--bdr-col-in, #90eecc);
+        border-radius: 4px;
+        background: var(--bg-col-main, #f5f5f5);
+        color: var(--col, #000);
+        font: inherit;
+        font-size: .85em;
+      }
+      #drw .dlt-util-drw-add {
+        margin: 0 .4em .2em 0;
+        padding: 2px 8px;
+        border: 1px solid var(--bdr-col-btn, #40f0c0);
+        border-radius: 4px;
+        background: var(--bg-col-btn, #aed);
+        color: #000;
+        font: inherit;
+        font-size: .85em;
+        font-weight: bold;
+        cursor: pointer;
+      }
+      #drw .dlt-util-drw-add:hover {
+        background: var(--bg-col-btn-hl, #dff);
+      }
+      #drw .dlt-util-drw-hint {
+        margin-left: .2em;
+        color: var(--col-btn-ed, #666);
+        font-size: .75em;
       }
     `;
     const parent = document.head || document.documentElement || document;
