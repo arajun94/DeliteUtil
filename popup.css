@@ -179,7 +179,7 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 3px 0;
+  padding: 5px 0;
 }
 
 .option + .option {

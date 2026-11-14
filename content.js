@@ -10,7 +10,6 @@
   const NAMELESS_STORAGE_KEY = "dlt_util_nameless";
   const LINK_FIELD_STORAGE_KEY = "dlt_util_link_field";
   const DRAW_FORM_STORAGE_KEY = "dlt_util_draw_form";
-  const PAGE_BG_STORAGE_KEY = "dlt_util_page_bg";
   const DEFAULT_ENABLED = true;
 
   // 知名にこの名前を入れると、知名・描写とも空の輪郭として描出する。
@@ -33,7 +32,6 @@
   let enabled_nameless = load_flag(NAMELESS_STORAGE_KEY);
   let enabled_link_field = load_flag(LINK_FIELD_STORAGE_KEY);
   let enabled_draw_form = load_flag(DRAW_FORM_STORAGE_KEY);
-  let enabled_page_bg = load_flag_off(PAGE_BG_STORAGE_KEY);
   let delete_ui_started = false;
   let delete_ui_timer = null;
   let link_field_ui_started = false;
@@ -55,14 +53,6 @@
     }
   }
 
-  function load_flag_off(key) {
-    try {
-      return localStorage.getItem(key) === "1";
-    } catch (error) {
-      return false;
-    }
-  }
-
   function persist_flag(key, value) {
     try {
       localStorage.setItem(key, value ? "1" : "0");
@@ -76,7 +66,6 @@
       enabled = data.enabled;
       persist_flag(ENABLED_STORAGE_KEY, enabled);
       enhance_draw_form_ui();
-      apply_page_background();
     }
     if (typeof data.knm === "boolean") {
       enabled_knm = data.knm;
@@ -100,11 +89,6 @@
       persist_flag(DRAW_FORM_STORAGE_KEY, enabled_draw_form);
       enhance_draw_form_ui();
       apply_draw_form_mini_actions();
-    }
-    if (typeof data.page_bg === "boolean") {
-      enabled_page_bg = data.page_bg;
-      persist_flag(PAGE_BG_STORAGE_KEY, enabled_page_bg);
-      apply_page_background();
     }
 
     sync_draw_form_links();
@@ -136,9 +120,6 @@
   // 名前を入力したとき、既存の輪郭を検索し、なければ作成して知番に置き換える。
   start_link_field_ui();
   start_official_draw_form_patch();
-
-  // 白テーマ時にページの外側を薄灰色にする。
-  start_page_background();
 
   const XHRProto = XMLHttpRequest.prototype;
   const originalOpen = XHRProto.open;
@@ -838,57 +819,6 @@
 
     const root = document.documentElement || document;
     observer.observe(root, { childList: true, subtree: true });
-  }
-
-  function start_page_background() {
-    apply_page_background();
-
-    if (!document.body) {
-      const observer = new MutationObserver(() => {
-        if (document.body) {
-          observer.disconnect();
-          start_page_background();
-        }
-      });
-      observer.observe(document.documentElement || document, {
-        childList: true,
-        subtree: true,
-      });
-      return;
-    }
-
-    const observer = new MutationObserver(() => {
-      apply_page_background();
-    });
-    observer.observe(document.body, {
-      attributes: true,
-      attributeFilter: ["class"],
-    });
-  }
-
-  function apply_page_background() {
-    const body = document.body;
-    if (!body) return;
-
-    ensure_page_background_style();
-    const active =
-      enabled && enabled_page_bg && !body.classList.contains("drk");
-    body.classList.toggle("dlt-util-page-bg", active);
-  }
-
-  function ensure_page_background_style() {
-    if (document.getElementById("dlt-util-page-bg-style")) return;
-
-    const style = document.createElement("style");
-    style.id = "dlt-util-page-bg-style";
-    style.textContent = `
-      body.dlt-util-page-bg {
-        background-color: #ececec !important;
-        background-image: none !important;
-      }
-    `;
-    const parent = document.head || document.documentElement || document;
-    if (parent) parent.appendChild(style);
   }
 
   function start_link_field_ui() {
