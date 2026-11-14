@@ -836,6 +836,7 @@
     document.addEventListener("dragleave", handle_draw_form_drag_leave, true);
     document.addEventListener("drop", handle_draw_form_drop, true);
     document.addEventListener("mouseover", handle_ball_chip_hover, true);
+    document.addEventListener("click", handle_ball_preview_action_click, true);
     window.addEventListener("scroll", handle_draw_ball_viewport_change, true);
     window.addEventListener("resize", handle_draw_ball_viewport_change);
     document.documentElement.addEventListener("mouseleave", () => {
@@ -1220,6 +1221,44 @@
     layer.textContent = "";
     layer.appendChild(ball);
     hydrate_ball_preview(ball);
+  }
+
+  function handle_ball_preview_action_click(event) {
+    const button = event.target.closest(
+      `#${DRAW_BALL_ID} .bln button.drg`
+    );
+    if (!button) return;
+
+    const current = draw_ball_current;
+    if (!current || !current.base || current.base === current.item) return;
+
+    event.preventDefault();
+    event.stopImmediatePropagation();
+
+    const ae = get_delite_ae();
+    if (!ae || !ae.KNEST) return;
+
+    const in_bg = !!button.closest(".bg");
+    const fg = in_bg ? current.item : current.base;
+    const bg = in_bg ? current.base : current.item;
+    const is_out = button.classList.contains("out");
+
+    const done = () => {
+      // 次回ホバー時に最新の一覧を取り直す。
+      draw_ball_cache.clear();
+      draw_ball_page_cache.clear();
+    };
+
+    try {
+      if (is_out) {
+        ae.KNEST.drg_out(fg, bg, done);
+      } else {
+        ae.KNEST.drg_in(fg, bg, done);
+      }
+      ae.bln.ch_btn_lkl(ae(button), !is_out);
+    } catch (error) {
+      notify_link_error(error);
+    }
   }
 
   function handle_link_field_event(event) {
