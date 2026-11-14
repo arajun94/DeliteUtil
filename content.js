@@ -10,6 +10,7 @@
   const NAMELESS_STORAGE_KEY = "dlt_util_nameless";
   const LINK_FIELD_STORAGE_KEY = "dlt_util_link_field";
   const DRAW_FORM_STORAGE_KEY = "dlt_util_draw_form";
+  const HOVER_STORAGE_KEY = "dlt_util_hover";
   const DEFAULT_ENABLED = true;
 
   // 知名にこの名前を入れると、知名・描写とも空の輪郭として描出する。
@@ -32,6 +33,7 @@
   let enabled_nameless = load_flag(NAMELESS_STORAGE_KEY);
   let enabled_link_field = load_flag(LINK_FIELD_STORAGE_KEY);
   let enabled_draw_form = load_flag(DRAW_FORM_STORAGE_KEY);
+  let enabled_hover = load_flag(HOVER_STORAGE_KEY);
   let delete_ui_started = false;
   let delete_ui_timer = null;
   let link_field_ui_started = false;
@@ -95,6 +97,11 @@
       enabled_draw_form = data.draw_form;
       persist_flag(DRAW_FORM_STORAGE_KEY, enabled_draw_form);
       enhance_draw_form_ui();
+    }
+    if (typeof data.hover === "boolean") {
+      enabled_hover = data.hover;
+      persist_flag(HOVER_STORAGE_KEY, enabled_hover);
+      if (!enabled_hover) close_draw_ball();
     }
 
     sync_draw_form_links();
@@ -920,7 +927,7 @@
   }
 
   function handle_ball_chip_hover(event) {
-    if (!enabled) return;
+    if (!enabled || !enabled_hover) return;
 
     const target = event.target;
     if (!(target instanceof Element)) return;
@@ -1621,6 +1628,7 @@
   }
 
   function prepare_official_preview_action(event) {
+    if (!enabled || !enabled_hover) return;
     const button = event.target.closest(
       ".dlt-util-draw-ball[data-dlt-util-official='1'] .bln button.drg"
     );
@@ -1784,7 +1792,7 @@
   }
 
   function handle_ball_preview_action_click(event) {
-    if (!enabled) return;
+    if (!enabled || !enabled_hover) return;
 
     const button = event.target.closest(
       ".dlt-util-draw-ball .bln button.drg"
@@ -1889,6 +1897,7 @@
     // ホバー内の引き入れ欄は、前景・後景の欄の自動処理を使う。
     const preview_panel = target.closest(".dlt-util-draw-ball");
     if (preview_panel) {
+      if (!enabled_hover) return;
       if (event.type !== "keydown") return;
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -2610,7 +2619,7 @@
 
     ae.bln.mini.shw = function (elm_tgt, ...args) {
       try {
-        if (enabled) {
+        if (enabled && enabled_hover) {
           const raw =
             elm_tgt && typeof elm_tgt.raw === "function"
               ? elm_tgt.raw(0)
