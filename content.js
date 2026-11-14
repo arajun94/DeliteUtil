@@ -1522,15 +1522,19 @@
       }
     }
     button.dataset.dltUtilZone = target_zone;
+    // ボタンは反対側に置くが、押したときはホバー中のチップ自身の
+    // ゾーン（前景なら前景、後景なら後景）を追加・解除する。
+    button.dataset.dltUtilToggleZone = current.direction;
     return button;
   }
 
   function update_draw_form_preview_button_state(ball, current) {
     const button = ball.querySelector("button.drg");
     if (!button) return;
-    const target_zone =
-      button.dataset.dltUtilZone || (button.closest(".bg") ? "bg" : "fg");
-    const has = has_draw_form_chip(target_zone, current.item);
+    const toggle_zone =
+      button.dataset.dltUtilToggleZone ||
+      (button.dataset.dltUtilZone === "fg" ? "bg" : "fg");
+    const has = has_draw_form_chip(toggle_zone, current.item);
     const ae = get_delite_ae();
     if (ae && ae.bln && typeof ae.bln.ch_btn_lkl === "function") {
       ae.bln.ch_btn_lkl(ae(button), has);
@@ -1688,7 +1692,9 @@
     if (!item) return;
 
     const target_zone =
-      button.dataset.dltUtilZone || (button.closest(".bg") ? "bg" : "fg");
+      button.dataset.dltUtilToggleZone ||
+      button.dataset.dltUtilZone ||
+      (button.closest(".bg") ? "bg" : "fg");
     const article = panel.querySelector("article.mg.oln[data-kno]");
     const label = (
       article?.querySelector(".ikon .knm")?.textContent || ""
