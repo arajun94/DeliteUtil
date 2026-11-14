@@ -1175,12 +1175,7 @@
 
     const record = { depth, el: chip, layer, context };
     draw_ball_panels.push(record);
-    if (depth === 0) {
-      position_panel(layer, chip.getBoundingClientRect(), depth);
-    } else {
-      const parent = panel_by_depth(depth - 1);
-      position_panel(layer, parent.layer.getBoundingClientRect(), depth);
-    }
+    position_panel(layer, chip.getBoundingClientRect());
 
     load_ball_preview_markup(context)
       .then((markup) => {
@@ -1229,21 +1224,25 @@
     reposition_draw_ball_stack();
   }
 
-  function position_panel(layer, rect, depth) {
+  // 通常のホバーと同じく、ホバーしたチップの左下を基準に配置する。
+  function position_panel(layer, rect) {
     if (!layer || !rect) return;
     const margin = 8;
     const width = layer.offsetWidth || 660;
 
-    let left = depth === 0 ? rect.left : rect.left + 12;
+    let left = rect.left;
     if (left + width > window.innerWidth - margin) {
       left = window.innerWidth - width - margin;
     }
     left = Math.max(margin, left);
 
     let top = rect.bottom + 6;
-    if (depth === 0 && top + layer.offsetHeight > window.innerHeight - margin) {
+    if (top + layer.offsetHeight > window.innerHeight - margin) {
       const above = rect.top - layer.offsetHeight - 6;
-      top = above >= margin ? above : window.innerHeight - layer.offsetHeight - margin;
+      top =
+        above >= margin
+          ? above
+          : window.innerHeight - layer.offsetHeight - margin;
     }
     top = Math.max(margin, top);
 
@@ -1260,26 +1259,26 @@
   function reposition_draw_ball_stack() {
     for (const panel of draw_ball_panels) {
       if (!panel.layer || !panel.layer.isConnected) continue;
-      let rect = null;
-      if (panel.depth === 0) {
-        if (!panel.el || !panel.el.isConnected) {
+      if (!panel.el || !panel.el.isConnected) {
+        if (panel.depth === 0) {
           close_draw_ball();
           return;
         }
-        rect = panel.el.getBoundingClientRect();
-      } else {
-        const parent = panel_by_depth(panel.depth - 1);
-        if (!parent || !parent.layer) continue;
-        rect = parent.layer.getBoundingClientRect();
+        continue;
       }
-      position_panel(panel.layer, rect, panel.depth);
+      position_panel(panel.layer, panel.el.getBoundingClientRect());
     }
 
-    // 下に積んだ結果が画面外へはみ出す場合は、積み全体を上へずらす。
-    const last = draw_ball_panels[draw_ball_panels.length - 1];
-    if (!last || !last.layer) return;
-    const overflow =
-      last.layer.getBoundingClientRect().bottom - (window.innerHeight - 8);
+    // 積んだ結果が画面外へはみ出す場合は、積み全体を上へずらす。
+    let deepest = 0;
+    for (const panel of draw_ball_panels) {
+      if (!panel.layer) continue;
+      deepest = Math.max(
+        deepest,
+        panel.layer.getBoundingClientRect().bottom
+      );
+    }
+    const overflow = deepest - (window.innerHeight - 8);
     if (overflow <= 0) return;
 
     const root = draw_ball_panels[0];
