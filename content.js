@@ -1078,6 +1078,7 @@
         direction,
         orientation,
         placement: preview_placement(orientation, direction),
+        draw_form: true,
       };
     }
 
@@ -1091,6 +1092,7 @@
         direction,
         orientation,
         placement: preview_placement(orientation, direction),
+        draw_form: false,
       };
     }
 
@@ -1100,6 +1102,7 @@
       direction: "fg",
       orientation: "top",
       placement: "above",
+      draw_form: false,
     };
   }
 
@@ -1243,6 +1246,7 @@
     layer.dataset.dltUtilDepth = String(depth);
     layer.dataset.dltUtilBase = context.base;
     layer.dataset.dltUtilItem = context.item;
+    layer.dataset.dltUtilDrawForm = context.draw_form ? "1" : "0";
     layer.style.zIndex = String(10000 + depth);
 
     const loading = document.createElement("div");
@@ -1347,8 +1351,20 @@
     close_panels_from_depth(0);
   }
 
-  function handle_draw_ball_viewport_change() {
+  function handle_draw_ball_viewport_change(event) {
     if (!draw_ball_panels.length) return;
+
+    // 吹き描き内部のスクロールでは位置を再計算しない。
+    if (event && event.type === "scroll") {
+      const target = event.target;
+      if (
+        target instanceof Element &&
+        target.closest(".dlt-util-draw-ball")
+      ) {
+        return;
+      }
+    }
+
     reposition_draw_ball_stack();
   }
 
@@ -1456,6 +1472,18 @@
     );
     hydrate_ball_preview(ball);
     init_official_preview(layer, ball);
+
+    if (current && current.draw_form) {
+      const button = ball.querySelector(".bln button.drg");
+      if (button) {
+        const target_zone = button.closest(".bg") ? "bg" : "fg";
+        const has = has_draw_form_chip(target_zone, current.item);
+        const ae = get_delite_ae();
+        if (ae && ae.bln && typeof ae.bln.ch_btn_lkl === "function") {
+          ae.bln.ch_btn_lkl(ae(button), has);
+        }
+      }
+    }
   }
 
   function init_official_preview(layer, ball) {
@@ -1515,8 +1543,9 @@
     if (!button) return;
 
     const panel = button.closest(".dlt-util-draw-ball");
+    if (!panel || panel.dataset.dltUtilDrawForm === "1") return;
     const ae = get_delite_ae();
-    if (!ae || !panel) return;
+    if (!ae) return;
 
     const base = panel.dataset.dltUtilBase;
     const item = panel.dataset.dltUtilItem;
@@ -1580,6 +1609,40 @@
     }
   }
 
+  function toggle_draw_form_chip_from_preview(button, panel) {
+    const item = panel.dataset.dltUtilItem;
+    if (!item) return;
+
+    const target_zone = button.closest(".bg") ? "bg" : "fg";
+    const article = panel.querySelector("article.mg.oln[data-kno]");
+    const label = (
+      article?.querySelector(".ikon .knm")?.textContent || ""
+    ).trim();
+
+    try {
+      if (has_draw_form_chip(target_zone, item)) {
+        remove_draw_form_chip(target_zone, item);
+      } else {
+        add_official_draw_form_chip(
+          target_zone,
+          item,
+          label || item
+        );
+      }
+    } catch (error) {
+      notify_link_error(error);
+      return;
+    }
+
+    const ae = get_delite_ae();
+    if (ae && ae.bln && typeof ae.bln.ch_btn_lkl === "function") {
+      ae.bln.ch_btn_lkl(
+        ae(button),
+        has_draw_form_chip(target_zone, item)
+      );
+    }
+  }
+
   function handle_ball_preview_action_click(event) {
     if (!enabled) return;
 
@@ -1589,6 +1652,12 @@
     if (!button) return;
 
     const panel = button.closest(".dlt-util-draw-ball");
+    if (panel && panel.dataset.dltUtilDrawForm === "1") {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      toggle_draw_form_chip_from_preview(button, panel);
+      return;
+    }
     if (panel && panel.dataset.dltUtilOfficial === "1") return;
     const base = panel && panel.dataset.dltUtilBase;
     const item = panel && panel.dataset.dltUtilItem;
@@ -1664,32 +1733,9 @@
     const value = target.value.trim();
     if (!value) return;
 
-    // ホバー内の引き入れ欄。
+    // ホバー内の引き入れ欄は、前景・後景の欄の自動処理を使う。
     const preview_panel = target.closest(".dlt-util-draw-ball");
     if (preview_panel) {
-      if (preview_panel.dataset.dltUtilOfficial === "1") {
-        // 公式の初期化済みボールは、公式の Enter 処理に任せる。
-        if (event.type === "keydown") {
-          const ball = target.closest(".dlt-util-draw-ball .bln");
-          const article =
-            ball && ball.querySelector("article.mg.oln[data-kno]");
-          const item = article && article.dataset.kno;
-          const kno = extract_kno(value);
-          setTimeout(() => {
-            try {
-              const ae = get_delite_ae();
-              if (!ae) return;
-              sync_ball_oln(ae, item);
-              if (kno) sync_ball_oln(ae, kno);
-              draw_ball_cache.clear();
-              draw_ball_page_cache.clear();
-            } catch (error) {
-              // 同期できなくても表示は維持する
-            }
-          }, 900);
-        }
-        return;
-      }
       if (event.type !== "keydown") return;
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -1811,6 +1857,35 @@
       if (!kno) throw new Error(`輪郭「${name}」を取得できませんでした`);
 
       const ae = get_delite_ae();
+
+      // 描出フォームから開いた吹き描きでは、描出フォームの欄として追加する。
+      if (panel && panel.dataset.dltUtilDrawForm === "1") {
+        const zone = in_bg ? "bg" : "fg";
+        let label = name;
+        if (matched) label = await get_kno_name(kno);
+        add_official_draw_form_chip(zone, kno, label || kno);
+
+        const button = panel.querySelector(".bln button.drg");
+        if (
+          button &&
+          ae &&
+          ae.bln &&
+          typeof ae.bln.ch_btn_lkl === "function"
+        ) {
+          const target_zone = button.closest(".bg") ? "bg" : "fg";
+          ae.bln.ch_btn_lkl(
+            ae(button),
+            has_draw_form_chip(target_zone, item)
+          );
+        }
+
+        input.value = "";
+        input.readOnly = false;
+        input.removeAttribute("aria-busy");
+        input.style.opacity = "";
+        return;
+      }
+
       if (!ae || !ae.KNEST) throw new Error("引き入れを初期化できません");
 
       const fg = in_bg ? item : kno;
@@ -1904,6 +1979,36 @@
     bln.upd_cnt_fg(Object.keys(bln.fg()).length);
     bln.upd_cnt_bg(Object.keys(bln.bg()).length);
     if (b_save) save_draw_form_links(document.getElementById("drw"));
+  }
+
+  function has_draw_form_chip(direction, kno) {
+    const drw = document.getElementById("drw");
+    if (!drw) return false;
+    const zone = drw.querySelector(`.${direction}`);
+    if (!zone) return false;
+    return Array.from(
+      zone.querySelectorAll(":scope > .oln.ikon[data-kno]")
+    ).some((chip) => chip.dataset.kno === kno);
+  }
+
+  function remove_draw_form_chip(direction, kno) {
+    const drw = document.getElementById("drw");
+    if (!drw) return;
+    const zone = drw.querySelector(`.${direction}`);
+    if (!zone) return;
+    const chip = Array.from(
+      zone.querySelectorAll(":scope > .oln.ikon[data-kno]")
+    ).find((el) => el.dataset.kno === kno);
+    if (!chip) return;
+
+    chip.remove();
+    const ae = get_delite_ae();
+    const bln = ae?.DG?.main?.own_oln_new?.bln();
+    if (bln) {
+      bln.upd_cnt_fg(Object.keys(bln.fg()).length);
+      bln.upd_cnt_bg(Object.keys(bln.bg()).length);
+    }
+    save_draw_form_links(drw);
   }
 
   function draw_form_links_storage_key() {
