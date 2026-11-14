@@ -921,9 +921,14 @@
       return;
     }
 
-    // 吹き描き内のチップ以外は、そのまま操作を続ける。
-    if (target.closest(".dlt-util-draw-ball")) {
+    const panel = target.closest(".dlt-util-draw-ball");
+    if (panel) {
       cancel_draw_ball_close();
+      // 子の吹き描きから離れたら、その子と下の吹き描きを閉じる。
+      const depth = Number(panel.dataset.dltUtilDepth || 0);
+      if (draw_ball_panels.some((item) => item.depth > depth)) {
+        close_panels_from_depth(depth + 1);
+      }
       return;
     }
 
