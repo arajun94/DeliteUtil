@@ -73,7 +73,10 @@
     if (typeof data.enabled === "boolean") {
       enabled = data.enabled;
       persist_flag(ENABLED_STORAGE_KEY, enabled);
-      if (!enabled) close_draw_ball();
+      if (!enabled) {
+        close_draw_ball();
+        release_hover_locks();
+      }
       enhance_draw_form_ui();
     }
     if (typeof data.knm === "boolean") {
@@ -101,7 +104,10 @@
     if (typeof data.hover === "boolean") {
       enabled_hover = data.hover;
       persist_flag(HOVER_STORAGE_KEY, enabled_hover);
-      if (!enabled_hover) close_draw_ball();
+      if (!enabled_hover) {
+        close_draw_ball();
+        release_hover_locks();
+      }
     }
 
     sync_draw_form_links();
@@ -608,16 +614,35 @@
       let remaining = unexisted_knms.filter((knm) => !found.has(knm));
       for (
         let attempt = 0;
-        attempt < 4 && remaining.length > 0;
+        attempt < 6 && remaining.length > 0;
         attempt++
       ) {
-        if (attempt > 0) await delay(300 * attempt);
+        if (attempt > 0) await delay(500 * attempt);
         const retry_xhrs = await Promise.all(
           remaining.map((knm) =>
             xhrGET(knm_search_url(knm)).catch((xhr) => xhr)
           )
         );
         retry_xhrs.forEach((xhr, i) => collect(xhr, remaining[i]));
+        remaining = remaining.filter((knm) => !found.has(knm));
+      }
+
+      if (remaining.length > 0) {
+        // 最後に、作成者の EGO を明示した検索でも確認する。
+        await delay(1000);
+        const fallback_xhrs = await Promise.all(
+          remaining.map((knm) => {
+            const kw = ego
+              ? `${ego} & ${remove_links(knm)}`
+              : `&${remove_links(knm)}`;
+            return xhrGET(
+              `${DLT_ORIGIN}/?kw=${encodeURIComponent(
+                kw
+              )}&rdr&fmt=JSON&_=${Date.now()}`
+            ).catch((xhr) => xhr);
+          })
+        );
+        fallback_xhrs.forEach((xhr, i) => collect(xhr, remaining[i]));
         remaining = remaining.filter((knm) => !found.has(knm));
       }
 
@@ -1067,6 +1092,12 @@
     );
   }
 
+  function release_hover_locks() {
+    document
+      .querySelectorAll(".lck_shw_mini")
+      .forEach((el) => el.classList.remove("lck_shw_mini"));
+  }
+
   function hide_official_mini() {
     try {
       const ae = get_delite_ae();
@@ -1315,9 +1346,13 @@
       : "chip";
     const key = `${mode}:${context.direction}:${context.base}:${context.item}`;
     const cached = draw_ball_cache.get(key);
-    if (cached && Date.now() - cached.ts < 30000) return cached.html;
+    if (cached && Date.now() - cached.ts < 30000) {
+      context.fallback = !!cached.fallback;
+      return cached.html;
+    }
 
     let ball = null;
+    let fallback = false;
 
     if (context.draw_form || context.plain) {
       // 描出フォームのチップや描写内リンク・見出しには、基準になる
@@ -1331,19 +1366,33 @@
       const html = await fetch_ball_page(base_url);
       ball = extract_ball_from_html(html, context.item);
 
+      // 一覧の1ページ目に無い場合は、続きのページも探す。
+      for (let pn = 2; pn <= 5 && !ball; pn++) {
+        try {
+          const page_html = await fetch_ball_page(
+            `${base_url}&pn=${pn}`
+          );
+          ball = extract_ball_from_html(page_html, context.item);
+        } catch (error) {
+          break;
+        }
+      }
+
       if (!ball) {
-        // 一覧の1ページ目に無い場合は、その輪郭自身のビューを使う。
+        // それでも見つからない場合は、その輪郭自身のビューを使う。
         const own_url = `/?${view}=${kno_to_page(context.item)}`;
         if (own_url !== base_url) {
           const own_html = await fetch_ball_page(own_url);
           ball = extract_ball_from_html(own_html, context.item);
+          fallback = !!ball;
         }
       }
     }
     if (!ball) throw new Error("ball not found");
 
+    context.fallback = fallback;
     const clone = ball.cloneNode(true);
-    if (context.draw_form || context.plain) {
+    if (context.draw_form || context.plain || fallback) {
       // ページの注目輪郭としての見た目（ホバー状態・公開設定・上部の
       // メニュー）は外す。nav.misc は知名の上に余白を作るため取り除く。
       clone.classList.remove("hng", "xpd");
@@ -1351,7 +1400,11 @@
     }
     sanitize_ball_preview(clone);
     const markup = clone.outerHTML;
-    draw_ball_cache.set(key, { ts: Date.now(), html: markup });
+    draw_ball_cache.set(key, {
+      ts: Date.now(),
+      html: markup,
+      fallback,
+    });
     return markup;
   }
 
@@ -1682,23 +1735,44 @@
       current && current.orientation ? current.orientation : "top"
     );
     if (current && current.plain) {
-      // 描写内リンク・見出しのホバーには引き入れ／解除ボタンを置かない。
+      // 描写内リンクのホバーには引き入れ／解除ボタンを置かない。
       ball.querySelectorAll("button.drg").forEach((button) => button.remove());
     }
-    if (current && current.draw_form) {
+    if (current && current.draw_form && !enabled_draw_form) {
+      // 描出フォーム関連がオフのときは、下書きを操作するボタンを置かない。
+      ball.querySelectorAll("button.drg").forEach((button) => button.remove());
+    }
+    if (current && current.draw_form && enabled_draw_form) {
       ensure_draw_form_preview_button(ball, current);
+    }
+    if (
+      current &&
+      current.fallback &&
+      !current.draw_form &&
+      !current.plain
+    ) {
+      ensure_normal_fallback_button(ball, current);
     }
     hydrate_ball_preview(ball);
     init_official_preview(layer, ball);
 
-    if (current && current.draw_form) {
+    if (current && current.draw_form && enabled_draw_form) {
       update_draw_form_preview_button_state(ball, current);
+    }
+    if (
+      current &&
+      current.fallback &&
+      !current.draw_form &&
+      !current.plain
+    ) {
+      mark_normal_fallback_button(ball);
     }
   }
 
   // 描出フォームの吹き描きでは、公式の注目輪郭ボールに引き入れ／解除の
   // ボタンが無いため、公式と同じボタンを反対側のゾーンへ補う。
   function ensure_draw_form_preview_button(ball, current) {
+    if (!enabled_draw_form) return null;
     const target_zone = current.direction === "bg" ? "fg" : "bg";
     let button = ball.querySelector("button.drg");
     if (!button) {
@@ -1740,6 +1814,43 @@
     } else {
       button.classList.toggle("out", has);
       button.classList.toggle("in", !has);
+    }
+  }
+
+  // 通常ホバーのフォールバック（注目輪郭ボール）でも、公式一覧と
+  // 同じ位置に引き入れ／解除ボタンを補う。
+  function ensure_normal_fallback_button(ball, current) {
+    ball.querySelectorAll("button.drg").forEach((button) => button.remove());
+    const target_zone = current.direction === "bg" ? "fg" : "bg";
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "drg in icn_ btn_pls";
+    const article = ball.querySelector(":scope > article.mg.oln");
+    if (target_zone === "fg") {
+      if (article) article.before(button);
+      else ball.appendChild(button);
+    } else {
+      let zone = article && article.querySelector(":scope > .bg");
+      if (!zone) {
+        zone = document.createElement("div");
+        zone.className = "bg";
+        if (article) article.appendChild(zone);
+        else ball.appendChild(zone);
+      }
+      zone.appendChild(button);
+    }
+    return button;
+  }
+
+  function mark_normal_fallback_button(ball) {
+    const button = ball.querySelector("button.drg");
+    if (!button) return;
+    const ae = get_delite_ae();
+    if (ae && ae.bln && typeof ae.bln.ch_btn_lkl === "function") {
+      ae.bln.ch_btn_lkl(ae(button), true);
+    } else {
+      button.classList.remove("in");
+      button.classList.add("out");
     }
   }
 
@@ -1835,6 +1946,7 @@
     // 子の吹き描きでは、親の吹き描きに表示中の輪郭を基準にし、
     // 公式ボタン操作後の同期で親ホバーも即時更新する。
     const base_oln = parent_oln || get_preview_base_oln(ae, base);
+    panel.dataset.dltUtilForceFallback = base_oln ? "0" : "1";
 
     // 単一輪郭ページでは ae.loc.qst() が null になるため、公式処理用に補う。
     try {
@@ -1926,19 +2038,19 @@
 
   function sync_ball_oln(ae, kno) {
     if (!ae || !kno || !ae.DG) return;
-    const registries = [ae.DG.hng, ae.DG.main];
-    for (const dg of registries) {
+    const seen = new Set();
+    for (const dg of [ae.DG.hng, ae.DG.main]) {
       if (!dg || !dg.own_oln || !dg.own_oln[kno]) continue;
       if (typeof dg.oln !== "function") continue;
       const oln = dg.oln(kno);
-      if (oln && typeof oln.sync_g === "function") {
-        oln.sync_g();
-      }
-      return;
+      if (!oln || seen.has(oln)) continue;
+      seen.add(oln);
+      if (typeof oln.sync_g === "function") oln.sync_g();
     }
   }
 
   function toggle_draw_form_chip_from_preview(button, panel) {
+    if (!enabled_draw_form) return;
     const item = panel.dataset.dltUtilItem;
     if (!item) return;
 
@@ -1987,7 +2099,13 @@
       toggle_draw_form_chip_from_preview(button, panel);
       return;
     }
-    if (panel && panel.dataset.dltUtilOfficial === "1") return;
+    if (
+      panel &&
+      panel.dataset.dltUtilOfficial === "1" &&
+      panel.dataset.dltUtilForceFallback !== "1"
+    ) {
+      return;
+    }
     const base = panel && panel.dataset.dltUtilBase;
     const item = panel && panel.dataset.dltUtilItem;
     if (!base || !item || base === item) return;
@@ -2332,8 +2450,12 @@
     const view = current_view_outline();
     if (!view) return;
 
-    const fg_set = (fgs || []).map((one) => relation_kno(ae, one));
-    const bg_set = (bgs || []).map((one) => relation_kno(ae, one));
+    const fg_set = as_relation_list(fgs).map((one) =>
+      relation_kno(ae, one)
+    );
+    const bg_set = as_relation_list(bgs).map((one) =>
+      relation_kno(ae, one)
+    );
     let hit = false;
     if (view.type === "memo") {
       hit = fg_set.includes(view.kno) || bg_set.includes(view.kno);
@@ -2345,6 +2467,18 @@
     if (hit) schedule_current_list_refresh();
   }
 
+  function as_relation_list(value) {
+    if (value == null) return [];
+    if (Array.isArray(value)) return value;
+    if (
+      typeof value !== "string" &&
+      typeof value[Symbol.iterator] === "function"
+    ) {
+      return [...value];
+    }
+    return [value];
+  }
+
   // サーバーの一覧フラグメント（&ls）と現在の一覧を突き合わせ、
   // 増えた輪郭を追加し、減った輪郭を取り除く。
   async function sync_current_list_from_server() {
@@ -2353,40 +2487,135 @@
 
     const ls = document.querySelector("#ls");
     if (!ls) return;
-    // 追加読み込み済みでも、先頭ページだけをサーバーの1ページ目と同期する。
-    const pg = ls.querySelector(":scope > div.pg");
-    if (!pg) return;
+    const pages = [...ls.querySelectorAll(":scope > div.pg")];
+    if (pages.length === 0) return;
 
-    const response = await fetch(`${location.pathname}${location.search}&ls`, {
-      credentials: "include",
-      headers: { Accept: "text/html" },
-    });
-    if (!response.ok) return;
-    const html = await response.text();
-
-    const doc = new DOMParser().parseFromString(html, "text/html");
-    const server_balls = [...doc.querySelectorAll(".bln")].filter(
-      (ball) => ball.querySelector(":scope > article.mg.oln[data-kno]")
+    const base_params = new URLSearchParams(location.search);
+    const base_pn = Math.max(
+      1,
+      Number(base_params.get("pn") || 1) || 1
     );
-    const kno_of = (ball) =>
+    const ae = get_delite_ae();
+
+    // 追加読み込み済みのページも、それぞれのサーバーページと同期する。
+    for (let i = 0; i < pages.length; i++) {
+      const pg = pages[i];
+      if (!pg.isConnected) continue;
+
+      const params = new URLSearchParams(location.search);
+      params.set("pn", String(base_pn + i));
+      params.set("ls", "");
+      params.set("_", String(Date.now()));
+      const url = `${location.pathname}?${params.toString()}`;
+
+      let doc = null;
+      try {
+        const response = await fetch(url, {
+          credentials: "include",
+          cache: "no-store",
+          headers: { Accept: "text/html" },
+        });
+        if (!response.ok) continue;
+        const html = await response.text();
+        doc = new DOMParser().parseFromString(html, "text/html");
+      } catch (error) {
+        continue;
+      }
+
+      // 一覧フラグメントの構造がない応答では、一覧を変更しない。
+      // （空の200応答で一覧を消してしまうのを防ぐ）
+      if (!doc.querySelector("nav.pgr.top, #pgr_top")) continue;
+
+      // 範囲外のページ。追加読み込み分は取り除く。
+      if (doc.querySelector(".msg")) {
+        if (i > 0) remove_list_page(ae, pg);
+        continue;
+      }
+
+      reconcile_list_page(ae, pg, doc);
+      update_list_pager(ae, pg, doc);
+    }
+  }
+
+  function list_ball_kno(ball) {
+    return (
       ball.querySelector(":scope > article.mg.oln[data-kno]")?.dataset
-        .kno || null;
-    const server_knos = server_balls.map(kno_of).filter(Boolean);
+        .kno || null
+    );
+  }
+
+  function unregister_list_ball(ae, ball) {
+    const kno = list_ball_kno(ball);
+    if (!kno) return;
+
+    const dg = ae && ae.DG && ae.DG.main;
+    const oln = dg && dg.own_oln && dg.own_oln[kno];
+    if (oln) {
+      try {
+        const bln = typeof oln.bln === "function" ? oln.bln() : null;
+        if (bln) {
+          for (const name of ["elm_mg", "elm_fg", "elm_bg"]) {
+            try {
+              const elm =
+                typeof bln[name] === "function" ? bln[name]() : null;
+              if (elm && typeof elm.clr_lsnr === "function") {
+                elm.clr_lsnr();
+              }
+            } catch (error) {
+              // 要素が無くても登録解除は続ける
+            }
+          }
+        }
+      } catch (error) {
+        // 公式オブジェクトが壊れていても登録解除は続ける
+      }
+      try {
+        delete dg.own_oln[kno];
+      } catch (error) {
+        // 削除できなくても表示は続ける
+      }
+    }
+
+    const article = ball.querySelector(
+      ":scope > article.mg.oln[data-kno]"
+    );
+    if (article) article._dltUtilOln = null;
+  }
+
+  function remove_list_page(ae, pg) {
+    for (const ball of [...pg.querySelectorAll(":scope > .bln")]) {
+      if (!list_ball_kno(ball)) continue;
+      unregister_list_ball(ae, ball);
+    }
+    pg.remove();
+  }
+
+  function reconcile_list_page(ae, pg, doc) {
+    const server_balls = [...doc.querySelectorAll(".bln")].filter(
+      (ball) =>
+        !ball.classList.contains("drw") && list_ball_kno(ball)
+    );
+    const server_knos = server_balls.map(list_ball_kno).filter(Boolean);
 
     // サーバーから消えた輪郭のボールを取り除く。
     for (const ball of [...pg.querySelectorAll(":scope > .bln")]) {
-      const kno = ball.querySelector(
-        ":scope > article.mg.oln[data-kno]"
-      )?.dataset.kno;
+      const kno = list_ball_kno(ball);
       if (!kno) continue;
-      if (!server_knos.includes(kno)) ball.remove();
+      if (!server_knos.includes(kno)) {
+        unregister_list_ball(ae, ball);
+        ball.remove();
+      }
     }
 
     // サーバーで増えた輪郭を、サーバーと同じ順序になる位置へ追加する。
     for (let index = 0; index < server_balls.length; index++) {
       const kno = server_knos[index];
       if (!kno) continue;
-      if (ls.querySelector(`article.mg.oln[data-kno="${kno}"]`)) {
+      if (
+        pg.querySelector(
+          `:scope > .bln article.mg.oln[data-kno="${kno}"]`
+        )
+      ) {
         continue;
       }
 
@@ -2433,6 +2662,54 @@
       }
 
       init_current_list_ball(clone);
+    }
+  }
+
+  function update_list_pager(ae, pg, doc) {
+    const server_pagers = [...doc.querySelectorAll("nav.pgr")];
+    const live_pagers = [...pg.querySelectorAll(":scope > nav.pgr")];
+    for (const server_pager of server_pagers) {
+      const is_top = server_pager.classList.contains("top");
+      const live_pager = live_pagers.find((pager) =>
+        pager.classList.contains(is_top ? "top" : "btm")
+      );
+      if (!live_pager) continue;
+
+      const server_cnt = server_pager.querySelector(".cnt");
+      const live_cnt = live_pager.querySelector(".cnt");
+      if (server_cnt && live_cnt) {
+        live_cnt.textContent = server_cnt.textContent;
+      }
+
+      for (const cls of ["upd", "prv", "nxt", "lst", "fst", "pn", "drw"]) {
+        const server_link = server_pager.querySelector(`a.${cls}`);
+        const live_link = live_pager.querySelector(`a.${cls}`);
+        if (server_link && live_link && server_link.hasAttribute("href")) {
+          live_link.setAttribute("href", server_link.getAttribute("href"));
+        }
+      }
+    }
+
+    const cnt = doc.querySelector(".pgr .cnt");
+    if (cnt && ae && ae.DG && ae.DG.main) {
+      const total = Number(
+        cnt.textContent
+          .trim()
+          .replace(/^\(([^)]*)\)$/, "$1")
+          .replace(/^.*\//, "")
+          .replace(/,/g, "")
+      );
+      if (Number.isFinite(total) && total >= 0) {
+        ae.DG.main.own_cnt = total;
+      }
+    }
+
+    try {
+      if (ae && ae.DG && typeof ae.DG.init_pgr === "function") {
+        ae.DG.init_pgr(ae(pg));
+      }
+    } catch (error) {
+      // ページャーの時刻補正ができなくても表示は続ける
     }
   }
 
@@ -2940,8 +3217,9 @@
         dln: "",
         upub: resolve_ui_upub(),
       });
-      const knos = await search_knos_by_knms([name], param);
-      const kno = knos[0];
+      const result = await search_or_create_knos_by_knms([name], param);
+      const kno = result.knos[0];
+      const created = result.created.includes(name);
       if (!kno) throw new Error(`輪郭「${name}」を取得できませんでした`);
 
       input.value = kno;
@@ -2960,6 +3238,7 @@
           : new MouseEvent("click", { bubbles: true, cancelable: true });
       synthetic.__dltUtilResolved = true;
       input.dispatchEvent(synthetic);
+      if (created) schedule_current_list_refresh();
     } catch (error) {
       input.value = original;
       input.readOnly = false;
