@@ -11,6 +11,7 @@
   const LINK_FIELD_STORAGE_KEY = "dlt_util_link_field";
   const DRAW_FORM_STORAGE_KEY = "dlt_util_draw_form";
   const HOVER_STORAGE_KEY = "dlt_util_hover";
+  const WARN_DUPLICATE_STORAGE_KEY = "dlt_util_warn_duplicate";
   const DEFAULT_ENABLED = true;
 
   // 知名にこの名前を入れると、知名・描写とも空の輪郭として描出する。
@@ -34,6 +35,7 @@
   let enabled_link_field = load_flag(LINK_FIELD_STORAGE_KEY);
   let enabled_draw_form = load_flag(DRAW_FORM_STORAGE_KEY);
   let enabled_hover = load_flag(HOVER_STORAGE_KEY);
+  let enabled_warn_duplicate = load_flag(WARN_DUPLICATE_STORAGE_KEY);
   let delete_ui_started = false;
   let delete_ui_timer = null;
   let link_field_ui_started = false;
@@ -108,6 +110,10 @@
         close_draw_ball();
         release_hover_locks();
       }
+    }
+    if (typeof data.warn_duplicate === "boolean") {
+      enabled_warn_duplicate = data.warn_duplicate;
+      persist_flag(WARN_DUPLICATE_STORAGE_KEY, enabled_warn_duplicate);
     }
 
     sync_draw_form_links();
@@ -900,6 +906,7 @@
     document.addEventListener("click", handle_copy_knob_click, true);
     document.addEventListener("click", prepare_official_preview_action, true);
     document.addEventListener("click", handle_ball_preview_action_click, true);
+    document.addEventListener("click", handle_draw_save_warning, true);
     window.addEventListener("scroll", handle_draw_ball_viewport_change, true);
     window.addEventListener("resize", handle_draw_ball_viewport_change);
     document.documentElement.addEventListener("mouseleave", () => {
@@ -3826,6 +3833,90 @@
       input.style.opacity = "";
       notify_link_error(error);
     }
+  }
+
+  let draw_warning_pending_button = null;
+
+  async function has_same_name_outline(name) {
+    try {
+      const xhr = await xhrGET(knm_search_url(name));
+      try {
+        const data = JSON.parse(xhr.responseText);
+        return !data.knm || data.knm === name;
+      } catch (error) {
+        return true;
+      }
+    } catch (xhr) {
+      // 300 は同名の輪郭が複数ある場合。
+      return !!xhr && xhr.status === 300;
+    }
+  }
+
+  function handle_draw_save_warning(event) {
+    if (!enabled || !enabled_warn_duplicate) return;
+
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const button = target.closest("#drw button.sv");
+    if (!button || button.classList.contains("dlt-util-delete")) return;
+
+    // 警告後に再実行する合成クリックは、そのまま公式の保存処理へ渡す。
+    if (button.__dltUtilWarnBypass) {
+      delete button.__dltUtilWarnBypass;
+      return;
+    }
+
+    if (draw_warning_pending_button) {
+      // 検索中・確認ダイアログ表示中の再クリックは止める。
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      return;
+    }
+
+    const form = button.closest("#drw");
+    const article = form && form.querySelector(".mg.oln[data-kno]");
+    // 新規描出のみ。書き直し（既存の知番あり）では警告しない。
+    if (!form || !article || article.dataset.kno) return;
+
+    const input =
+      form.querySelector('input.knm[type="text"]') ||
+      form.querySelector("input.knm");
+    const raw_name = input ? input.value : "";
+    const name = remove_links(raw_name).trim();
+    if (!name || is_nameless_name(name) || KNO_PATTERN.test(name)) {
+      return;
+    }
+
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    draw_warning_pending_button = button;
+
+    const submit = () => {
+      draw_warning_pending_button = null;
+      if (!button.isConnected) return;
+      button.__dltUtilWarnBypass = true;
+      button.click();
+    };
+
+    has_same_name_outline(name)
+      .then((exists) => {
+        const current = input ? remove_links(input.value).trim() : "";
+        if (!exists || current !== name) {
+          submit();
+          return;
+        }
+        const ok = window.confirm(
+          `同名の輪郭「${name}」が既にあります。このまま描き出しますか？`
+        );
+        if (ok) submit();
+      })
+      .catch(() => {
+        // 検索に失敗した場合は、保存を妨げない。
+        submit();
+      })
+      .finally(() => {
+        draw_warning_pending_button = null;
+      });
   }
 
   function resolve_ui_upub() {

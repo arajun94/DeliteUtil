@@ -11,6 +11,7 @@
     link_field: "dltUtilLinkField",
     draw_form: "dltUtilDrawForm",
     hover: "dltUtilHover",
+    warn_duplicate: "dltUtilWarnDuplicate",
   };
   const LOCAL_STORAGE_KEYS = {
     enabled: "dlt_util_enabled",
@@ -20,6 +21,7 @@
     link_field: "dlt_util_link_field",
     draw_form: "dlt_util_draw_form",
     hover: "dlt_util_hover",
+    warn_duplicate: "dlt_util_warn_duplicate",
   };
 
   const current = {
@@ -30,6 +32,7 @@
     link_field: true,
     draw_form: true,
     hover: true,
+    warn_duplicate: true,
   };
 
   function apply(patch) {
@@ -59,6 +62,7 @@
         link_field: current.link_field,
         draw_form: current.draw_form,
         hover: current.hover,
+        warn_duplicate: current.warn_duplicate,
       },
       "*"
     );
@@ -73,6 +77,7 @@
       [STORAGE_KEYS.link_field]: true,
       [STORAGE_KEYS.draw_form]: true,
       [STORAGE_KEYS.hover]: true,
+      [STORAGE_KEYS.warn_duplicate]: true,
     },
     (values) => {
       if (chrome.runtime.lastError) {
@@ -87,6 +92,7 @@
         link_field: values[STORAGE_KEYS.link_field] !== false,
         draw_form: values[STORAGE_KEYS.draw_form] !== false,
         hover: values[STORAGE_KEYS.hover] !== false,
+        warn_duplicate: values[STORAGE_KEYS.warn_duplicate] !== false,
       });
     }
   );
@@ -116,6 +122,7 @@
       link_field: current.link_field,
       draw_form: current.draw_form,
       hover: current.hover,
+      warn_duplicate: current.warn_duplicate,
     });
   });
 })();

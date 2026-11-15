@@ -9,6 +9,7 @@
     link_field: "dltUtilLinkField",
     draw_form: "dltUtilDrawForm",
     hover: "dltUtilHover",
+    warn_duplicate: "dltUtilWarnDuplicate",
   };
 
   const toggle = document.getElementById("toggle");
@@ -18,6 +19,7 @@
   const toggleLinkField = document.getElementById("toggle-link-field");
   const toggleDrawForm = document.getElementById("toggle-draw-form");
   const toggleHover = document.getElementById("toggle-hover");
+  const toggleWarnDuplicate = document.getElementById("toggle-warn-duplicate");
   const status = document.getElementById("status");
   const options = document.getElementById("options");
   const hint = document.getElementById("hint");
@@ -30,6 +32,7 @@
     link_field: true,
     draw_form: true,
     hover: true,
+    warn_duplicate: true,
   };
 
   // 初期読み込み中にユーザーが操作した項目は、その操作を優先する
@@ -41,6 +44,7 @@
     link_field: false,
     draw_form: false,
     hover: false,
+    warn_duplicate: false,
   };
 
   function render() {
@@ -51,6 +55,7 @@
     toggleLinkField.checked = state.link_field;
     toggleDrawForm.checked = state.draw_form;
     toggleHover.checked = state.hover;
+    toggleWarnDuplicate.checked = state.warn_duplicate;
 
     const effective =
       state.enabled &&
@@ -59,7 +64,8 @@
         state.nameless ||
         state.link_field ||
         state.draw_form ||
-        state.hover);
+        state.hover ||
+        state.warn_duplicate);
     status.textContent = !state.enabled ? "無効" : effective ? "有効" : "停止中";
     status.dataset.enabled = String(effective);
 
@@ -70,6 +76,7 @@
     toggleLinkField.disabled = disabled;
     toggleDrawForm.disabled = disabled;
     toggleHover.disabled = disabled;
+    toggleWarnDuplicate.disabled = disabled;
     options.classList.toggle("is-disabled", disabled);
     options.setAttribute("aria-disabled", String(disabled));
 
@@ -82,7 +89,8 @@
       !state.nameless &&
       !state.link_field &&
       !state.draw_form &&
-      !state.hover
+      !state.hover &&
+      !state.warn_duplicate
     ) {
       hint.hidden = false;
       hint.textContent = "すべての項目がオフのため、処理は行われません。";
@@ -92,6 +100,7 @@
       if (state.link_field) available.push("欄の名前入力");
       if (state.draw_form) available.push("描出フォーム関連");
       if (state.hover) available.push("ホバー置き換え");
+      if (state.warn_duplicate) available.push("同名輪郭の警告");
       hint.hidden = false;
       hint.textContent = `知名・描写の自動処理はオフです。${available.join(
         "と"
@@ -121,6 +130,7 @@
       [STORAGE_KEYS.link_field]: true,
       [STORAGE_KEYS.draw_form]: true,
       [STORAGE_KEYS.hover]: true,
+      [STORAGE_KEYS.warn_duplicate]: true,
     },
     (values) => {
       if (chrome.runtime.lastError) {
@@ -184,6 +194,13 @@
     state.hover = toggleHover.checked;
     render();
     save("hover", state.hover);
+  });
+
+  toggleWarnDuplicate.addEventListener("change", () => {
+    touched.warn_duplicate = true;
+    state.warn_duplicate = toggleWarnDuplicate.checked;
+    render();
+    save("warn_duplicate", state.warn_duplicate);
   });
 
   chrome.storage.onChanged.addListener((changes, areaName) => {
