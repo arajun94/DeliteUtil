@@ -943,14 +943,32 @@
       return;
     }
 
-    const plain = resolve_plain_preview_context(target);
+    const plain = resolve_plain_preview_target(target);
     if (plain) {
       cancel_draw_ball_close();
       cancel_draw_ball_child_close();
       target.classList.add("lck_shw_mini");
       if (plain.el) plain.el.classList.add("lck_shw_mini");
       hide_official_mini();
-      open_plain_preview(plain.el || target, plain);
+
+      if (plain.item) {
+        open_plain_preview(
+          plain.el || target,
+          plain_preview_context(plain, plain.item)
+        );
+      } else if (plain.name) {
+        resolve_plain_link_kno(plain).then((kno) => {
+          if (!kno) return;
+          if (!plain.el || !plain.el.isConnected) return;
+          if (!plain.el.matches(":hover")) return;
+          const panel = plain.el.closest(".dlt-util-draw-ball");
+          if (panel && panel.dataset.dltUtilItem === kno) return;
+          open_plain_preview(
+            plain.el,
+            plain_preview_context(plain, kno)
+          );
+        });
+      }
       return;
     }
 
@@ -1157,19 +1175,20 @@
   }
 
   // 描写内リンク・ページ見出し用の、引き入れ／解除ボタンを伴わない
-  // 通常ボールのコンテキスト。
-  function resolve_plain_preview_context(target) {
+  // 通常ボールのコンテキスト。名前だけの未解決リンクは後で検索する。
+  function resolve_plain_preview_target(target) {
     let item = null;
+    let name = null;
     let ball = null;
     let elm = null;
 
-    const link = target.closest(
-      "a.oln[data-kno]:not(.ikon), a.oln_unk[data-kno]:not(.ikon)"
-    );
+    const link = target.closest("a.oln:not(.ikon), a.oln_unk:not(.ikon)");
     if (link) {
       if (link.closest(".bln.mini")) return null;
       elm = link;
-      item = link.dataset.kno;
+      item = link.dataset.kno || null;
+      name = link.dataset.src || null;
+      if (!item && !name) return null;
       ball = link.closest(".bln");
     } else {
       const heading = target.closest("article.mg.oln > .ikon");
@@ -1177,27 +1196,99 @@
       const article = heading.closest("article.mg.oln");
       if (!article) return null;
       elm = heading;
-      item = article.dataset.kno;
+      item = article.dataset.kno || null;
+      if (!item) return null;
       ball = heading.closest(".bln");
     }
 
-    if (!item) return null;
-
     // 吹き描き自身の見出し・同じ輪郭へのリンクでは重ねない。
     const panel = target.closest(".dlt-util-draw-ball");
-    if (panel && panel.dataset.dltUtilItem === item) return null;
+    if (panel && item && panel.dataset.dltUtilItem === item) return null;
 
+    const base_article =
+      ball && ball.querySelector("article.mg.oln[data-kno]");
     const orientation = preview_orientation(ball);
+    return {
+      el: elm,
+      item,
+      name,
+      base: (base_article && base_article.dataset.kno) || null,
+      orientation,
+      placement: preview_placement(orientation, "fg"),
+    };
+  }
+
+  function plain_preview_context(target, item) {
     return {
       item,
       base: item,
       direction: "fg",
-      orientation,
-      placement: preview_placement(orientation, "fg"),
+      orientation: target.orientation,
+      placement: target.placement,
       draw_form: false,
       plain: true,
-      el: elm,
+      el: target.el,
     };
+  }
+
+  // 名前だけの描写内リンクを、公式ミニと同じ検索APIで知番に解決する。
+  function resolve_plain_link_kno(target) {
+    return new Promise((resolve) => {
+      const ae = get_delite_ae();
+      if (!ae || !ae.KNEST || !target.name) {
+        resolve(null);
+        return;
+      }
+
+      let kw = `&${target.name}`;
+      try {
+        if (target.base) {
+          const base_ego = ae.kno(target.base).ego().s();
+          const current_ego = normalize_ego(get_current_ego());
+          if (base_ego && base_ego !== current_ego) {
+            kw = `${base_ego} & ${target.name}`;
+          }
+        }
+      } catch (error) {
+        // 接頭辞を決められなくても検索する
+      }
+
+      try {
+        const kno_lkl = target.base ? ae.kno(target.base) : undefined;
+        ae.KNEST.get_rdr_w_lkl(
+          kw,
+          kno_lkl,
+          undefined,
+          undefined,
+          (res, stt) => {
+            if (stt !== 200) {
+              resolve(null);
+              return;
+            }
+            try {
+              const data =
+                typeof res === "string" ? JSON.parse(res) : res;
+              const kno = data && data.kno;
+              if (!kno) {
+                resolve(null);
+                return;
+              }
+              // 相対知番なら、基準輪郭の EGO で補う。
+              let full = kno;
+              if (kno.startsWith("K#/") && target.base) {
+                const base_ego = target.base.match(/^K#([^/]+)\//);
+                if (base_ego) full = `K#${base_ego[1]}/${kno.slice(3)}`;
+              }
+              resolve(full);
+            } catch (error) {
+              resolve(null);
+            }
+          }
+        );
+      } catch (error) {
+        resolve(null);
+      }
+    });
   }
 
   async function fetch_ball_page(url) {
