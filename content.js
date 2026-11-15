@@ -1726,12 +1726,28 @@
     return draw_ball_panels.find((panel) => panel.depth === depth) || null;
   }
 
+  function release_panel_highlight(panel) {
+    if (!panel || !(panel.el instanceof Element)) return;
+    if (
+      draw_ball_panels.some(
+        (other) => other !== panel && other.el === panel.el
+      )
+    ) {
+      return;
+    }
+    panel.el.classList.remove("mini_b", "lck_shw_mini");
+    panel.el
+      .querySelectorAll(".lck_shw_mini")
+      .forEach((el) => el.classList.remove("lck_shw_mini"));
+  }
+
   function close_panels_from_depth(depth) {
     cancel_draw_ball_child_close();
 
     for (let i = draw_ball_panels.length - 1; i >= 0; i--) {
       const panel = draw_ball_panels[i];
       if (panel.depth < depth) continue;
+      release_panel_highlight(panel);
       if (panel.layer) panel.layer.remove();
       draw_ball_panels.splice(i, 1);
     }
@@ -1773,6 +1789,7 @@
 
     const record = { depth, el: chip, layer, context };
     draw_ball_panels.push(record);
+    if (chip instanceof Element) chip.classList.add("mini_b");
     position_panel(
       layer,
       chip.getBoundingClientRect(),
