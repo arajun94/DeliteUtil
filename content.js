@@ -1138,8 +1138,17 @@
       }
     }
 
+    // 吹き描き（親）をタップしたら、その子以下だけを閉じて親は残す。
+    const panel = target.closest(".dlt-util-draw-ball");
+    if (panel) {
+      const depth = Number(panel.dataset.dltUtilDepth || 0);
+      if (draw_ball_panels.some((item) => item.depth > depth)) {
+        close_panels_from_depth(depth + 1);
+      }
+      return;
+    }
+
     // 吹き描きの外側をタップしたら閉じる。
-    if (target.closest(".dlt-util-draw-ball")) return;
     if (find_hover_element(target)) return;
     if (draw_ball_panels.length) {
       touch_hover_target = null;
@@ -1157,10 +1166,28 @@
     if (!(target instanceof Element)) return;
 
     // click が後から発生するブラウザでも、タップと同じ動作にする。
-    if (!find_hover_element(target)) return;
-    if (open_hover_for_target(target, true)) {
-      event.preventDefault();
-      event.stopImmediatePropagation();
+    if (find_hover_element(target)) {
+      if (open_hover_for_target(target, true)) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+      return;
+    }
+
+    // 親の吹き描き内をタップした場合は、子以下だけを閉じる。
+    const panel = target.closest(".dlt-util-draw-ball");
+    if (panel) {
+      const depth = Number(panel.dataset.dltUtilDepth || 0);
+      if (draw_ball_panels.some((item) => item.depth > depth)) {
+        close_panels_from_depth(depth + 1);
+      }
+      return;
+    }
+
+    // 外側のクリック（タッチ由来）でも閉じる。
+    if (draw_ball_panels.length) {
+      touch_hover_target = null;
+      close_draw_ball();
     }
   }
 
