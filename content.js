@@ -893,6 +893,11 @@
     document.addEventListener("touchend", handle_touch_end, true);
     document.addEventListener("touchcancel", handle_touch_cancel, true);
     document.addEventListener("click", handle_touch_click, true);
+    document.addEventListener("touchstart", handle_copy_knob_touch_start, {
+      capture: true,
+      passive: true,
+    });
+    document.addEventListener("click", handle_copy_knob_click, true);
     document.addEventListener("click", prepare_official_preview_action, true);
     document.addEventListener("click", handle_ball_preview_action_click, true);
     window.addEventListener("scroll", handle_draw_ball_viewport_change, true);
@@ -1316,6 +1321,184 @@
     open_ball_preview(target, depth, context);
   }
 
+  let copy_tip_el = null;
+  let copy_tip_hide_timer = null;
+  let copy_tip_locked = false;
+
+  function find_copy_target(target) {
+    if (!(target instanceof Element)) return null;
+    const knob = target.closest(".knob");
+    if (!knob) return null;
+    // ページ本来の見出しは公式UIがコピーを処理するため、拡張機能の
+    // 吹き描き内（複製したボール）の見出しだけを扱う。
+    if (!knob.closest(".dlt-util-draw-ball")) return null;
+    const ikon = knob.closest(".ikon");
+    if (!ikon) return null;
+    // チップの輪符は公式UIではミニ表示の対象なので、知名の見出しだけを扱う。
+    if (ikon.classList.contains("oln") || ikon.closest(".oln.ikon")) {
+      return null;
+    }
+    if (ikon.closest(".bln.mini")) return null;
+    const article = ikon.closest("article.mg.oln[data-kno]");
+    if (!article) return null;
+    // 描写内の輪括ではなく、記事の知名見出しだけを対象にする。
+    if (article.querySelector(":scope > .ikon") !== ikon) return null;
+    return { knob, ikon, article };
+  }
+
+  function copy_ikon_text(found) {
+    let name = "";
+    const knm = found.ikon.querySelector(".knm");
+    if (knm) {
+      if (knm.tagName === "INPUT" || knm.tagName === "TEXTAREA") {
+        name = knm.value;
+      } else {
+        name = knm.dataset.src || knm.textContent || "";
+      }
+    }
+    name = name.trim();
+    if (!name || name === "あれ" || found.ikon.querySelector(".knm.unk")) {
+      name = "あれ";
+    }
+
+    // 公式の「クリックでコピー」と同じく、知番は省略せず全体をコピーする。
+    const kno = found.article.dataset.kno || "";
+
+    const read_only =
+      document.body.classList.contains("ro") ||
+      !!found.article.closest(".ro");
+    const open = read_only ? "[" : "{";
+    const close = read_only ? "]" : "}";
+    return `${open}${name}${kno ? ` ${kno}` : ""}${close}`;
+  }
+
+  function copy_text_to_clipboard(text, done) {
+    const ae = get_delite_ae();
+    if (ae && ae.cbd && typeof ae.cbd.cp === "function") {
+      try {
+        ae.cbd.cp(text);
+        done(true);
+        return;
+      } catch (error) {
+        // 公式コピーが使えなければフォールバックする
+      }
+    }
+
+    try {
+      const textarea = document.createElement("textarea");
+      textarea.value = text;
+      textarea.setAttribute("readonly", "");
+      textarea.style.position = "fixed";
+      textarea.style.left = "-9999px";
+      textarea.style.top = "0";
+      document.body.appendChild(textarea);
+      textarea.select();
+      const ok = document.execCommand("copy");
+      textarea.remove();
+      if (ok) {
+        done(true);
+        return;
+      }
+    } catch (error) {
+      // クリップボードAPIへフォールバックする
+    }
+
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard
+        .writeText(text)
+        .then(() => done(true))
+        .catch(() => done(false));
+      return;
+    }
+    done(false);
+  }
+
+  function ensure_copy_tip() {
+    ensure_draw_ball_style();
+    if (copy_tip_el && copy_tip_el.isConnected) return copy_tip_el;
+    copy_tip_el = document.createElement("div");
+    copy_tip_el.id = "dlt-util-copy-tip";
+    copy_tip_el.className = "dlt-util-copy-tip";
+    copy_tip_el.style.display = "none";
+    document.body.appendChild(copy_tip_el);
+    return copy_tip_el;
+  }
+
+  function hide_copy_tip(force = false) {
+    if (copy_tip_locked && !force) return;
+    copy_tip_locked = false;
+    if (copy_tip_hide_timer) {
+      clearTimeout(copy_tip_hide_timer);
+      copy_tip_hide_timer = null;
+    }
+    if (copy_tip_el) copy_tip_el.style.display = "none";
+  }
+
+  function show_copy_tip(target, message, lock = false) {
+    copy_tip_locked = lock;
+    if (copy_tip_hide_timer) {
+      clearTimeout(copy_tip_hide_timer);
+      copy_tip_hide_timer = null;
+    }
+
+    const el = ensure_copy_tip();
+    el.textContent = message;
+    el.style.display = "block";
+    const rect = target.getBoundingClientRect();
+    const left = Math.max(
+      4,
+      Math.min(window.innerWidth - el.offsetWidth - 4, rect.left)
+    );
+    let top = rect.bottom + 4;
+    if (top + el.offsetHeight > window.innerHeight - 4) {
+      top = rect.top - el.offsetHeight - 4;
+    }
+    el.style.left = `${Math.round(left)}px`;
+    el.style.top = `${Math.round(Math.max(4, top))}px`;
+
+    if (lock) {
+      copy_tip_hide_timer = setTimeout(() => {
+        copy_tip_hide_timer = null;
+        hide_copy_tip(true);
+      }, 1000);
+    }
+  }
+
+  function handle_copy_knob_touch_start(event) {
+    if (!enabled) return;
+    const found = find_copy_target(event.target);
+    if (!found) return;
+    show_copy_tip(found.knob, "クリックでコピー");
+    copy_tip_hide_timer = setTimeout(() => {
+      copy_tip_hide_timer = null;
+      hide_copy_tip();
+    }, 1200);
+  }
+
+  function handle_copy_knob_click(event) {
+    if (!enabled) return;
+    const found = find_copy_target(event.target);
+    if (!found) return;
+    const text = copy_ikon_text(found);
+    if (!text) return;
+
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    copy_text_to_clipboard(text, (ok) => {
+      show_copy_tip(
+        found.knob,
+        ok ? "コピー完了" : "コピーできませんでした",
+        true
+      );
+      try {
+        found.ikon.classList.add("hl");
+        setTimeout(() => found.ikon.classList.remove("hl"), 500);
+      } catch (error) {
+        // 強調表示ができなくてもコピーは完了している
+      }
+    });
+  }
+
   function ensure_draw_ball_style() {
     if (document.getElementById("dlt-util-draw-ball-style")) return;
     const style = document.createElement("style");
@@ -1348,8 +1531,28 @@
         max-height: 12em;
         overflow: auto;
       }
-      body.dlt-util-preview-open #tip {
-        display: none !important;
+      #tip {
+        z-index: 100000 !important;
+      }
+      .dlt-util-copy-tip {
+        position: fixed;
+        z-index: 100000;
+        box-sizing: border-box;
+        max-width: min(240px, calc(100vw - 16px));
+        padding: 6.4px;
+        border-radius: 8px;
+        background: #ccbb77;
+        color: #000;
+        font-family: Verdana, Arial, "ヒラギノ角ゴ Pro W3",
+          "Hiragino Kaku Gothic Pro", メイリオ, Meiryo,
+          "ＭＳ Ｐゴシック", "MS PGothic", sans-serif;
+        font-size: 12.8px;
+        font-weight: 400;
+        line-height: normal;
+        text-align: start;
+        white-space: normal;
+        pointer-events: none;
+        box-shadow: 2px 2px 5px 2px rgba(255, 255, 255, 0.2);
       }
     `;
     (document.head || document.documentElement || document).appendChild(
