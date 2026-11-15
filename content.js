@@ -943,6 +943,17 @@
       return;
     }
 
+    const plain = resolve_plain_preview_context(target);
+    if (plain) {
+      cancel_draw_ball_close();
+      cancel_draw_ball_child_close();
+      target.classList.add("lck_shw_mini");
+      if (plain.el) plain.el.classList.add("lck_shw_mini");
+      hide_official_mini();
+      open_plain_preview(plain.el || target, plain);
+      return;
+    }
+
     const panel = target.closest(".dlt-util-draw-ball");
     if (panel) {
       cancel_draw_ball_close();
@@ -977,6 +988,24 @@
     const existing = panel_by_depth(depth);
     if (existing && existing.el === chip) return;
     open_ball_preview(chip, depth);
+  }
+
+  function open_plain_preview(target, context) {
+    cancel_draw_ball_child_close();
+
+    // ブラウザ標準のツールチップが吹き描きに重ならないようにする。
+    if (target.hasAttribute("title")) target.removeAttribute("title");
+    target
+      .querySelectorAll("[title]")
+      .forEach((el) => el.removeAttribute("title"));
+
+    const parent = target.closest(".dlt-util-draw-ball");
+    const depth = parent
+      ? Number(parent.dataset.dltUtilDepth || 0) + 1
+      : 0;
+    const existing = panel_by_depth(depth);
+    if (existing && existing.el === target) return;
+    open_ball_preview(target, depth, context);
   }
 
   function ensure_draw_ball_style() {
@@ -1097,6 +1126,7 @@
         orientation,
         placement: preview_placement(orientation, direction),
         draw_form: true,
+        plain: false,
       };
     }
 
@@ -1111,6 +1141,7 @@
         orientation,
         placement: preview_placement(orientation, direction),
         draw_form: false,
+        plain: false,
       };
     }
 
@@ -1121,6 +1152,51 @@
       orientation: "top",
       placement: "above",
       draw_form: false,
+      plain: false,
+    };
+  }
+
+  // 描写内リンク・ページ見出し用の、引き入れ／解除ボタンを伴わない
+  // 通常ボールのコンテキスト。
+  function resolve_plain_preview_context(target) {
+    let item = null;
+    let ball = null;
+    let elm = null;
+
+    const link = target.closest(
+      "a.oln[data-kno]:not(.ikon), a.oln_unk[data-kno]:not(.ikon)"
+    );
+    if (link) {
+      if (link.closest(".bln.mini")) return null;
+      elm = link;
+      item = link.dataset.kno;
+      ball = link.closest(".bln");
+    } else {
+      const heading = target.closest("article.mg.oln > .ikon");
+      if (!heading || heading.closest(".bln.mini")) return null;
+      const article = heading.closest("article.mg.oln");
+      if (!article) return null;
+      elm = heading;
+      item = article.dataset.kno;
+      ball = heading.closest(".bln");
+    }
+
+    if (!item) return null;
+
+    // 吹き描き自身の見出し・同じ輪郭へのリンクでは重ねない。
+    const panel = target.closest(".dlt-util-draw-ball");
+    if (panel && panel.dataset.dltUtilItem === item) return null;
+
+    const orientation = preview_orientation(ball);
+    return {
+      item,
+      base: item,
+      direction: "fg",
+      orientation,
+      placement: preview_placement(orientation, "fg"),
+      draw_form: false,
+      plain: true,
+      el: elm,
     };
   }
 
@@ -1149,15 +1225,20 @@
   // ホバー中のチップが属する輪郭（base）の一覧ページから、
   // そのチップ自身の公式ボール（div.bln）をそのまま取り出す。
   async function load_ball_preview_markup(context) {
-    const key = `${context.direction}:${context.base}:${context.item}`;
+    const mode = context.plain
+      ? "plain"
+      : context.draw_form
+      ? "draw"
+      : "chip";
+    const key = `${mode}:${context.direction}:${context.base}:${context.item}`;
     const cached = draw_ball_cache.get(key);
     if (cached && Date.now() - cached.ts < 30000) return cached.html;
 
     let ball = null;
 
-    if (context.draw_form) {
-      // 描出フォームのチップには基準になる輪郭が無いことがある。
-      // その場合は、チップ自身の前景ビュー（通常のボール）を使う。
+    if (context.draw_form || context.plain) {
+      // 描出フォームのチップや描写内リンク・見出しには、基準になる
+      // 輪郭が無い（または関係の向きが無い）ため、自身の前景ビューを使う。
       const own_url = `/?fg=${kno_to_page(context.item)}`;
       const html = await fetch_ball_page(own_url);
       ball = extract_ball_from_html(html, context.item);
@@ -1179,7 +1260,7 @@
     if (!ball) throw new Error("ball not found");
 
     const clone = ball.cloneNode(true);
-    if (context.draw_form) {
+    if (context.draw_form || context.plain) {
       // ページの注目輪郭としての見た目（ホバー状態・公開設定・上部の
       // メニュー）は外す。nav.misc は知名の上に余白を作るため取り除く。
       clone.classList.remove("hng", "xpd");
@@ -1260,8 +1341,8 @@
     }
   }
 
-  function open_ball_preview(chip, depth) {
-    const context = resolve_ball_preview_context(chip);
+  function open_ball_preview(chip, depth, context) {
+    context = context || resolve_ball_preview_context(chip);
     if (!context) return;
     if (depth > 0 && !panel_by_depth(depth - 1)) return;
 
@@ -1367,6 +1448,19 @@
         child.el.matches(":hover")
       ) {
         return;
+      }
+
+      // 描写内リンク・見出しから開いた子は、親の吹き描き上にいる間は
+      // 維持する（親パネル内の移動で即座に閉じないようにする）。
+      if (child && child.context && child.context.plain) {
+        const parent_panel = panel_by_depth(target_depth);
+        if (
+          parent_panel &&
+          parent_panel.layer &&
+          parent_panel.layer.matches(":hover")
+        ) {
+          return;
+        }
       }
 
       close_panels_from_depth(target_depth + 1);
@@ -1504,6 +1598,10 @@
       ball,
       current && current.orientation ? current.orientation : "top"
     );
+    if (current && current.plain) {
+      // 描写内リンク・見出しのホバーには引き入れ／解除ボタンを置かない。
+      ball.querySelectorAll("button.drg").forEach((button) => button.remove());
+    }
     if (current && current.draw_form) {
       ensure_draw_form_preview_button(ball, current);
     }
