@@ -1016,6 +1016,13 @@
     if (!enabled || !enabled_hover) return false;
     if (!(target instanceof Element)) return false;
 
+    if (plain_status_highlight_el) {
+      const link = target.closest("a.oln_unk, a.oln");
+      if (link !== plain_status_highlight_el) {
+        clear_plain_status_highlight();
+      }
+    }
+
     const chip = target.closest(".oln.ikon[data-kno]");
     if (chip && !chip.closest(".bln.mini")) {
       cancel_draw_ball_close();
@@ -1037,8 +1044,10 @@
 
     cancel_draw_ball_close();
     cancel_draw_ball_child_close();
-    target.classList.add("lck_shw_mini", "dlt-util-hl");
-    if (plain.el) plain.el.classList.add("lck_shw_mini", "dlt-util-hl");
+    target.classList.add("lck_shw_mini", "dlt-util-hl", "mini_b");
+    if (plain.el) {
+      plain.el.classList.add("lck_shw_mini", "dlt-util-hl", "mini_b");
+    }
     hide_official_mini();
     if (from_touch) {
       touch_hover_target = plain.el || target;
@@ -1047,11 +1056,25 @@
     }
 
     const clear_pending_plain = () => {
-      if (target instanceof Element) {
-        target.classList.remove("lck_shw_mini", "dlt-util-hl");
-      }
-      if (plain.el) {
-        plain.el.classList.remove("lck_shw_mini", "dlt-util-hl");
+      const status_link = plain_status_highlight_el;
+      const keep_highlight =
+        status_link &&
+        (status_link === target || status_link === plain.el);
+      if (!keep_highlight) {
+        if (target instanceof Element) {
+          target.classList.remove(
+            "lck_shw_mini",
+            "dlt-util-hl",
+            "mini_b"
+          );
+        }
+        if (plain.el) {
+          plain.el.classList.remove(
+            "lck_shw_mini",
+            "dlt-util-hl",
+            "mini_b"
+          );
+        }
       }
       if (touch_hover_target === (plain.el || target)) {
         touch_hover_target = null;
@@ -1098,6 +1121,13 @@
 
     const target = event.target;
     if (!(target instanceof Element)) return;
+
+    if (plain_status_highlight_el) {
+      const link = target.closest("a.oln_unk, a.oln");
+      if (link !== plain_status_highlight_el) {
+        clear_plain_status_highlight();
+      }
+    }
 
     if (open_hover_for_target(target)) return;
 
@@ -1175,6 +1205,13 @@
     // 新しいタップでは解除し、2回目の { } タップを公式コピーへ渡す。
     last_touch_open_at = 0;
     last_touch_open_el = null;
+
+    if (plain_status_highlight_el) {
+      const link = target.closest("a.oln_unk, a.oln");
+      if (link !== plain_status_highlight_el) {
+        clear_plain_status_highlight();
+      }
+    }
 
     // 「描出なし」と分かっているリンクは、タップ開始時には hover 用の
     // pending を作らない。移動は handle_touch_end で行う。
@@ -1713,6 +1750,7 @@
   }
 
   function release_hover_locks() {
+    clear_plain_status_highlight();
     document
       .querySelectorAll(".lck_shw_mini, .dlt-util-hl")
       .forEach((el) => el.classList.remove("lck_shw_mini", "dlt-util-hl"));
@@ -1874,7 +1912,28 @@
 
   let plain_status_tip_at = 0;
   let plain_status_tip_el = null;
+  let plain_status_highlight_el = null;
   const plain_link_no_outline = new WeakSet();
+
+  function clear_plain_status_highlight() {
+    const el = plain_status_highlight_el;
+    plain_status_highlight_el = null;
+    if (!el || !el.isConnected) return;
+    // 吹き描きが同じリンクを使っている場合は、その管理に任せる。
+    if (draw_ball_panels.some((panel) => panel.el === el)) return;
+    el.classList.remove("mini_b", "lck_shw_mini", "dlt-util-hl");
+  }
+
+  function mark_plain_status_highlight(target) {
+    if (!(target instanceof Element)) return;
+    const link = target.closest("a.oln_unk, a.oln") || target;
+    if (plain_status_highlight_el &&
+        plain_status_highlight_el !== link) {
+      clear_plain_status_highlight();
+    }
+    plain_status_highlight_el = link;
+    link.classList.add("lck_shw_mini", "dlt-util-hl", "mini_b");
+  }
 
   function mark_plain_link_no_outline(target) {
     if (!(target instanceof Element)) return;
@@ -1891,6 +1950,9 @@
   function show_plain_link_status(target, message) {
     if (!(target instanceof Element) || !target.isConnected) return;
     if (!is_touch_mode() && !target.matches(":hover")) return;
+
+    // 公式ミニと同じく、エラー表示中は対象リンクをハイライトする。
+    mark_plain_status_highlight(target);
 
     // 同じリンクの連続ホバーで検索が重なっても、チップを出し直さない。
     const now = Date.now();
