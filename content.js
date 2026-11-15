@@ -1214,7 +1214,8 @@
       name,
       base: (base_article && base_article.dataset.kno) || null,
       orientation,
-      placement: preview_placement(orientation, "fg"),
+      // 描写内リンクはリンクの下に出す。見出しは従来の向きに従う。
+      placement: link ? "below" : preview_placement(orientation, "fg"),
     };
   }
 
