@@ -1553,6 +1553,7 @@
       }
       #tip {
         z-index: 100000 !important;
+        pointer-events: none !important;
       }
       .dlt-util-copy-tip {
         position: fixed;
