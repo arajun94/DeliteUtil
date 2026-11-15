@@ -28,7 +28,12 @@
   const KNO_EXTRACT_PATTERN =
     /K#(?:[0-9A-Z]{1,4})?\/[0-9A-Z]{4}(?:-[0-9A-Z]{4})?/i;
 
-  let enabled = load_flag(ENABLED_STORAGE_KEY);
+  // 起動直後は bridge から届く保存済み設定を待つ。localStorage が古い
+  // 状態で残っていても、一瞬だけ拡張UIが有効になるのを防ぐ。
+  let enabled = false;
+  const stored_enabled = load_flag(ENABLED_STORAGE_KEY);
+  let bridge_state_ready = false;
+  let enabled_fallback_timer = null;
   let enabled_knm = load_flag(KNM_STORAGE_KEY);
   let enabled_dln = load_flag(DLN_STORAGE_KEY);
   let enabled_nameless = load_flag(NAMELESS_STORAGE_KEY);
@@ -42,8 +47,31 @@
   let copy_tip_locked = false;
   let plain_status_tip_at = 0;
   let plain_status_tip_el = null;
+  let plain_status_tip_message = "";
+  let plain_status_unlock_timer = null;
   let plain_status_highlight_el = null;
-  const plain_link_no_outline = new WeakSet();
+  let plain_link_status_seen = new WeakSet();
+  let touch_hover_target = null;
+  let touch_pending = null;
+  let touch_pending_timer = null;
+  let last_touch_open_at = 0;
+  let last_touch_open_el = null;
+  let draw_warning_pending_button = null;
+  enabled_fallback_timer = setTimeout(() => {
+    enabled_fallback_timer = null;
+    if (bridge_state_ready) return;
+    bridge_state_ready = true;
+    enabled = stored_enabled;
+    if (enabled) {
+      install_delete_buttons();
+      sync_draw_form_links();
+    }
+    enhance_draw_form_ui();
+  }, 500);
+  if (typeof enabled_fallback_timer.unref === "function") {
+    enabled_fallback_timer.unref();
+  }
+
   let delete_ui_started = false;
   let delete_ui_timer = null;
   let link_field_ui_started = false;
@@ -81,6 +109,11 @@
 
   function set_state(data) {
     if (typeof data.enabled === "boolean") {
+      bridge_state_ready = true;
+      if (enabled_fallback_timer) {
+        clearTimeout(enabled_fallback_timer);
+        enabled_fallback_timer = null;
+      }
       const was_enabled = enabled;
       enabled = data.enabled;
       persist_flag(ENABLED_STORAGE_KEY, enabled);
@@ -99,8 +132,22 @@
         }
         remove_draw_ball_style();
         remove_delete_ui();
+        remove_extension_draw_form_chips();
+
+        clear_touch_pending();
+        touch_hover_target = null;
+        last_touch_open_at = 0;
+        last_touch_open_el = null;
+        draw_warning_pending_button = null;
+        plain_link_status_seen = new WeakSet();
+        plain_status_tip_at = 0;
+        plain_status_tip_el = null;
+        plain_status_tip_message = "";
+        if (plain_status_unlock_timer) {
+          clearTimeout(plain_status_unlock_timer);
+          plain_status_unlock_timer = null;
+        }
       } else if (!was_enabled) {
-        ensure_draw_ball_style();
         install_delete_buttons();
       }
       enhance_draw_form_ui();
@@ -624,6 +671,10 @@
     const created_knms = [];
 
     if (unexisted_knms.length > 0) {
+      // 検索中に全体オフへ切り替えられた場合は、新しい輪郭を作らない。
+      if (!enabled) {
+        return { knos: Array.from(found.values()), created: [] };
+      }
       const ego = normalize_ego(param.get("ego"));
       const upub = resolve_upub(param);
       const create_unexisted_knms = unexisted_knms.map((knm) => {
@@ -647,6 +698,7 @@
         attempt < 6 && remaining.length > 0;
         attempt++
       ) {
+        if (!enabled) break;
         if (attempt > 0) await delay(500 * attempt);
         const retry_xhrs = await Promise.all(
           remaining.map((knm) =>
@@ -657,7 +709,7 @@
         remaining = remaining.filter((knm) => !found.has(knm));
       }
 
-      if (remaining.length > 0) {
+      if (remaining.length > 0 && enabled) {
         // 最後に、作成者の EGO を明示した検索でも確認する。
         await delay(1000);
         const fallback_xhrs = await Promise.all(
@@ -931,13 +983,13 @@
     document.addEventListener("click", prepare_official_preview_action, true);
     document.addEventListener("click", handle_ball_preview_action_click, true);
     document.addEventListener("click", handle_draw_save_warning, true);
+    window.addEventListener("keydown", handle_draw_save_warning_key, true);
     window.addEventListener("scroll", handle_draw_ball_viewport_change, true);
     window.addEventListener("resize", handle_draw_ball_viewport_change);
     document.documentElement.addEventListener("mouseleave", () => {
       if (draw_ball_panels.length) close_draw_ball();
     });
 
-    if (enabled) ensure_draw_ball_style();
     enhance_draw_form_ui();
     sync_draw_form_links();
 
@@ -962,12 +1014,18 @@
       if (!sgn.dataset.dltUtilOrigVisibility) {
         sgn.dataset.dltUtilOrigVisibility = sgn.style.visibility || "";
       }
+      if (!sgn.dataset.dltUtilOrigTitleSet) {
+        sgn.dataset.dltUtilOrigTitleSet = "1";
+        sgn.dataset.dltUtilOrigTitle = sgn.getAttribute("title") || "";
+      }
       if (active) {
         sgn.style.visibility = "visible";
         sgn.title = "輪郭を引き入れ";
       } else {
         sgn.style.visibility = sgn.dataset.dltUtilOrigVisibility;
-        sgn.removeAttribute("title");
+        // 初回オフ時に公式クライアントが title をまだ付けていない場合が
+        // あるため、公式の既定文言へ戻す。
+        sgn.title = sgn.dataset.dltUtilOrigTitle || "輪郭を引き入れ";
       }
     });
 
@@ -997,12 +1055,6 @@
     input.classList.add("shw");
     input.focus();
   }
-
-  let touch_hover_target = null;
-  let touch_pending = null;
-  let touch_pending_timer = null;
-  let last_touch_open_at = 0;
-  let last_touch_open_el = null;
 
   function is_touch_mode() {
     const ae = get_delite_ae();
@@ -1112,6 +1164,10 @@
       );
     } else if (plain.name) {
       resolve_plain_link_kno(plain).then((kno) => {
+        if (!enabled || !enabled_hover) {
+          clear_pending_plain();
+          return;
+        }
         if (!kno) {
           clear_pending_plain();
           return;
@@ -1239,7 +1295,7 @@
 
     // 「描出なし」と分かっているリンクは、タップ開始時には hover 用の
     // pending を作らない。移動は handle_touch_end で行う。
-    if (is_no_outline_link(target)) {
+    if (is_status_link(target)) {
       clear_touch_pending();
       return;
     }
@@ -1288,7 +1344,7 @@
 
     // 一度「描出なし」と判定したリンクは、公式UIと同じく2回目の
     // タップで検索・新規描出画面へ移動する。
-    if (is_no_outline_link(target)) {
+    if (is_status_link(target)) {
       const link = target.closest("a.oln_unk, a.oln");
       const href = link && link.getAttribute("href");
       if (href) {
@@ -1359,7 +1415,7 @@
     const target = event.target;
     if (!(target instanceof Element)) return;
 
-    if (is_no_outline_link(target)) return;
+    if (is_status_link(target)) return;
 
     // click が後から発生するブラウザでも、タップと同じ動作にする。
     const hover = find_hover_element(target);
@@ -1451,7 +1507,21 @@
     open_ball_preview(target, depth, context);
   }
 
-  function find_copy_target(target) {
+  function is_touch_click(event) {
+    try {
+      if (event && event.sourceCapabilities) {
+        return event.sourceCapabilities.firesTouchEvents === true;
+      }
+      if (event && event.pointerType) {
+        return event.pointerType === "touch";
+      }
+    } catch (error) {
+      // 判定できなければタッチ端末判定へフォールバックする
+    }
+    return is_touch_mode();
+  }
+
+  function find_copy_target(target, allow_chip = false) {
     if (!(target instanceof Element)) return null;
     const knob = target.closest(".knob");
     if (!knob) return null;
@@ -1460,7 +1530,7 @@
     // コピーする。PCは公式の .knob 処理に任せる。
     const chip = knob.closest(".oln.ikon[data-kno]");
     if (chip && !chip.closest(".bln.mini")) {
-      if (!is_touch_mode()) return null;
+      if (!allow_chip) return null;
       if (!draw_ball_panels.some((panel) => panel.el === chip)) return null;
       return {
         kind: "chip",
@@ -1626,6 +1696,7 @@
   }
 
   function show_copy_tip(target, message, lock = false) {
+    if (!enabled) return;
     copy_tip_locked = lock;
     if (copy_tip_hide_timer) {
       clearTimeout(copy_tip_hide_timer);
@@ -1657,7 +1728,7 @@
 
   function handle_copy_knob_touch_start(event) {
     if (!enabled) return;
-    const found = find_copy_target(event.target);
+    const found = find_copy_target(event.target, true);
     if (!found) return;
     show_copy_tip(found.knob, "クリックでコピー");
     copy_tip_hide_timer = setTimeout(() => {
@@ -1668,7 +1739,8 @@
 
   function handle_copy_knob_click(event) {
     if (!enabled) return;
-    const found = find_copy_target(event.target);
+    const from_touch = is_touch_click(event);
+    const found = find_copy_target(event.target, from_touch);
     if (!found) return;
     const text = copy_ikon_text(found);
     if (!text) return;
@@ -1676,6 +1748,7 @@
     event.preventDefault();
     event.stopImmediatePropagation();
     copy_text_to_clipboard(text, (ok) => {
+      if (!enabled || !enabled_hover) return;
       show_copy_tip(
         found.knob,
         ok ? "コピー完了" : "コピーできませんでした",
@@ -1688,7 +1761,7 @@
         // 強調表示ができなくてもコピーは完了している
       }
       // 公式スマホ版と同じく、コピー後に選択状態を解除する。
-      if (ok && found.kind === "chip" && is_touch_mode()) {
+      if (ok && found.kind === "chip" && from_touch) {
         try {
           const ae = get_delite_ae();
           if (ae && ae.DG && typeof ae.DG.usel === "function") {
@@ -1772,14 +1845,22 @@
   function remove_draw_ball_style() {
     const style = document.getElementById("dlt-util-draw-ball-style");
     if (style) style.remove();
+
+    // 拡張機能が出した「複数描出あり」などのチップだけを閉じる。
+    // 公式UIが出した無関係なチップはそのまま残す。
+    if (!plain_status_tip_el) return;
+    const tip = document.getElementById("tip");
+    const text = ((tip && tip.textContent) || "").trim();
+    if (!["複数描出あり", "権限なし", "描出なし"].includes(text)) {
+      return;
+    }
     const ae = get_delite_ae();
-    if (ae && ae.tip) {
-      try {
-        if (typeof ae.tip.ulck === "function") ae.tip.ulck();
-        if (typeof ae.tip.hid === "function") ae.tip.hid();
-      } catch (error) {
-        // 公式チップを閉じられなくても続ける
-      }
+    if (!ae || !ae.tip) return;
+    try {
+      if (typeof ae.tip.ulck === "function") ae.tip.ulck();
+      if (typeof ae.tip.hid === "function") ae.tip.hid();
+    } catch (error) {
+      // 公式チップを閉じられなくても続ける
     }
   }
 
@@ -1962,6 +2043,7 @@
   }
 
   function mark_plain_status_highlight(target) {
+    if (!enabled || !enabled_hover) return;
     if (!(target instanceof Element)) return;
     const link = target.closest("a.oln_unk, a.oln") || target;
     if (plain_status_highlight_el &&
@@ -1972,32 +2054,59 @@
     link.classList.add("lck_shw_mini", "dlt-util-hl", "mini_b");
   }
 
-  function mark_plain_link_no_outline(target) {
+  function mark_plain_link_status_seen(target) {
     if (!(target instanceof Element)) return;
     const link = target.closest("a.oln_unk, a.oln");
-    if (link) plain_link_no_outline.add(link);
+    if (link) plain_link_status_seen.add(link);
   }
 
-  function is_no_outline_link(target) {
+  function is_status_link(target) {
     if (!(target instanceof Element)) return false;
     const link = target.closest("a.oln_unk, a.oln");
-    return !!(link && plain_link_no_outline.has(link));
+    return !!(link && plain_link_status_seen.has(link));
   }
 
   function show_plain_link_status(target, message) {
+    if (!enabled || !enabled_hover) return;
     if (!(target instanceof Element) || !target.isConnected) return;
-    if (!is_touch_mode() && !target.matches(":hover")) return;
+
+    const hovered = target.matches(":hover");
+    if (is_touch_mode() && touch_hover_target) {
+      const active =
+        target === touch_hover_target ||
+        target.contains(touch_hover_target) ||
+        touch_hover_target.contains(target);
+      // タッチ端末の :hover は直前のタップ位置に残ることがあるため、
+      // 現在のタップ対象と一致する場合だけチップを出す。
+      if (!active) return;
+    } else if (!hovered) {
+      return;
+    }
+
+    ensure_draw_ball_style();
 
     // 公式ミニと同じく、エラー表示中は対象リンクをハイライトする。
+    // 実際に表示できたリンクだけを、2回目タップで移動する対象にする。
+    mark_plain_link_status_seen(target);
     mark_plain_status_highlight(target);
 
-    // 同じリンクの連続ホバーで検索が重なっても、チップを出し直さない。
+    // 同じリンク・同じ文言の連続ホバーで検索が重なっても、
+    // チップを出し直さない。
     const now = Date.now();
-    if (plain_status_tip_el === target && now - plain_status_tip_at < 900) {
+    if (
+      plain_status_tip_el === target &&
+      plain_status_tip_message === message &&
+      now - plain_status_tip_at < 900
+    ) {
       return;
     }
     plain_status_tip_el = target;
+    plain_status_tip_message = message;
     plain_status_tip_at = now;
+    if (plain_status_unlock_timer) {
+      clearTimeout(plain_status_unlock_timer);
+      plain_status_unlock_timer = null;
+    }
 
     const ae = get_delite_ae();
     if (
@@ -2006,8 +2115,10 @@
       typeof ae.tip.shw_lck === "function"
     ) {
       try {
+        if (typeof ae.tip.ulck === "function") ae.tip.ulck();
         ae.tip.shw_lck(ae(target), message);
-        setTimeout(() => {
+        plain_status_unlock_timer = setTimeout(() => {
+          plain_status_unlock_timer = null;
           try {
             if (ae.tip && typeof ae.tip.ulck === "function") {
               ae.tip.ulck();
@@ -2055,6 +2166,10 @@
           undefined,
           undefined,
           (res, stt) => {
+            if (!enabled || !enabled_hover) {
+              resolve(null);
+              return;
+            }
             // 公式ミニの fn_shw と同じエラー表示にする。
             const status_messages = {
               300: "複数描出あり",
@@ -2062,7 +2177,6 @@
               404: "描出なし",
             };
             if (status_messages[stt]) {
-              if (stt === 404) mark_plain_link_no_outline(target.el);
               show_plain_link_status(target.el, status_messages[stt]);
               resolve(null);
               return;
@@ -2281,6 +2395,7 @@
   }
 
   function open_ball_preview(chip, depth, context) {
+    if (!enabled || !enabled_hover) return;
     context = context || resolve_ball_preview_context(chip);
     if (!context) return;
     if (depth > 0 && !panel_by_depth(depth - 1)) return;
@@ -3100,7 +3215,7 @@
       input.readOnly = false;
       input.removeAttribute("aria-busy");
       input.style.opacity = "";
-      notify_link_error(error);
+      if (enabled && enabled_link_field) notify_link_error(error);
     }
   }
 
@@ -3587,6 +3702,13 @@
       throw new Error("描出フォームを初期化できません");
     }
 
+    const drw = document.getElementById("drw");
+    const zone =
+      drw && drw.querySelector(direction === "bg" ? ".bg" : ".fg");
+    const before = zone
+      ? new Set(zone.querySelectorAll(".oln.ikon[data-kno]"))
+      : null;
+
     const label_text = label || kno;
     const oln = ae.oln({
       kno,
@@ -3612,6 +3734,12 @@
       }
     } finally {
       if (!previous_kno) oln_new.own_kno = previous_kno;
+    }
+    if (zone && before) {
+      const added = Array.from(
+        zone.querySelectorAll(".oln.ikon[data-kno]")
+      ).find((el) => !before.has(el) && el.dataset.kno === kno);
+      if (added) added.classList.add("dlt-util-draw-chip");
     }
     bln.upd_cnt_fg(Object.keys(bln.fg()).length);
     bln.upd_cnt_bg(Object.keys(bln.bg()).length);
@@ -3646,6 +3774,22 @@
       bln.upd_cnt_bg(Object.keys(bln.bg()).length);
     }
     save_draw_form_links(drw);
+  }
+
+  function remove_extension_draw_form_chips() {
+    const drw = document.getElementById("drw");
+    if (!drw) return;
+    const chips = drw.querySelectorAll(".dlt-util-draw-chip");
+    if (!chips.length) return;
+    chips.forEach((chip) => chip.remove());
+    const ae = get_delite_ae();
+    const bln = ae?.DG?.main?.own_oln_new?.bln();
+    if (bln) {
+      bln.upd_cnt_fg(Object.keys(bln.fg()).length);
+      bln.upd_cnt_bg(Object.keys(bln.bg()).length);
+    }
+    draw_form_restored = false;
+    restored_drw = null;
   }
 
   function draw_form_links_storage_key() {
@@ -4033,6 +4177,13 @@
         upub: resolve_ui_upub(),
       });
       const result = await search_or_create_knos_by_knms([name], param);
+      if (!enabled || !enabled_link_field) {
+        input.value = original;
+        input.readOnly = false;
+        input.removeAttribute("aria-busy");
+        input.style.opacity = "";
+        return;
+      }
       const kno = result.knos[0];
       const created = result.created.includes(name);
       if (!kno) throw new Error(`輪郭「${name}」を取得できませんでした`);
@@ -4062,8 +4213,6 @@
       notify_link_error(error);
     }
   }
-
-  let draw_warning_pending_button = null;
 
   async function has_same_name_outline(name) {
     try {
@@ -4121,6 +4270,7 @@
 
     const submit = () => {
       draw_warning_pending_button = null;
+      if (!enabled) return;
       if (!button.isConnected) return;
       button.__dltUtilWarnBypass = true;
       button.click();
@@ -4128,6 +4278,12 @@
 
     has_same_name_outline(name)
       .then((exists) => {
+        draw_warning_pending_button = null;
+        if (!enabled) return;
+        if (!enabled_warn_duplicate) {
+          submit();
+          return;
+        }
         const current = input ? remove_links(input.value).trim() : "";
         if (!exists || current !== name) {
           submit();
@@ -4140,11 +4296,32 @@
       })
       .catch(() => {
         // 検索に失敗した場合は、保存を妨げない。
-        submit();
+        draw_warning_pending_button = null;
+        if (enabled) submit();
       })
       .finally(() => {
         draw_warning_pending_button = null;
       });
+  }
+
+  function handle_draw_save_warning_key(event) {
+    if (!enabled || !enabled_warn_duplicate) return;
+    if (event.key !== "Enter" || (!event.ctrlKey && !event.metaKey)) {
+      return;
+    }
+    if (event.isComposing) return;
+    const target = event.target;
+    if (!(target instanceof Element) || !target.closest("#drw")) return;
+
+    // Ctrl+Enter の公式保存を止め、通常の「描き出す」クリックと同じ
+    // 警告フローへ通す。
+    const button = document.querySelector(
+      "#drw button.sv:not(.dlt-util-delete)"
+    );
+    if (!button) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    button.click();
   }
 
   function resolve_ui_upub() {

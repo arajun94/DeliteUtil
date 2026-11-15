@@ -35,6 +35,9 @@
     warn_duplicate: true,
   };
 
+  let storage_ready = false;
+  let pending_patch = null;
+
   function apply(patch) {
     for (const key of Object.keys(current)) {
       if (typeof patch[key] === "boolean") {
@@ -84,7 +87,8 @@
         console.warn("[Dlite Util] 設定を読み込めませんでした", chrome.runtime.lastError);
         return;
       }
-      apply({
+      storage_ready = true;
+      const initial = {
         enabled: values[STORAGE_KEYS.enabled] !== false,
         knm: values[STORAGE_KEYS.knm] !== false,
         dln: values[STORAGE_KEYS.dln] !== false,
@@ -93,7 +97,9 @@
         draw_form: values[STORAGE_KEYS.draw_form] !== false,
         hover: values[STORAGE_KEYS.hover] !== false,
         warn_duplicate: values[STORAGE_KEYS.warn_duplicate] !== false,
-      });
+      };
+      apply(Object.assign(initial, pending_patch || {}));
+      pending_patch = null;
     }
   );
 
@@ -105,7 +111,13 @@
       const change = changes[STORAGE_KEYS[key]];
       if (change) patch[key] = change.newValue !== false;
     }
-    if (Object.keys(patch).length > 0) apply(patch);
+    if (Object.keys(patch).length > 0) {
+      if (!storage_ready) {
+        pending_patch = Object.assign(pending_patch || {}, patch);
+        return;
+      }
+      apply(patch);
+    }
   });
 
   // content.js 側から状態を問い合わせられた場合に応答する
@@ -114,6 +126,8 @@
     if (!data || data.source !== "dlt-util" || data.type !== "dlt-util-hello") {
       return;
     }
+    // 保存済み設定を読む前に、初期値(true)を送らない。
+    if (!storage_ready) return;
     apply({
       enabled: current.enabled,
       knm: current.knm,
