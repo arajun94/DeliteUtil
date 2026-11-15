@@ -57,6 +57,8 @@
   let last_touch_open_at = 0;
   let last_touch_open_el = null;
   let draw_warning_pending_button = null;
+  const search_create_locks = new Map();
+  let delite_ae_cache = null;
   enabled_fallback_timer = setTimeout(() => {
     enabled_fallback_timer = null;
     if (bridge_state_ready) return;
@@ -121,16 +123,15 @@
         try {
           close_draw_ball();
           release_hover_locks();
-        } catch (error) {
-          // 後片付けが一部失敗しても拡張UIを残さない
-        }
-        try {
+          remove_draw_ball_style();
           remove_copy_tip();
         } catch (error) {
-          const el = document.getElementById("dlt-util-copy-tip");
-          if (el) el.remove();
+          // 後片付けが一部失敗しても拡張UIを残さない
+          const tip = document.getElementById("dlt-util-copy-tip");
+          if (tip) tip.remove();
+          const style = document.getElementById("dlt-util-draw-ball-style");
+          if (style) style.remove();
         }
-        remove_draw_ball_style();
         remove_delete_ui();
         remove_extension_draw_form_chips();
 
@@ -147,6 +148,19 @@
           clearTimeout(plain_status_unlock_timer);
           plain_status_unlock_timer = null;
         }
+        if (delete_ui_timer) {
+          clearTimeout(delete_ui_timer);
+          delete_ui_timer = null;
+        }
+        if (link_field_timer) {
+          clearTimeout(link_field_timer);
+          link_field_timer = null;
+        }
+        if (list_refresh_timer) {
+          clearTimeout(list_refresh_timer);
+          list_refresh_timer = null;
+        }
+        list_sync_pending = false;
       } else if (!was_enabled) {
         install_delete_buttons();
       }
@@ -180,6 +194,17 @@
       if (!enabled_hover) {
         close_draw_ball();
         release_hover_locks();
+        // 置き換え用のCSS・独自チップ・ステータス状態も片付ける。
+        // 公式の #tip に残した pointer-events 等もここで戻す。
+        remove_draw_ball_style();
+        remove_copy_tip();
+        plain_status_tip_at = 0;
+        plain_status_tip_el = null;
+        plain_status_tip_message = "";
+        if (plain_status_unlock_timer) {
+          clearTimeout(plain_status_unlock_timer);
+          plain_status_unlock_timer = null;
+        }
       }
     }
     if (typeof data.warn_duplicate === "boolean") {
@@ -261,15 +286,21 @@
       console.info("[Dlite Util] 無名無描写輪郭として描出します");
       attach_draw_form_clear_on_success(this);
       // ページ本来の onloadend はそのまま残す（一覧の再読み込みを妨げない）
-      return queue.enqueue(() => {
-        if (!enabled || !enabled_nameless) {
-          return originalSend.apply(this, [body]);
-        }
-        const new_param = new URLSearchParams(param);
-        new_param.set("knm", "");
-        new_param.set("dln", "");
-        return originalSend.apply(this, [new_param.toString()]);
-      });
+      // send() の戻り値は通常の XHR と同じ undefined にする。
+      queue
+        .enqueue(() => {
+          if (!enabled || !enabled_nameless) {
+            return originalSend.apply(this, [body]);
+          }
+          const new_param = new URLSearchParams(param);
+          new_param.set("knm", "");
+          new_param.set("dln", "");
+          return originalSend.apply(this, [new_param.toString()]);
+        })
+        .catch((error) => {
+          console.warn("[Dlite Util] 送信処理に失敗しました", error);
+        });
+      return undefined;
     }
 
     // 知名・描写ともオフなら、ここから先の自動処理は行わない
@@ -324,24 +355,29 @@
     wrapper._dltUtilOriginal = originalOnloadend;
     this.onloadend = wrapper;
 
-    return queue.enqueue(() => {
-      // 送信待ちの間に切り替えられた場合は、その時点の設定で本文を組み立てる
-      options.knm = enabled_knm;
-      options.dln = enabled_dln;
+    queue
+      .enqueue(() => {
+        // 送信待ちの間に切り替えられた場合は、その時点の設定で本文を組み立てる
+        options.knm = enabled_knm;
+        options.dln = enabled_dln;
 
-      if (!enabled || (!options.knm && !options.dln)) {
-        return originalSend.apply(this, [body]);
-      }
+        if (!enabled || (!options.knm && !options.dln)) {
+          return originalSend.apply(this, [body]);
+        }
 
-      const new_param = new URLSearchParams(param);
-      if (options.knm) {
-        new_param.set("knm", remove_links(param.get("knm")));
-      }
-      if (options.dln) {
-        new_param.set("dln", force_links_layer1(param.get("dln")));
-      }
-      return originalSend.apply(this, [new_param.toString()]);
-    });
+        const new_param = new URLSearchParams(param);
+        if (options.knm) {
+          new_param.set("knm", remove_links(param.get("knm")));
+        }
+        if (options.dln) {
+          new_param.set("dln", force_links_layer1(param.get("dln")));
+        }
+        return originalSend.apply(this, [new_param.toString()]);
+      })
+      .catch((error) => {
+        console.warn("[Dlite Util] 送信処理に失敗しました", error);
+      });
+    return undefined;
   };
 
   async function auto_drg(param, options, search_promise) {
@@ -531,7 +567,14 @@
           const xhr = await xhrGET(
             `${DLT_ORIGIN}/?kw=%26${encodeURIComponent(knm)}&ls&_=${Date.now()}`
           );
-          const article = parse_article(xhr.responseText);
+          const doc = new DOMParser().parseFromString(
+            xhr.responseText,
+            "text/html"
+          );
+          // 部分一致の検索結果から、投稿した知名と完全一致する記事だけを選ぶ。
+          const article = Array.from(
+            doc.querySelectorAll("article.mg.oln[data-kno]")
+          ).find((el) => article_name(el) === knm);
           if (!article) continue;
 
           const kno = article.dataset ? article.dataset.kno : null;
@@ -585,28 +628,37 @@
           doc.querySelectorAll("article.mg.oln[data-kno]")
         );
 
-        // 新しく作成した輪括は描写が空なので、描写内に輪括名を含む
-        // 記事だけを投稿先の候補にする。
-        for (const article of articles.slice(0, 12)) {
+        // 新しく作成した輪括は描写が空なので、描写内に輪括名を
+        // 完全一致で含む記事だけを投稿先の候補にする。
+        // 部分一致や先頭12件の制限で、別の記事を選ばないようにする。
+        for (const article of articles) {
           const dln = article.querySelector(".dln");
           if (!dln) continue;
 
           const text = dln.textContent || "";
-          const srcs = Array.from(dln.querySelectorAll("[data-src]"))
-            .map((el) => el.getAttribute("data-src"))
-            .filter(Boolean);
-          const matched = candidates.some(
-            (name) => text.includes(name) || srcs.includes(name)
+          const names = new Set(
+            Array.from(dln.querySelectorAll("[data-src]"))
+              .map((el) => (el.getAttribute("data-src") || "").trim())
+              .filter(Boolean)
           );
+          extract_links(text).forEach((link) => {
+            const name = link.replace(KNO_PATTERN, "").trim();
+            if (name) names.add(name);
+          });
+          if (text.trim()) names.add(text.trim());
+
+          const matched = candidates.some((name) => names.has(name));
           if (!matched) continue;
 
           const kno = article.dataset.kno;
           if (!kno) continue;
 
-          const links_kno = Array.from(article.querySelectorAll(".oln"))
+          // 本文（描写）内の輪括だけを対象にする。前景・後景のリンクは
+          // 公式UIが既に設定しているため、ここで逆方向のリンクを作らない。
+          const links_kno = Array.from(dln.querySelectorAll(".oln"))
             .map((el) => el.dataset.kno)
             .filter(Boolean);
-          const links_unk = Array.from(article.querySelectorAll(".oln_unk"))
+          const links_unk = Array.from(dln.querySelectorAll(".oln_unk"))
             .map((el) => el.dataset.src)
             .filter(Boolean);
           return [kno, links_kno, links_unk];
@@ -622,10 +674,14 @@
     );
   }
 
-  function parse_article(html) {
-    const parser = new DOMParser();
-    const doc = parser.parseFromString(html, "text/html");
-    return doc.querySelector("article");
+  function article_name(article) {
+    if (!article) return "";
+    const knm =
+      article.querySelector("h1 .knm") ||
+      article.querySelector(".ikon > .knm") ||
+      article.querySelector(".knm");
+    if (!knm) return "";
+    return (knm.getAttribute("data-src") || knm.textContent || "").trim();
   }
 
   function knm_search_url(knm) {
@@ -644,6 +700,31 @@
   async function search_or_create_knos_by_knms(knms, param) {
     if (knms.length === 0) return { knos: [], created: [] };
 
+    // 同じ名前の検索・作成が同時に走ると同名輪郭を二重作成するため、
+    // 単一名の処理は進行中のPromiseを共有する。
+    const lock_key =
+      knms.length === 1
+        ? `${normalize_ego(param.get("ego"))}\u0000${knms[0]}`
+        : null;
+    if (lock_key) {
+      const pending = search_create_locks.get(lock_key);
+      if (pending) return pending;
+    }
+
+    const task = search_or_create_knos_by_knms_inner(knms, param);
+    if (!lock_key) return task;
+
+    search_create_locks.set(lock_key, task);
+    try {
+      return await task;
+    } finally {
+      if (search_create_locks.get(lock_key) === task) {
+        search_create_locks.delete(lock_key);
+      }
+    }
+  }
+
+  async function search_or_create_knos_by_knms_inner(knms, param) {
     // 既存の輪郭と、新規作成した輪郭の両方を引き入れ対象に残す。
     // （以前は1件でも未作成があると既存分の結果を捨ててしまっていた）
     const found = new Map();
@@ -745,7 +826,7 @@
 
   function resolve_upub(param) {
     // 投稿時の公開設定を新しい輪郭にも引き継ぐ（0 = 公開, 14 = 未公開）。
-    // 不明な値は公開 (0) として扱う。
+    // 設定を取得できない場合は、誤って公開しないよう未公開 (14) にする。
     let upub = param.get("upub");
     if (upub === null || upub === "") {
       try {
@@ -754,7 +835,7 @@
         upub = null;
       }
     }
-    return upub === "14" ? "14" : "0";
+    return upub === "0" ? "0" : "14";
   }
 
   async function drg_in(kno, links) {
@@ -840,18 +921,26 @@
   }
 
   function get_delite_ae() {
+    if (delite_ae_cache) return delite_ae_cache;
     try {
-      if (typeof ae !== "undefined" && ae) return ae;
+      if (typeof ae !== "undefined" && ae) {
+        delite_ae_cache = ae;
+        return ae;
+      }
     } catch (error) {
       // ae の初期化前（TDZ）など
     }
     try {
       const from_eval = window.eval("typeof ae !== 'undefined' ? ae : null");
-      if (from_eval) return from_eval;
+      if (from_eval) {
+        delite_ae_cache = from_eval;
+        return from_eval;
+      }
     } catch (error) {
       // eval が使えない環境では window.ae にフォールバック
     }
-    return window.ae || null;
+    if (window.ae) delite_ae_cache = window.ae;
+    return delite_ae_cache;
   }
 
   function normalize_kno(kno) {
@@ -942,9 +1031,11 @@
     install_delete_buttons();
 
     const observer = new MutationObserver(() => {
+      if (!enabled) return;
       if (delete_ui_timer) return;
       delete_ui_timer = setTimeout(() => {
         delete_ui_timer = null;
+        if (!enabled) return;
         install_delete_buttons();
       }, 80);
     });
@@ -994,9 +1085,11 @@
     sync_draw_form_links();
 
     const observer = new MutationObserver(() => {
+      if (!enabled) return;
       if (link_field_timer) return;
       link_field_timer = setTimeout(() => {
         link_field_timer = null;
+        if (!enabled) return;
         enhance_draw_form_ui();
         sync_draw_form_links();
       }, 80);
@@ -3130,6 +3223,19 @@
     const value = target.value.trim();
     if (!value) return;
 
+    // 解決中に連続Enter・クリックされても、同じ名前を二重に
+    // 検索・作成しない。
+    if (
+      target.readOnly ||
+      target.getAttribute("aria-busy") === "true"
+    ) {
+      // 2回目のEnterを公式の送信処理へ渡すと、解決中でも別の
+      // 記事遷移・送信が走るため、ここで止める。
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      return;
+    }
+
     // ホバー内の引き入れ欄は、前景・後景の欄の自動処理を使う。
     const preview_panel = target.closest(".dlt-util-draw-ball");
     if (preview_panel) {
@@ -3216,6 +3322,14 @@
 
       if (!kno) throw new Error(`輪郭「${name}」を取得できませんでした`);
 
+      if (!enabled || !enabled_draw_form || !enabled_link_field) {
+        input.value = original;
+        input.readOnly = false;
+        input.removeAttribute("aria-busy");
+        input.style.opacity = "";
+        return;
+      }
+
       add_official_draw_form_chip(direction, kno, label || kno);
 
       if (created) {
@@ -3278,6 +3392,14 @@
 
       if (!kno) throw new Error(`輪郭「${name}」を取得できませんでした`);
 
+      if (!enabled || !enabled_hover || !enabled_link_field) {
+        input.value = original;
+        input.readOnly = false;
+        input.removeAttribute("aria-busy");
+        input.style.opacity = "";
+        return;
+      }
+
       const ae = get_delite_ae();
       if (!ae || !ae.KNEST) throw new Error("引き入れを初期化できません");
 
@@ -3293,6 +3415,14 @@
           }
         });
       });
+
+      if (!enabled || !enabled_hover) {
+        input.value = original;
+        input.readOnly = false;
+        input.removeAttribute("aria-busy");
+        input.style.opacity = "";
+        return;
+      }
 
       draw_ball_cache.clear();
       draw_ball_page_cache.clear();
@@ -3335,19 +3465,39 @@
 
   // 現在開いている一覧（待欄・前景一覧・後景一覧）の輪郭を知る。
   function current_view_outline() {
+    // 知番は A52F-2B11 のようにハイフンを含むことがある。
     const matched = location.pathname.match(
-      /^\/KNo\.([A-Za-z0-9]+)\/([A-Za-z0-9]+)\/?$/
+      /^\/KNo\.([A-Za-z0-9-]+)\/([A-Za-z0-9-]+)\/?$/
     );
     if (matched) {
       return { type: "memo", kno: `K#${matched[1]}/${matched[2]}` };
     }
 
     const params = new URLSearchParams(location.search);
+
+    // 待欄（?kw=...）も関係変更で件数・並びが変わるため同期対象にする。
+    const kw = params.get("kw");
+    if (kw !== null) {
+      return { type: "kw", knm: kw };
+    }
+
     const fg = params.get("fg");
     const bg = params.get("bg");
-    if (fg) return { type: "fg", kno: hash_kno(fg) };
-    if (bg) return { type: "bg", kno: hash_kno(bg) };
+    // ?fg=%26 / ?bg=%26 は全体の前景・後景一覧。
+    if (fg) {
+      if (fg === "&" || fg === "%26") return { type: "fg_all" };
+      return { type: "fg", kno: hash_kno(fg) };
+    }
+    if (bg) {
+      if (bg === "&" || bg === "%26") return { type: "bg_all" };
+      return { type: "bg", kno: hash_kno(bg) };
+    }
     return null;
+  }
+
+  function is_list_view() {
+    const params = new URLSearchParams(location.search);
+    return params.has("kw") || params.has("fg") || params.has("bg");
   }
 
   function hash_kno(value) {
@@ -3364,16 +3514,37 @@
   }
 
   let list_refresh_timer = null;
+  let list_sync_running = false;
+  let list_sync_pending = false;
 
   function schedule_current_list_refresh() {
     if (!enabled) return;
     if (list_refresh_timer) clearTimeout(list_refresh_timer);
     list_refresh_timer = setTimeout(() => {
       list_refresh_timer = null;
-      sync_current_list_from_server().catch(() => {});
+      run_current_list_sync().catch(() => {});
     }, 350);
     if (typeof list_refresh_timer.unref === "function") {
       list_refresh_timer.unref();
+    }
+  }
+
+  // 同期中に次の変更が入っても並行実行せず、終わってから1回だけ追いつく。
+  async function run_current_list_sync() {
+    if (!enabled) return;
+    if (list_sync_running) {
+      list_sync_pending = true;
+      return;
+    }
+
+    list_sync_running = true;
+    try {
+      do {
+        list_sync_pending = false;
+        await sync_current_list_from_server();
+      } while (list_sync_pending && enabled);
+    } finally {
+      list_sync_running = false;
     }
   }
 
@@ -3391,6 +3562,13 @@
       hit = fg_kno === view.kno;
     } else if (view.type === "bg") {
       hit = bg_kno === view.kno;
+    } else if (view.type === "fg_all") {
+      hit = !!fg_kno;
+    } else if (view.type === "bg_all") {
+      hit = !!bg_kno;
+    } else if (view.type === "kw") {
+      // 検索一覧は前景・後景の件数表示も変わるため、関係変更で更新する。
+      hit = true;
     }
     if (hit) schedule_current_list_refresh();
   }
@@ -3412,6 +3590,12 @@
       hit = fg_set.includes(view.kno);
     } else if (view.type === "bg") {
       hit = bg_set.includes(view.kno);
+    } else if (view.type === "fg_all") {
+      hit = fg_set.length > 0;
+    } else if (view.type === "bg_all") {
+      hit = bg_set.length > 0;
+    } else if (view.type === "kw") {
+      hit = true;
     }
     if (hit) schedule_current_list_refresh();
   }
@@ -3432,7 +3616,7 @@
   // 増えた輪郭を追加し、減った輪郭を取り除く。
   async function sync_current_list_from_server() {
     if (!enabled) return;
-    if (!/[?&](kw|fg|bg)=/.test(location.search)) return;
+    if (!is_list_view()) return;
 
     const ls = document.querySelector("#ls");
     if (!ls) return;
@@ -3448,6 +3632,7 @@
 
     // 追加読み込み済みのページも、それぞれのサーバーページと同期する。
     for (let i = 0; i < pages.length; i++) {
+      if (!enabled) return;
       const pg = pages[i];
       if (!pg.isConnected) continue;
 
@@ -3466,18 +3651,23 @@
         });
         if (!response.ok) continue;
         const html = await response.text();
+        if (!enabled) return;
         doc = new DOMParser().parseFromString(html, "text/html");
       } catch (error) {
         continue;
       }
+
+      if (!enabled) return;
 
       // 一覧フラグメントの構造がない応答では、一覧を変更しない。
       // （空の200応答で一覧を消してしまうのを防ぐ）
       if (!doc.querySelector("nav.pgr.top, #pgr_top")) continue;
 
       // 範囲外のページ。追加読み込み分は取り除く。
+      // 1ページ目が空の場合は、古いボールだけを取り除いて枠を残す。
       if (doc.querySelector(".msg")) {
         if (i > 0) remove_list_page(ae, pg);
+        else clear_list_page(ae, pg);
         continue;
       }
 
@@ -3539,6 +3729,48 @@
     pg.remove();
   }
 
+  function clear_list_page(ae, pg) {
+    for (const ball of [...pg.querySelectorAll(":scope > .bln")]) {
+      if (!list_ball_kno(ball)) continue;
+      unregister_list_ball(ae, ball);
+      ball.remove();
+    }
+  }
+
+  function create_list_ball_clone(server_ball) {
+    const clone = server_ball.cloneNode(true);
+    clone
+      .querySelectorAll("[id]")
+      .forEach((el) => el.removeAttribute("id"));
+    clone
+      .querySelectorAll("script, style")
+      .forEach((el) => el.remove());
+    return clone;
+  }
+
+  function update_list_ball(live_ball, server_ball) {
+    // 件数表示（(n +m)）と公開設定の選択状態をサーバーに合わせる。
+    const server_counts = [...server_ball.querySelectorAll(".cnt")];
+    const live_counts = [...live_ball.querySelectorAll(".cnt")];
+    if (server_counts.length === live_counts.length) {
+      server_counts.forEach((cnt, i) => {
+        if (live_counts[i].innerHTML !== cnt.innerHTML) {
+          live_counts[i].innerHTML = cnt.innerHTML;
+        }
+      });
+    }
+
+    const server_upubs = [...server_ball.querySelectorAll(".upub button")];
+    const live_upubs = [...live_ball.querySelectorAll(".upub button")];
+    if (server_upubs.length === live_upubs.length) {
+      server_upubs.forEach((button, i) => {
+        if (live_upubs[i].className !== button.className) {
+          live_upubs[i].className = button.className;
+        }
+      });
+    }
+  }
+
   function reconcile_list_page(ae, pg, doc) {
     const server_balls = [...doc.querySelectorAll(".bln")].filter(
       (ball) =>
@@ -3556,61 +3788,38 @@
       }
     }
 
-    // サーバーで増えた輪郭を、サーバーと同じ順序になる位置へ追加する。
+    // サーバーと同じ順序になるよう、既存ボールを更新・移動し、
+    // 足りないボールだけを追加する。
+    let cursor = pg.querySelector(":scope > nav.pgr.top");
+    let previous = null;
     for (let index = 0; index < server_balls.length; index++) {
       const kno = server_knos[index];
       if (!kno) continue;
-      if (
-        pg.querySelector(
-          `:scope > .bln article.mg.oln[data-kno="${kno}"]`
-        )
-      ) {
-        continue;
-      }
 
-      const clone = server_balls[index].cloneNode(true);
-      clone
-        .querySelectorAll("[id]")
-        .forEach((el) => el.removeAttribute("id"));
-      clone
-        .querySelectorAll("script, style")
-        .forEach((el) => el.remove());
-
-      let anchor = null;
-      let place_after = false;
-      for (let i = index - 1; i >= 0 && !anchor; i--) {
-        const prev = server_knos[i];
-        if (!prev) continue;
-        const live = pg.querySelector(
-          `:scope > .bln article.mg.oln[data-kno="${prev}"]`
-        );
-        if (live && live.closest(".bln")) {
-          anchor = live.closest(".bln");
-          place_after = true;
-        }
-      }
-      for (let i = index + 1; i < server_knos.length && !anchor; i++) {
-        const next = server_knos[i];
-        if (!next) continue;
-        const live = pg.querySelector(
-          `:scope > .bln article.mg.oln[data-kno="${next}"]`
-        );
-        if (live && live.closest(".bln")) {
-          anchor = live.closest(".bln");
-          place_after = false;
-        }
-      }
-
-      if (anchor) {
-        if (place_after) anchor.after(clone);
-        else anchor.before(clone);
+      const live_article = pg.querySelector(
+        `:scope > .bln article.mg.oln[data-kno="${kno}"]`
+      );
+      const live_ball = live_article ? live_article.closest(".bln") : null;
+      let ball = live_ball;
+      if (ball) {
+        update_list_ball(ball, server_balls[index]);
       } else {
-        const top = pg.querySelector(":scope > nav.pgr.top");
-        if (top) top.after(clone);
-        else pg.prepend(clone);
+        ball = create_list_ball_clone(server_balls[index]);
       }
 
-      init_current_list_ball(clone);
+      const expected = previous
+        ? previous.nextElementSibling
+        : cursor
+        ? cursor.nextElementSibling
+        : pg.firstElementChild;
+      if (ball !== expected) {
+        if (previous) previous.after(ball);
+        else if (cursor) cursor.after(ball);
+        else pg.prepend(ball);
+      }
+
+      if (!live_ball) init_current_list_ball(ball);
+      previous = ball;
     }
   }
 
@@ -3633,10 +3842,26 @@
       for (const cls of ["upd", "prv", "nxt", "lst", "fst", "pn", "drw"]) {
         const server_link = server_pager.querySelector(`a.${cls}`);
         const live_link = live_pager.querySelector(`a.${cls}`);
-        if (server_link && live_link && server_link.hasAttribute("href")) {
-          live_link.setAttribute("href", server_link.getAttribute("href"));
+        if (server_link && live_link) {
+          if (server_link.hasAttribute("href")) {
+            live_link.setAttribute("href", server_link.getAttribute("href"));
+          } else {
+            live_link.removeAttribute("href");
+          }
+        } else if (!server_link && live_link) {
+          // サーバー側に存在しないページャーリンクは残さない。
+          live_link.remove();
         }
       }
+    }
+
+    // サーバー応答に無いページャーは取り除く。
+    for (const live_pager of live_pagers) {
+      const is_top = live_pager.classList.contains("top");
+      const exists = server_pagers.some((pager) =>
+        pager.classList.contains(is_top ? "top" : "btm")
+      );
+      if (!exists) live_pager.remove();
     }
 
     const cnt = doc.querySelector(".pgr .cnt");
@@ -3713,6 +3938,8 @@
 
   function add_official_draw_form_chip(direction, kno, label, b_save = true) {
     if (!enabled || !enabled_draw_form) return;
+    // 描出成功後のクリア状態を解除し、追加したチップを保存対象に戻す。
+    draw_form_links_cleared = false;
     const ae = get_delite_ae();
     if (!ae || !ae.DG || !ae.DG.main || !ae.DG.main.own_oln_new) {
       throw new Error("描出フォームを初期化できません");
@@ -3768,7 +3995,7 @@
     const zone = drw.querySelector(`.${direction}`);
     if (!zone) return false;
     return Array.from(
-      zone.querySelectorAll(":scope > .oln.ikon[data-kno]")
+      zone.querySelectorAll(".oln.ikon[data-kno]")
     ).some((chip) => chip.dataset.kno === kno);
   }
 
@@ -3778,10 +4005,12 @@
     const zone = drw.querySelector(`.${direction}`);
     if (!zone) return;
     const chip = Array.from(
-      zone.querySelectorAll(":scope > .oln.ikon[data-kno]")
+      zone.querySelectorAll(".oln.ikon[data-kno]")
     ).find((el) => el.dataset.kno === kno);
     if (!chip) return;
 
+    // チップを消したら、クリア済みでも次の保存を有効に戻す。
+    draw_form_links_cleared = false;
     chip.remove();
     const ae = get_delite_ae();
     const bln = ae?.DG?.main?.own_oln_new?.bln();
@@ -3819,7 +4048,7 @@
     const zone = drw.querySelector(`.${direction}`);
     if (!zone) return [];
     return Array.from(
-      zone.querySelectorAll(":scope > .oln.ikon[data-kno]")
+      zone.querySelectorAll(".oln.ikon[data-kno]")
     )
       .map((chip) => ({
         kno: chip.dataset.kno,
@@ -3912,6 +4141,8 @@
     if (restored_drw !== drw) {
       restored_drw = drw;
       draw_form_restored = false;
+      draw_form_links_cleared = false;
+      last_saved_draw_links = "";
     }
 
     if (!draw_form_restored) {
@@ -3969,12 +4200,14 @@
     if (!zone) return;
     if (!enabled || !enabled_draw_form) return;
 
+    // 拡張機能が解釈できるデータだけを処理し、未知のデータは
+    // 公式のドロップ処理へそのまま渡す。
+    const data = read_draw_form_drag_data(event.dataTransfer);
+    if (!data || !data.kno) return;
+
     event.preventDefault();
     event.stopPropagation();
     zone.classList.remove("hl");
-
-    const data = read_draw_form_drag_data(event.dataTransfer);
-    if (!data || !data.kno) return;
 
     const direction = zone.classList.contains("bg") ? "bg" : "fg";
     try {
@@ -4145,7 +4378,7 @@
 
     const original = ae.DG.new_elm_ikon;
     ae.DG.new_elm_ikon = function (oln) {
-      if (!enabled) return original.call(this, oln);
+      if (!enabled || !enabled_draw_form) return original.call(this, oln);
       const self = this;
       let current = null;
       try {
@@ -4354,9 +4587,9 @@
     const ego = normalize_ego(get_current_ego());
     try {
       const value = localStorage.getItem(`Aejs_DG_upub__${ego}`);
-      return value === "14" ? "14" : "0";
+      return value === "0" ? "0" : "14";
     } catch (error) {
-      return "0";
+      return "14";
     }
   }
 
