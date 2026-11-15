@@ -882,6 +882,17 @@
     document.addEventListener("dragleave", handle_draw_form_drag_leave, true);
     document.addEventListener("drop", handle_draw_form_drop, true);
     document.addEventListener("mouseover", handle_ball_chip_hover, true);
+    document.addEventListener("touchstart", handle_touch_start, {
+      capture: true,
+      passive: true,
+    });
+    document.addEventListener("touchmove", handle_touch_move, {
+      capture: true,
+      passive: true,
+    });
+    document.addEventListener("touchend", handle_touch_end, true);
+    document.addEventListener("touchcancel", handle_touch_cancel, true);
+    document.addEventListener("click", handle_touch_click, true);
     document.addEventListener("click", prepare_official_preview_action, true);
     document.addEventListener("click", handle_ball_preview_action_click, true);
     window.addEventListener("scroll", handle_draw_ball_viewport_change, true);
@@ -951,11 +962,38 @@
     input.focus();
   }
 
-  function handle_ball_chip_hover(event) {
-    if (!enabled || !enabled_hover) return;
+  let touch_hover_target = null;
+  let touch_pending = null;
+  let touch_pending_timer = null;
 
-    const target = event.target;
-    if (!(target instanceof Element)) return;
+  function is_touch_mode() {
+    const ae = get_delite_ae();
+    try {
+      if (ae && typeof ae.b_tch === "function" && ae.b_tch()) {
+        return true;
+      }
+    } catch (error) {
+      // 公式判定が使えなくてもフォールバックする
+    }
+    return "ontouchstart" in window || navigator.maxTouchPoints > 0;
+  }
+
+  function find_hover_element(target) {
+    if (!(target instanceof Element)) return null;
+    const chip = target.closest(".oln.ikon[data-kno]");
+    if (chip && !chip.closest(".bln.mini")) {
+      return { type: "chip", el: chip };
+    }
+    const plain = resolve_plain_preview_target(target);
+    if (plain) {
+      return { type: "plain", el: plain.el || target, plain };
+    }
+    return null;
+  }
+
+  function open_hover_for_target(target, from_touch = false) {
+    if (!enabled || !enabled_hover) return false;
+    if (!(target instanceof Element)) return false;
 
     const chip = target.closest(".oln.ikon[data-kno]");
     if (chip && !chip.closest(".bln.mini")) {
@@ -965,37 +1003,54 @@
       chip.classList.add("lck_shw_mini");
       hide_official_mini();
       open_ball_preview_for_chip(chip);
-      return;
+      return true;
     }
 
     const plain = resolve_plain_preview_target(target);
-    if (plain) {
-      cancel_draw_ball_close();
-      cancel_draw_ball_child_close();
-      target.classList.add("lck_shw_mini");
-      if (plain.el) plain.el.classList.add("lck_shw_mini");
-      hide_official_mini();
+    if (!plain) return false;
 
-      if (plain.item) {
+    cancel_draw_ball_close();
+    cancel_draw_ball_child_close();
+    target.classList.add("lck_shw_mini");
+    if (plain.el) plain.el.classList.add("lck_shw_mini");
+    hide_official_mini();
+    if (from_touch) touch_hover_target = plain.el || target;
+
+    if (plain.item) {
+      open_plain_preview(
+        plain.el || target,
+        plain_preview_context(plain, plain.item)
+      );
+    } else if (plain.name) {
+      resolve_plain_link_kno(plain).then((kno) => {
+        if (!kno) return;
+        if (!plain.el || !plain.el.isConnected) return;
+        if (
+          plain.el !== touch_hover_target &&
+          !plain.el.matches(":hover")
+        ) {
+          return;
+        }
+        const panel = plain.el.closest(".dlt-util-draw-ball");
+        if (panel && panel.dataset.dltUtilItem === kno) return;
         open_plain_preview(
-          plain.el || target,
-          plain_preview_context(plain, plain.item)
+          plain.el,
+          plain_preview_context(plain, kno)
         );
-      } else if (plain.name) {
-        resolve_plain_link_kno(plain).then((kno) => {
-          if (!kno) return;
-          if (!plain.el || !plain.el.isConnected) return;
-          if (!plain.el.matches(":hover")) return;
-          const panel = plain.el.closest(".dlt-util-draw-ball");
-          if (panel && panel.dataset.dltUtilItem === kno) return;
-          open_plain_preview(
-            plain.el,
-            plain_preview_context(plain, kno)
-          );
-        });
-      }
-      return;
+      });
     }
+    return true;
+  }
+
+  function handle_ball_chip_hover(event) {
+    if (!enabled || !enabled_hover) return;
+    // タッチ端末では公式UIと同じくタップ／クリックで開く。
+    if (is_touch_mode()) return;
+
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+
+    if (open_hover_for_target(target)) return;
 
     const panel = target.closest(".dlt-util-draw-ball");
     if (panel) {
@@ -1012,6 +1067,100 @@
     if (draw_ball_panels.length) {
       cancel_draw_ball_child_close();
       schedule_draw_ball_close();
+    }
+  }
+
+  function clear_touch_pending() {
+    if (touch_pending_timer) {
+      clearTimeout(touch_pending_timer);
+      touch_pending_timer = null;
+    }
+    touch_pending = null;
+  }
+
+  function handle_touch_start(event) {
+    if (!is_touch_mode() || !enabled || !enabled_hover) return;
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+
+    touch_hover_target = null;
+    const found = find_hover_element(target);
+    if (!found) {
+      clear_touch_pending();
+      return;
+    }
+
+    const touch =
+      (event.touches && event.touches[0]) ||
+      (event.changedTouches && event.changedTouches[0]);
+    if (!touch) return;
+
+    touch_pending = {
+      target,
+      found,
+      x: touch.clientX,
+      y: touch.clientY,
+      started: Date.now(),
+    };
+    if (touch_pending_timer) clearTimeout(touch_pending_timer);
+    touch_pending_timer = setTimeout(() => {
+      touch_pending_timer = null;
+      touch_pending = null;
+    }, 1000);
+  }
+
+  function handle_touch_move(event) {
+    if (!touch_pending) return;
+    const touch = event.touches && event.touches[0];
+    if (!touch) return;
+    if (
+      Math.abs(touch.clientX - touch_pending.x) > 10 ||
+      Math.abs(touch.clientY - touch_pending.y) > 10
+    ) {
+      clear_touch_pending();
+    }
+  }
+
+  function handle_touch_end(event) {
+    if (!is_touch_mode() || !enabled || !enabled_hover) return;
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+
+    const pending = touch_pending;
+    clear_touch_pending();
+
+    if (pending && pending.target && pending.target.isConnected) {
+      // 公式UIと同じく、タップで吹き描きを開き、リンク遷移は止める。
+      if (open_hover_for_target(pending.target, true)) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+    }
+
+    // 吹き描きの外側をタップしたら閉じる。
+    if (target.closest(".dlt-util-draw-ball")) return;
+    if (find_hover_element(target)) return;
+    if (draw_ball_panels.length) {
+      touch_hover_target = null;
+      close_draw_ball();
+    }
+  }
+
+  function handle_touch_cancel() {
+    clear_touch_pending();
+  }
+
+  function handle_touch_click(event) {
+    if (!is_touch_mode() || !enabled || !enabled_hover) return;
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+
+    // click が後から発生するブラウザでも、タップと同じ動作にする。
+    if (!find_hover_element(target)) return;
+    if (open_hover_for_target(target, true)) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
     }
   }
 
