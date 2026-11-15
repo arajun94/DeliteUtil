@@ -1020,8 +1020,8 @@
     if (chip && !chip.closest(".bln.mini")) {
       cancel_draw_ball_close();
       cancel_draw_ball_child_close();
-      target.classList.add("lck_shw_mini");
-      chip.classList.add("lck_shw_mini");
+      target.classList.add("lck_shw_mini", "dlt-util-hl");
+      chip.classList.add("lck_shw_mini", "dlt-util-hl");
       hide_official_mini();
       if (from_touch) {
         touch_hover_target = chip;
@@ -1037,8 +1037,8 @@
 
     cancel_draw_ball_close();
     cancel_draw_ball_child_close();
-    target.classList.add("lck_shw_mini");
-    if (plain.el) plain.el.classList.add("lck_shw_mini");
+    target.classList.add("lck_shw_mini", "dlt-util-hl");
+    if (plain.el) plain.el.classList.add("lck_shw_mini", "dlt-util-hl");
     hide_official_mini();
     if (from_touch) {
       touch_hover_target = plain.el || target;
@@ -1048,9 +1048,11 @@
 
     const clear_pending_plain = () => {
       if (target instanceof Element) {
-        target.classList.remove("lck_shw_mini");
+        target.classList.remove("lck_shw_mini", "dlt-util-hl");
       }
-      if (plain.el) plain.el.classList.remove("lck_shw_mini");
+      if (plain.el) {
+        plain.el.classList.remove("lck_shw_mini", "dlt-util-hl");
+      }
       if (touch_hover_target === (plain.el || target)) {
         touch_hover_target = null;
       }
@@ -1373,21 +1375,33 @@
     if (!(target instanceof Element)) return null;
     const knob = target.closest(".knob");
     if (!knob) return null;
+
+    // スマホでは、吹き描きを開いた後の2回目の { } タップを拡張機能側で
+    // コピーする。PCは公式の .knob 処理に任せる。
+    const chip = knob.closest(".oln.ikon[data-kno]");
+    if (chip && !chip.closest(".bln.mini")) {
+      if (!is_touch_mode()) return null;
+      if (!draw_ball_panels.some((panel) => panel.el === chip)) return null;
+      return {
+        kind: "chip",
+        knob,
+        chip,
+        ikon: chip,
+        article: chip.closest("article.mg.oln[data-kno]"),
+      };
+    }
+
     // ページ本来の見出しは公式UIがコピーを処理するため、拡張機能の
     // 吹き描き内（複製したボール）の見出しだけを扱う。
     if (!knob.closest(".dlt-util-draw-ball")) return null;
     const ikon = knob.closest(".ikon");
     if (!ikon) return null;
-    // チップの輪符は公式UIではミニ表示の対象なので、知名の見出しだけを扱う。
-    if (ikon.classList.contains("oln") || ikon.closest(".oln.ikon")) {
-      return null;
-    }
     if (ikon.closest(".bln.mini")) return null;
     const article = ikon.closest("article.mg.oln[data-kno]");
     if (!article) return null;
     // 描写内の輪括ではなく、記事の知名見出しだけを対象にする。
     if (article.querySelector(":scope > .ikon") !== ikon) return null;
-    return { knob, ikon, article };
+    return { kind: "heading", knob, ikon, article };
   }
 
   function copy_ikon_text(found) {
@@ -1406,55 +1420,108 @@
     }
 
     // 公式の「クリックでコピー」と同じく、知番は省略せず全体をコピーする。
-    const kno = found.article.dataset.kno || "";
+    let kno =
+      found.kind === "chip"
+        ? found.chip.dataset.kno || ""
+        : found.article.dataset.kno || "";
+    if (kno.startsWith("K#/") && found.article) {
+      const ego = found.article.dataset.kno.match(/^K#([^/]+)\//);
+      if (ego) kno = `K#${ego[1]}/${kno.slice(3)}`;
+    }
 
+    const target = found.kind === "chip" ? found.chip : found.article;
     const read_only =
       document.body.classList.contains("ro") ||
-      !!found.article.closest(".ro");
+      !!target.closest(".ro");
     const open = read_only ? "[" : "{";
     const close = read_only ? "]" : "}";
     return `${open}${name}${kno ? ` ${kno}` : ""}${close}`;
   }
 
   function copy_text_to_clipboard(text, done) {
+    let settled = false;
+    const finish = (ok) => {
+      if (settled) return;
+      settled = true;
+      done(ok);
+    };
+
+    // スマホでは公式の #kw 入力経由のコピーが不安定なことがあるため、
+    // 画面内に一時 textarea を置いて execCommand を先に試す。
+    let textarea = null;
+    try {
+      textarea = document.createElement("textarea");
+      textarea.value = text;
+      textarea.setAttribute("readonly", "");
+      textarea.style.position = "fixed";
+      textarea.style.top = "0";
+      textarea.style.left = "0";
+      textarea.style.width = "10em";
+      textarea.style.height = "2em";
+      textarea.style.opacity = "0.01";
+      textarea.style.zIndex = "100000";
+      textarea.style.fontSize = "16px";
+      document.body.appendChild(textarea);
+      try {
+        textarea.focus({ preventScroll: true });
+      } catch (error) {
+        textarea.focus();
+      }
+      textarea.select();
+      textarea.setSelectionRange(0, text.length);
+      const ok = document.execCommand("copy");
+      textarea.remove();
+      textarea = null;
+      if (ok) {
+        finish(true);
+        // execCommand が true でも実際にはコピーされない環境があるため、
+        // Clipboard API でも同じ内容を書き込んでおく。
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).catch(() => {});
+          }
+        } catch (error) {
+          // 失敗しても execCommand の結果を優先する
+        }
+        return;
+      }
+    } catch (error) {
+      if (textarea) textarea.remove();
+    }
+
+    // クリップボードAPIが使える場合は、ユーザー操作中の同期的な呼び出しを
+    // 優先する。許可されない環境では公式コピーへフォールバックする。
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard
+        .writeText(text)
+        .then(() => finish(true))
+        .catch(() => {
+          const ae = get_delite_ae();
+          if (ae && ae.cbd && typeof ae.cbd.cp === "function") {
+            try {
+              ae.cbd.cp(text);
+              finish(true);
+              return;
+            } catch (error) {
+              // コピー失敗として扱う
+            }
+          }
+          finish(false);
+        });
+      return;
+    }
+
     const ae = get_delite_ae();
     if (ae && ae.cbd && typeof ae.cbd.cp === "function") {
       try {
         ae.cbd.cp(text);
-        done(true);
+        finish(true);
         return;
       } catch (error) {
-        // 公式コピーが使えなければフォールバックする
+        // コピー失敗として扱う
       }
     }
-
-    try {
-      const textarea = document.createElement("textarea");
-      textarea.value = text;
-      textarea.setAttribute("readonly", "");
-      textarea.style.position = "fixed";
-      textarea.style.left = "-9999px";
-      textarea.style.top = "0";
-      document.body.appendChild(textarea);
-      textarea.select();
-      const ok = document.execCommand("copy");
-      textarea.remove();
-      if (ok) {
-        done(true);
-        return;
-      }
-    } catch (error) {
-      // クリップボードAPIへフォールバックする
-    }
-
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard
-        .writeText(text)
-        .then(() => done(true))
-        .catch(() => done(false));
-      return;
-    }
-    done(false);
+    finish(false);
   }
 
   function ensure_copy_tip() {
@@ -1540,6 +1607,17 @@
       } catch (error) {
         // 強調表示ができなくてもコピーは完了している
       }
+      // 公式スマホ版と同じく、コピー後に選択状態を解除する。
+      if (ok && found.kind === "chip" && is_touch_mode()) {
+        try {
+          const ae = get_delite_ae();
+          if (ae && ae.DG && typeof ae.DG.usel === "function") {
+            ae.DG.usel();
+          }
+        } catch (error) {
+          // 選択解除できなくてもコピーは完了している
+        }
+      }
     });
   }
 
@@ -1579,6 +1657,12 @@
         z-index: 100000 !important;
         pointer-events: none !important;
       }
+      .oln.ikon.dlt-util-hl .knm,
+      .oln.ikon.dlt-util-hl .knm *,
+      a.dlt-util-hl {
+        background-color: rgba(255, 239, 170, 0.5) !important;
+        color: #333 !important;
+      }
       .dlt-util-copy-tip {
         position: fixed;
         z-index: 100000;
@@ -1607,8 +1691,8 @@
 
   function release_hover_locks() {
     document
-      .querySelectorAll(".lck_shw_mini")
-      .forEach((el) => el.classList.remove("lck_shw_mini"));
+      .querySelectorAll(".lck_shw_mini, .dlt-util-hl")
+      .forEach((el) => el.classList.remove("lck_shw_mini", "dlt-util-hl"));
   }
 
   function hide_official_mini() {
@@ -2028,10 +2112,14 @@
     ) {
       return;
     }
-    panel.el.classList.remove("mini_b", "lck_shw_mini");
+    panel.el.classList.remove(
+      "mini_b",
+      "lck_shw_mini",
+      "dlt-util-hl"
+    );
     panel.el
-      .querySelectorAll(".lck_shw_mini")
-      .forEach((el) => el.classList.remove("lck_shw_mini"));
+      .querySelectorAll(".lck_shw_mini, .dlt-util-hl")
+      .forEach((el) => el.classList.remove("lck_shw_mini", "dlt-util-hl"));
   }
 
   function close_panels_from_depth(depth) {
@@ -2082,7 +2170,9 @@
 
     const record = { depth, el: chip, layer, context };
     draw_ball_panels.push(record);
-    if (chip instanceof Element) chip.classList.add("mini_b");
+    if (chip instanceof Element) {
+      chip.classList.add("mini_b", "dlt-util-hl");
+    }
     position_panel(
       layer,
       chip.getBoundingClientRect(),
