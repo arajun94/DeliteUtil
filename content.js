@@ -1175,6 +1175,14 @@
     // 新しいタップでは解除し、2回目の { } タップを公式コピーへ渡す。
     last_touch_open_at = 0;
     last_touch_open_el = null;
+
+    // 「描出なし」と分かっているリンクは、タップ開始時には hover 用の
+    // pending を作らない。移動は handle_touch_end で行う。
+    if (is_no_outline_link(target)) {
+      clear_touch_pending();
+      return;
+    }
+
     const found = find_hover_element(target);
     if (!found) {
       clear_touch_pending();
@@ -1216,6 +1224,19 @@
     if (!is_touch_mode() || !enabled || !enabled_hover) return;
     const target = event.target;
     if (!(target instanceof Element)) return;
+
+    // 一度「描出なし」と判定したリンクは、公式UIと同じく2回目の
+    // タップで検索・新規描出画面へ移動する。
+    if (is_no_outline_link(target)) {
+      const link = target.closest("a.oln_unk, a.oln");
+      const href = link && link.getAttribute("href");
+      if (href) {
+        event.preventDefault();
+        event.stopPropagation();
+        location.assign(href);
+      }
+      return;
+    }
 
     const pending = touch_pending;
     clear_touch_pending();
@@ -1276,6 +1297,8 @@
     if (!is_touch_mode() || !enabled || !enabled_hover) return;
     const target = event.target;
     if (!(target instanceof Element)) return;
+
+    if (is_no_outline_link(target)) return;
 
     // click が後から発生するブラウザでも、タップと同じ動作にする。
     const hover = find_hover_element(target);
@@ -1851,6 +1874,19 @@
 
   let plain_status_tip_at = 0;
   let plain_status_tip_el = null;
+  const plain_link_no_outline = new WeakSet();
+
+  function mark_plain_link_no_outline(target) {
+    if (!(target instanceof Element)) return;
+    const link = target.closest("a.oln_unk, a.oln");
+    if (link) plain_link_no_outline.add(link);
+  }
+
+  function is_no_outline_link(target) {
+    if (!(target instanceof Element)) return false;
+    const link = target.closest("a.oln_unk, a.oln");
+    return !!(link && plain_link_no_outline.has(link));
+  }
 
   function show_plain_link_status(target, message) {
     if (!(target instanceof Element) || !target.isConnected) return;
@@ -1927,6 +1963,7 @@
               404: "描出なし",
             };
             if (status_messages[stt]) {
+              if (stt === 404) mark_plain_link_no_outline(target.el);
               show_plain_link_status(target.el, status_messages[stt]);
               resolve(null);
               return;
