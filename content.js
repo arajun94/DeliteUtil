@@ -36,6 +36,14 @@
   let enabled_draw_form = load_flag(DRAW_FORM_STORAGE_KEY);
   let enabled_hover = load_flag(HOVER_STORAGE_KEY);
   let enabled_warn_duplicate = load_flag(WARN_DUPLICATE_STORAGE_KEY);
+  // 起動直後の bridge メッセージでも参照できるよう、UI状態は先に初期化する。
+  let copy_tip_el = null;
+  let copy_tip_hide_timer = null;
+  let copy_tip_locked = false;
+  let plain_status_tip_at = 0;
+  let plain_status_tip_el = null;
+  let plain_status_highlight_el = null;
+  const plain_link_no_outline = new WeakSet();
   let delete_ui_started = false;
   let delete_ui_timer = null;
   let link_field_ui_started = false;
@@ -73,11 +81,27 @@
 
   function set_state(data) {
     if (typeof data.enabled === "boolean") {
+      const was_enabled = enabled;
       enabled = data.enabled;
       persist_flag(ENABLED_STORAGE_KEY, enabled);
       if (!enabled) {
-        close_draw_ball();
-        release_hover_locks();
+        try {
+          close_draw_ball();
+          release_hover_locks();
+        } catch (error) {
+          // 後片付けが一部失敗しても拡張UIを残さない
+        }
+        try {
+          remove_copy_tip();
+        } catch (error) {
+          const el = document.getElementById("dlt-util-copy-tip");
+          if (el) el.remove();
+        }
+        remove_draw_ball_style();
+        remove_delete_ui();
+      } else if (!was_enabled) {
+        ensure_draw_ball_style();
+        install_delete_buttons();
       }
       enhance_draw_form_ui();
     }
@@ -913,7 +937,7 @@
       if (draw_ball_panels.length) close_draw_ball();
     });
 
-    ensure_draw_ball_style();
+    if (enabled) ensure_draw_ball_style();
     enhance_draw_form_ui();
     sync_draw_form_links();
 
@@ -1427,10 +1451,6 @@
     open_ball_preview(target, depth, context);
   }
 
-  let copy_tip_el = null;
-  let copy_tip_hide_timer = null;
-  let copy_tip_locked = false;
-
   function find_copy_target(target) {
     if (!(target instanceof Element)) return null;
     const knob = target.closest(".knob");
@@ -1749,6 +1769,28 @@
     );
   }
 
+  function remove_draw_ball_style() {
+    const style = document.getElementById("dlt-util-draw-ball-style");
+    if (style) style.remove();
+    const ae = get_delite_ae();
+    if (ae && ae.tip) {
+      try {
+        if (typeof ae.tip.ulck === "function") ae.tip.ulck();
+        if (typeof ae.tip.hid === "function") ae.tip.hid();
+      } catch (error) {
+        // 公式チップを閉じられなくても続ける
+      }
+    }
+  }
+
+  function remove_copy_tip() {
+    hide_copy_tip(true);
+    if (copy_tip_el) {
+      copy_tip_el.remove();
+      copy_tip_el = null;
+    }
+  }
+
   function release_hover_locks() {
     clear_plain_status_highlight();
     document
@@ -1909,11 +1951,6 @@
       el: target.el,
     };
   }
-
-  let plain_status_tip_at = 0;
-  let plain_status_tip_el = null;
-  let plain_status_highlight_el = null;
-  const plain_link_no_outline = new WeakSet();
 
   function clear_plain_status_highlight() {
     const el = plain_status_highlight_el;
@@ -3752,11 +3789,7 @@
   function handle_draw_form_drag_over(event) {
     const zone = event.target.closest("#drw .fg, #drw .bg");
     if (!zone) return;
-    if (!enabled || !enabled_draw_form) {
-      event.preventDefault();
-      event.stopPropagation();
-      return;
-    }
+    if (!enabled || !enabled_draw_form) return;
     event.preventDefault();
     event.stopPropagation();
     if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
@@ -3774,11 +3807,7 @@
   function handle_draw_form_drop(event) {
     const zone = event.target.closest("#drw .fg, #drw .bg");
     if (!zone) return;
-    if (!enabled || !enabled_draw_form) {
-      event.preventDefault();
-      event.stopPropagation();
-      return;
-    }
+    if (!enabled || !enabled_draw_form) return;
 
     event.preventDefault();
     event.stopPropagation();
@@ -3906,7 +3935,9 @@
       ae.KNEST[name] = function (fg, bg, cb) {
         return original.call(this, fg, bg, (res, stt) => {
           try {
-            if (stt === 200) note_relation_change(ae, fg, bg);
+            if (enabled && stt === 200) {
+              note_relation_change(ae, fg, bg);
+            }
           } catch (error) {
             // 一覧を更新できなくても公式処理は続ける
           }
@@ -3920,7 +3951,9 @@
       ae.KNEST.drg_in_pl = function (fgs, bgs, cb) {
         return original_pl.call(this, fgs, bgs, (res, stt) => {
           try {
-            if (stt === 200) note_relation_change_pl(ae, fgs, bgs);
+            if (enabled && stt === 200) {
+              note_relation_change_pl(ae, fgs, bgs);
+            }
           } catch (error) {
             // 一覧を更新できなくても公式処理は続ける
           }
@@ -3952,6 +3985,7 @@
 
     const original = ae.DG.new_elm_ikon;
     ae.DG.new_elm_ikon = function (oln) {
+      if (!enabled) return original.call(this, oln);
       const self = this;
       let current = null;
       try {
@@ -4140,7 +4174,19 @@
     alert(`引き入れできませんでした: ${message}`);
   }
 
+  function remove_delete_ui() {
+    document
+      .querySelectorAll(".dlt-util-delete")
+      .forEach((button) => button.remove());
+    const style = document.getElementById("dlt-util-delete-style");
+    if (style) style.remove();
+  }
+
   function install_delete_buttons() {
+    if (!enabled) {
+      remove_delete_ui();
+      return;
+    }
     const ego = normalize_ego(get_current_ego());
     if (!ego) return;
 
