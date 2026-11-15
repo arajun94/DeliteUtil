@@ -1592,19 +1592,10 @@
       if (ae && ae.bln && ae.bln.mini && ae.bln.mini.b_shw()) {
         ae.bln.mini.hid();
       }
-      if (ae && ae.tip) {
-        // 「クリックでコピー」と、ロック中の「コピー完了」は残す。
-        // それ以外の公式チップ（一覧案内など）は吹き描きに重ねない。
-        const tip_el = document.getElementById("tip");
-        const tip_text = ((tip_el && tip_el.textContent) || "").trim();
-        const keep_tip =
-          tip_text === "クリックでコピー" || ae.tip.own_b_lck === true;
-        if (!keep_tip && typeof ae.tip.hid === "function") {
-          ae.tip.hid();
-        }
-      }
+      // 公式チップ（ツールチップ）は消さず、公式の輪郭ホバー表示だけを
+      // 抑止する。コピー案内や一覧案内も公式UIの表示に任せる。
     } catch (error) {
-      // 公式ミニ・チップが無い状態でも処理を続ける
+      // 公式ミニが無い状態でも処理を続ける
     }
   }
 
