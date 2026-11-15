@@ -1920,9 +1920,14 @@
           undefined,
           undefined,
           (res, stt) => {
-            if (stt === 300) {
-              // 公式ミニと同じく、同名の輪郭が複数あることを知らせる。
-              show_plain_link_status(target.el, "複数描出あり");
+            // 公式ミニの fn_shw と同じエラー表示にする。
+            const status_messages = {
+              300: "複数描出あり",
+              403: "権限なし",
+              404: "描出なし",
+            };
+            if (status_messages[stt]) {
+              show_plain_link_status(target.el, status_messages[stt]);
               resolve(null);
               return;
             }
