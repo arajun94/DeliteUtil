@@ -1182,26 +1182,17 @@
     let ball = null;
     let elm = null;
 
+    // 知名（記事見出し）は対象外。描写内リンクだけを吹き描きにする。
     const link = target.closest("a.oln:not(.ikon), a.oln_unk:not(.ikon)");
-    if (link) {
-      if (link.closest(".bln.mini")) return null;
-      elm = link;
-      item = link.dataset.kno || null;
-      name = link.dataset.src || null;
-      if (!item && !name) return null;
-      ball = link.closest(".bln");
-    } else {
-      const heading = target.closest("article.mg.oln > .ikon");
-      if (!heading || heading.closest(".bln.mini")) return null;
-      const article = heading.closest("article.mg.oln");
-      if (!article) return null;
-      elm = heading;
-      item = article.dataset.kno || null;
-      if (!item) return null;
-      ball = heading.closest(".bln");
-    }
+    if (!link) return null;
+    if (link.closest(".bln.mini")) return null;
+    elm = link;
+    item = link.dataset.kno || null;
+    name = link.dataset.src || null;
+    if (!item && !name) return null;
+    ball = link.closest(".bln");
 
-    // 吹き描き自身の見出し・同じ輪郭へのリンクでは重ねない。
+    // 吹き描き自身の同じ輪郭へのリンクでは重ねない。
     const panel = target.closest(".dlt-util-draw-ball");
     if (panel && item && panel.dataset.dltUtilItem === item) return null;
 
@@ -1214,8 +1205,8 @@
       name,
       base: (base_article && base_article.dataset.kno) || null,
       orientation,
-      // 描写内リンクはリンクの下に出す。見出しは従来の向きに従う。
-      placement: link ? "below" : preview_placement(orientation, "fg"),
+      // 描写内リンクはリンクの下に出す。
+      placement: "below",
     };
   }
 
