@@ -998,6 +998,13 @@
     return null;
   }
 
+  function is_chip_brace_target(target) {
+    if (!(target instanceof Element)) return false;
+    const knob = target.closest(".knob");
+    if (!knob) return false;
+    return !!knob.closest(".oln.ikon[data-kno]");
+  }
+
   function open_hover_for_target(target, from_touch = false) {
     if (!enabled || !enabled_hover) return false;
     if (!(target instanceof Element)) return false;
@@ -1138,6 +1145,10 @@
     if (!(target instanceof Element)) return;
 
     touch_hover_target = null;
+    // 直前のタップで開いた吹き描きの合成 click だけを抑止する。
+    // 新しいタップでは解除し、2回目の { } タップを公式コピーへ渡す。
+    last_touch_open_at = 0;
+    last_touch_open_el = null;
     const found = find_hover_element(target);
     if (!found) {
       clear_touch_pending();
@@ -1189,6 +1200,11 @@
         pending.found,
         pending.target
       );
+      if (existing && is_chip_brace_target(pending.target)) {
+        // 前景・後景チップの { } は、公式UIと同じく2回目のタップで
+        // 公式の .knob クリック処理（輪符コピー）に任せる。
+        return;
+      }
       if (existing) {
         const destination = touch_hover_destination(
           pending.found,
@@ -1251,6 +1267,10 @@
       }
 
       const existing = panel_for_hover_element(hover, target);
+      if (existing && is_chip_brace_target(target)) {
+        // 公式の .knob クリック処理（輪符コピー）へ渡す。
+        return;
+      }
       if (existing) {
         const destination = touch_hover_destination(hover, target);
         if (destination) {
@@ -1573,8 +1593,15 @@
         ae.bln.mini.hid();
       }
       if (ae && ae.tip) {
-        if (typeof ae.tip.ulck === "function") ae.tip.ulck();
-        if (typeof ae.tip.hid === "function") ae.tip.hid();
+        // 「クリックでコピー」と、ロック中の「コピー完了」は残す。
+        // それ以外の公式チップ（一覧案内など）は吹き描きに重ねない。
+        const tip_el = document.getElementById("tip");
+        const tip_text = ((tip_el && tip_el.textContent) || "").trim();
+        const keep_tip =
+          tip_text === "クリックでコピー" || ae.tip.own_b_lck === true;
+        if (!keep_tip && typeof ae.tip.hid === "function") {
+          ae.tip.hid();
+        }
       }
     } catch (error) {
       // 公式ミニ・チップが無い状態でも処理を続ける
