@@ -965,6 +965,8 @@
   let touch_hover_target = null;
   let touch_pending = null;
   let touch_pending_timer = null;
+  let last_touch_open_at = 0;
+  let last_touch_open_el = null;
 
   function is_touch_mode() {
     const ae = get_delite_ae();
@@ -1002,6 +1004,11 @@
       target.classList.add("lck_shw_mini");
       chip.classList.add("lck_shw_mini");
       hide_official_mini();
+      if (from_touch) {
+        touch_hover_target = chip;
+        last_touch_open_at = Date.now();
+        last_touch_open_el = chip;
+      }
       open_ball_preview_for_chip(chip);
       return true;
     }
@@ -1014,7 +1021,11 @@
     target.classList.add("lck_shw_mini");
     if (plain.el) plain.el.classList.add("lck_shw_mini");
     hide_official_mini();
-    if (from_touch) touch_hover_target = plain.el || target;
+    if (from_touch) {
+      touch_hover_target = plain.el || target;
+      last_touch_open_at = Date.now();
+      last_touch_open_el = plain.el || target;
+    }
 
     if (plain.item) {
       open_plain_preview(
@@ -1068,6 +1079,44 @@
       cancel_draw_ball_child_close();
       schedule_draw_ball_close();
     }
+  }
+
+  function panel_for_hover_element(found, target) {
+    const parent = target.closest(".dlt-util-draw-ball");
+    const depth = parent
+      ? Number(parent.dataset.dltUtilDepth || 0) + 1
+      : 0;
+    const panel = panel_by_depth(depth);
+    if (!panel) return null;
+    const origin = found.el || target;
+    if (
+      panel.el === origin ||
+      panel.el === target ||
+      (panel.el && panel.el.contains(target))
+    ) {
+      return panel;
+    }
+    return null;
+  }
+
+  function touch_hover_destination(found, target) {
+    if (found.type === "chip") {
+      const anchor = found.el.querySelector(
+        "a.knm[href], a[href]"
+      );
+      if (anchor) return anchor.getAttribute("href");
+    }
+
+    const panel = panel_for_hover_element(found, target);
+    const item =
+      panel &&
+      ((panel.layer && panel.layer.dataset.dltUtilItem) ||
+        (panel.context && panel.context.item));
+    if (item) return `/?fg=${kno_to_page(item)}`;
+
+    const anchor =
+      found.el.closest && found.el.closest("a[href]");
+    return anchor ? anchor.getAttribute("href") : null;
   }
 
   function clear_touch_pending() {
@@ -1130,7 +1179,23 @@
     clear_touch_pending();
 
     if (pending && pending.target && pending.target.isConnected) {
-      // 公式UIと同じく、タップで吹き描きを開き、リンク遷移は止める。
+      // 公式UIと同じく、1回目は吹き描きを開き、2回目はリンク先へ移動する。
+      const existing = panel_for_hover_element(
+        pending.found,
+        pending.target
+      );
+      if (existing) {
+        const destination = touch_hover_destination(
+          pending.found,
+          pending.target
+        );
+        if (destination) {
+          event.preventDefault();
+          event.stopPropagation();
+          location.assign(destination);
+          return;
+        }
+      }
       if (open_hover_for_target(pending.target, true)) {
         event.preventDefault();
         event.stopPropagation();
@@ -1166,7 +1231,31 @@
     if (!(target instanceof Element)) return;
 
     // click が後から発生するブラウザでも、タップと同じ動作にする。
-    if (find_hover_element(target)) {
+    const hover = find_hover_element(target);
+    if (hover) {
+      // 同じタップで開いた直後に発生する合成 click では遷移しない。
+      if (
+        Date.now() - last_touch_open_at < 500 &&
+        last_touch_open_el &&
+        (last_touch_open_el === hover.el ||
+          last_touch_open_el.contains(target))
+      ) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        return;
+      }
+
+      const existing = panel_for_hover_element(hover, target);
+      if (existing) {
+        const destination = touch_hover_destination(hover, target);
+        if (destination) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          location.assign(destination);
+          return;
+        }
+      }
+
       if (open_hover_for_target(target, true)) {
         event.preventDefault();
         event.stopImmediatePropagation();
