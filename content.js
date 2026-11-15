@@ -1039,6 +1039,16 @@
       last_touch_open_el = plain.el || target;
     }
 
+    const clear_pending_plain = () => {
+      if (target instanceof Element) {
+        target.classList.remove("lck_shw_mini");
+      }
+      if (plain.el) plain.el.classList.remove("lck_shw_mini");
+      if (touch_hover_target === (plain.el || target)) {
+        touch_hover_target = null;
+      }
+    };
+
     if (plain.item) {
       open_plain_preview(
         plain.el || target,
@@ -1046,12 +1056,19 @@
       );
     } else if (plain.name) {
       resolve_plain_link_kno(plain).then((kno) => {
-        if (!kno) return;
-        if (!plain.el || !plain.el.isConnected) return;
+        if (!kno) {
+          clear_pending_plain();
+          return;
+        }
+        if (!plain.el || !plain.el.isConnected) {
+          clear_pending_plain();
+          return;
+        }
         if (
           plain.el !== touch_hover_target &&
           !plain.el.matches(":hover")
         ) {
+          clear_pending_plain();
           return;
         }
         const panel = plain.el.closest(".dlt-util-draw-ball");
@@ -1741,6 +1758,47 @@
     };
   }
 
+  let plain_status_tip_at = 0;
+  let plain_status_tip_el = null;
+
+  function show_plain_link_status(target, message) {
+    if (!(target instanceof Element) || !target.isConnected) return;
+    if (!is_touch_mode() && !target.matches(":hover")) return;
+
+    // 同じリンクの連続ホバーで検索が重なっても、チップを出し直さない。
+    const now = Date.now();
+    if (plain_status_tip_el === target && now - plain_status_tip_at < 900) {
+      return;
+    }
+    plain_status_tip_el = target;
+    plain_status_tip_at = now;
+
+    const ae = get_delite_ae();
+    if (
+      ae &&
+      ae.tip &&
+      typeof ae.tip.shw_lck === "function"
+    ) {
+      try {
+        ae.tip.shw_lck(ae(target), message);
+        setTimeout(() => {
+          try {
+            if (ae.tip && typeof ae.tip.ulck === "function") {
+              ae.tip.ulck();
+            }
+          } catch (error) {
+            // 公式チップを解除できなくても表示は続ける
+          }
+        }, 1000);
+        return;
+      } catch (error) {
+        // 独自チップへフォールバックする
+      }
+    }
+
+    show_copy_tip(target, message, true);
+  }
+
   // 名前だけの描写内リンクを、公式ミニと同じ検索APIで知番に解決する。
   function resolve_plain_link_kno(target) {
     return new Promise((resolve) => {
@@ -1771,6 +1829,12 @@
           undefined,
           undefined,
           (res, stt) => {
+            if (stt === 300) {
+              // 公式ミニと同じく、同名の輪郭が複数あることを知らせる。
+              show_plain_link_status(target.el, "複数描出あり");
+              resolve(null);
+              return;
+            }
             if (stt !== 200) {
               resolve(null);
               return;
