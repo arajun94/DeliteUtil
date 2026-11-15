@@ -2373,7 +2373,19 @@
     const preview_panel = target.closest(".dlt-util-draw-ball");
     if (preview_panel) {
       if (!enabled_hover) return;
-      if (event.type !== "keydown") return;
+      if (
+        target.readOnly ||
+        target.getAttribute("aria-busy") === "true"
+      ) {
+        return;
+      }
+      if (event.type === "keydown") {
+        if (event.key !== "Enter" || event.isComposing) return;
+      } else if (event.type === "click") {
+        if (event.isComposing) return;
+      } else {
+        return;
+      }
       event.preventDefault();
       event.stopImmediatePropagation();
       resolve_ball_preview_link(target, value);
