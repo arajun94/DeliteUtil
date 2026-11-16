@@ -3559,6 +3559,22 @@
     show_copy_tip(target, message, true);
   }
 
+  function focus_link_field(input) {
+    if (!(input instanceof HTMLInputElement)) return;
+    const apply = () => {
+      if (!enabled || !input.isConnected || input.disabled) return;
+      if (getComputedStyle(input).display === "none") return;
+      try {
+        input.focus({ preventScroll: true });
+      } catch (error) {
+        input.focus();
+      }
+    };
+    apply();
+    setTimeout(apply, 0);
+    setTimeout(apply, 80);
+  }
+
   function is_nameless_article(article) {
     if (!article) return false;
     const knm = article.querySelector(".ikon .knm");
@@ -3850,6 +3866,7 @@
         const direction = input.closest(".bg") ? "bg" : "fg";
         add_official_draw_form_chip(direction, kno, "あれ");
         input.value = "";
+        focus_link_field(input);
         schedule_are_list_refresh();
         return;
       }
@@ -3886,6 +3903,7 @@
         // 更新できなくても処理は続ける
       }
       input.value = "";
+      focus_link_field(input);
       schedule_are_list_refresh();
     } catch (error) {
       if (are_button_available()) notify_link_error(error);
@@ -3983,11 +4001,13 @@
       input.readOnly = false;
       input.removeAttribute("aria-busy");
       input.style.opacity = "";
+      focus_link_field(input);
     } catch (error) {
       input.value = original;
       input.readOnly = false;
       input.removeAttribute("aria-busy");
       input.style.opacity = "";
+      focus_link_field(input);
       if (enabled && enabled_draw_form) notify_link_error(error);
     }
   }
@@ -4081,6 +4101,7 @@
       input.readOnly = false;
       input.removeAttribute("aria-busy");
       input.style.opacity = "";
+      focus_link_field(input);
 
       if (ambiguous.length > 0) {
         show_field_status(input, "複数描出あり");
@@ -4103,6 +4124,7 @@
       input.readOnly = false;
       input.removeAttribute("aria-busy");
       input.style.opacity = "";
+      focus_link_field(input);
       if (enabled && enabled_link_field) notify_link_error(error);
     }
   }
@@ -5097,6 +5119,7 @@
             : new MouseEvent("click", { bubbles: true, cancelable: true });
         synthetic.__dltUtilResolved = true;
         input.dispatchEvent(synthetic);
+        focus_link_field(input);
         created = item.created;
       } else if (resolved.length > 0) {
         const ball = input.closest(".bln");
@@ -5142,6 +5165,7 @@
         input.readOnly = false;
         input.removeAttribute("aria-busy");
         input.style.opacity = "";
+        focus_link_field(input);
 
         if (failed.length > 0 || errors.length > 0) {
           notify_link_error(
@@ -5159,6 +5183,7 @@
         input.readOnly = false;
         input.removeAttribute("aria-busy");
         input.style.opacity = "";
+        focus_link_field(input);
         if (failed.length > 0) {
           notify_link_error(
             new Error(
@@ -5179,6 +5204,7 @@
       input.readOnly = false;
       input.removeAttribute("aria-busy");
       input.style.opacity = "";
+      focus_link_field(input);
       if (enabled && enabled_link_field) notify_link_error(error);
     }
   }
