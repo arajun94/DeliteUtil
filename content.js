@@ -2013,6 +2013,11 @@
       .dlt-util-draw-ball .dln.ed textarea.src {
         overflow-x: hidden;
       }
+      /* ファイル追加ボタンは .dln.ed の下端からはみ出すため、
+         下に固定した削除・完了ボタンの背景に隠れないよう前面に出す。 */
+      .dlt-util-draw-ball .dln.ed .atc {
+        z-index: 13;
+      }
       /* スマホの低い吹き描きでも、編集中の削除・完了ボタンを
          スクロールせずに押せるようにする。 */
       .dlt-util-draw-ball article.mg.oln:has(.dln.ed) > .etc {
