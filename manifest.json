@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
   "name": "Dlite Util",
-  "version": "1.40.4",
-  "description": "デライトの描出時に輪括を自動で引き入れる拡張機能です。",
-  "permissions": ["storage"],
+  "version": "1.41.0",
+  "description": "デライトの描写内の輪括を自動で引き入れ、Webページをシェアできる拡張機能です。",
+  "permissions": ["storage", "activeTab"],
   "action": {
     "default_title": "Dlite Util",
     "default_popup": "popup.html"

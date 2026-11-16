@@ -3,7 +3,6 @@
 
   const STORAGE_KEYS = {
     enabled: "dltUtilEnabled",
-    knm: "dltUtilKnm",
     dln: "dltUtilDln",
     nameless: "dltUtilNameless",
     link_field: "dltUtilLinkField",
@@ -14,7 +13,6 @@
   };
 
   const toggle = document.getElementById("toggle");
-  const toggleKnm = document.getElementById("toggle-knm");
   const toggleDln = document.getElementById("toggle-dln");
   const toggleNameless = document.getElementById("toggle-nameless");
   const toggleLinkField = document.getElementById("toggle-link-field");
@@ -25,6 +23,8 @@
   const status = document.getElementById("status");
   const options = document.getElementById("options");
   const hint = document.getElementById("hint");
+  const shareButton = document.getElementById("share-page");
+  const shareStatus = document.getElementById("share-status");
 
   function set_hint(message) {
     if (!hint) return;
@@ -39,7 +39,6 @@
 
   const state = {
     enabled: true,
-    knm: true,
     dln: true,
     nameless: true,
     link_field: true,
@@ -52,7 +51,6 @@
   // 初期読み込み中にユーザーが操作した項目は、その操作を優先する
   const touched = {
     enabled: false,
-    knm: false,
     dln: false,
     nameless: false,
     link_field: false,
@@ -71,7 +69,6 @@
 
   function render() {
     toggle.checked = state.enabled;
-    toggleKnm.checked = state.knm;
     toggleDln.checked = state.dln;
     toggleNameless.checked = state.nameless;
     toggleLinkField.checked = state.link_field;
@@ -83,8 +80,7 @@
 
     const effective =
       state.enabled &&
-      (state.knm ||
-        state.dln ||
+      (state.dln ||
         state.nameless ||
         state.link_field ||
         state.draw_form ||
@@ -94,7 +90,6 @@
     status.dataset.enabled = String(effective);
 
     const disabled = !state.enabled;
-    toggleKnm.disabled = disabled;
     toggleDln.disabled = disabled;
     toggleNameless.disabled = disabled;
     toggleLinkField.disabled = disabled;
@@ -114,7 +109,6 @@
     if (disabled) {
       set_hint("全体がオフの間は、個別の設定は反映されません。");
     } else if (
-      !state.knm &&
       !state.dln &&
       !state.nameless &&
       !state.link_field &&
@@ -123,17 +117,15 @@
       !state.warn_duplicate
     ) {
       set_hint("すべての項目がオフのため、処理は行われません。");
-    } else if (!state.knm && !state.dln) {
+    } else if (!state.dln) {
       const available = [];
       if (state.nameless) available.push("無名無描写");
-      if (state.link_field) available.push("欄の名前入力");
+      if (state.link_field) available.push("前景・後景の欄");
       if (state.draw_form) available.push("描出フォーム関連");
       if (state.hover) available.push("ホバー置き換え");
       if (state.warn_duplicate) available.push("同名輪郭の警告");
       set_hint(
-        `知名・描写の自動処理はオフです。${available.join(
-          "と"
-        )}のみ利用できます。`
+        `描写の自動処理はオフです。${available.join("と")}のみ利用できます。`
       );
     } else {
       set_hint(null);
@@ -149,10 +141,50 @@
     });
   }
 
+  function set_share_status(message) {
+    if (!shareStatus) return;
+    shareStatus.hidden = !message;
+    shareStatus.textContent = message || "";
+  }
+
+  function build_share_url(title, url) {
+    const label = `『${(title || url || "").trim() || url}』`;
+    return `https://dlt.kitetu.com/?kw=${encodeURIComponent(
+      label
+    )}&dln=${encodeURIComponent(url)}#drw`;
+  }
+
+  if (shareButton) {
+    shareButton.addEventListener("click", () => {
+      set_share_status(null);
+      shareButton.disabled = true;
+      chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+        const error = chrome.runtime.lastError;
+        const tab = tabs && tabs[0];
+        if (error || !tab || !/^https?:/i.test(tab.url || "")) {
+          shareButton.disabled = false;
+          set_share_status(
+            error
+              ? "現在のページを取得できませんでした。"
+              : "このページはシェアできません。"
+          );
+          return;
+        }
+        chrome.tabs.create({ url: build_share_url(tab.title, tab.url) }, () => {
+          if (chrome.runtime.lastError) {
+            shareButton.disabled = false;
+            set_share_status("シェア画面を開けませんでした。");
+            return;
+          }
+          window.close();
+        });
+      });
+    });
+  }
+
   chrome.storage.local.get(
     {
       [STORAGE_KEYS.enabled]: true,
-      [STORAGE_KEYS.knm]: true,
       [STORAGE_KEYS.dln]: true,
       [STORAGE_KEYS.nameless]: true,
       [STORAGE_KEYS.link_field]: true,
@@ -181,13 +213,6 @@
     state.enabled = toggle.checked;
     render();
     save("enabled", state.enabled);
-  });
-
-  toggleKnm.addEventListener("change", () => {
-    touched.knm = true;
-    state.knm = toggleKnm.checked;
-    render();
-    save("knm", state.knm);
   });
 
   toggleDln.addEventListener("change", () => {

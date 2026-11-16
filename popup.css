@@ -122,6 +122,60 @@ body {
   letter-spacing: 0.02em;
 }
 
+.share {
+  margin: 0 0 8px;
+}
+
+.share-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid var(--accent-border);
+  border-radius: 6px;
+  background: var(--accent-strong);
+  color: #002b1e;
+  font-family: var(--font);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+}
+
+.share-button:hover {
+  background: var(--accent);
+}
+
+.share-button:focus-visible {
+  outline: 2px solid var(--sel);
+  outline-offset: 2px;
+}
+
+.share-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.share-note,
+.share-status {
+  margin: 4px 1px 0;
+  font-size: 9.5px;
+  line-height: 1.45;
+}
+
+.share-note {
+  color: var(--muted);
+}
+
+.share-status {
+  color: var(--err);
+}
+
+.share-status[hidden] {
+  display: none;
+}
+
 .card {
   padding: 10px 11px;
   background: var(--panel);

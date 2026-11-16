@@ -12,9 +12,17 @@
       <span class="mark" aria-hidden="true">K#</span>
       <div class="title">
         <h1>Dlite Util</h1>
-        <p>描出時の輪括を自動で引き入れ</p>
+        <p>描写内の輪括を自動で引き入れ</p>
       </div>
     </header>
+
+    <section class="share">
+      <button id="share-page" class="share-button" type="button" aria-describedby="share-note">
+        Webページをシェア
+      </button>
+      <p id="share-note" class="share-note">現在のタブのタイトルとURLを、デライトの描出フォームで開きます。</p>
+      <p id="share-status" class="share-status" aria-live="polite" hidden></p>
+    </section>
 
     <section class="card">
       <div class="row">
@@ -32,19 +40,6 @@
       </div>
 
       <div id="options" class="options">
-        <div class="option">
-          <div class="option-text">
-            <span class="option-label">知名の自動引き入れ</span>
-            <span class="option-desc">知名内の輪括を引き入れます</span>
-          </div>
-          <label class="switch small">
-            <input id="toggle-knm" type="checkbox" role="switch" aria-label="知名の自動処理のオン・オフ">
-            <span class="track" aria-hidden="true">
-              <span class="thumb"></span>
-            </span>
-          </label>
-        </div>
-
         <div class="option">
           <div class="option-text">
             <span class="option-label">描写の自動引き入れ</span>
@@ -140,7 +135,7 @@
 
     <p class="note">
       <span class="dot" aria-hidden="true"></span>
-      dlt.kitetu.com でのみ動作します
+      自動処理は dlt.kitetu.com でのみ動作します
     </p>
 
     <footer class="footer">

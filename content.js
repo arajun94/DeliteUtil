@@ -5,7 +5,6 @@
 
   const DLT_ORIGIN = "https://dlt.kitetu.com";
   const ENABLED_STORAGE_KEY = "dlt_util_enabled";
-  const KNM_STORAGE_KEY = "dlt_util_knm";
   const DLN_STORAGE_KEY = "dlt_util_dln";
   const NAMELESS_STORAGE_KEY = "dlt_util_nameless";
   const LINK_FIELD_STORAGE_KEY = "dlt_util_link_field";
@@ -25,7 +24,7 @@
   const KNO_PATTERN =
     /K#(?:[0-9A-Z]{1,4}(?:\/[0-9A-Z]{4}(?:-[0-9A-Z]{4})?)?|\/[0-9A-Z]{4}(?:-[0-9A-Z]{4})?)/i;
 
-  // 知名内の輪括から、引き入れ対象となる完全な知番を取り出す。
+  // 輪括から、引き入れ対象となる完全な知番を取り出す。
   // 相対知番 K#/XXXX も含む（EGO のみの参照は対象外）。
   const KNO_EXTRACT_PATTERN =
     /K#(?:[0-9A-Z]{1,4})?\/[0-9A-Z]{4}(?:-[0-9A-Z]{4})?/i;
@@ -36,7 +35,6 @@
   const stored_enabled = load_flag(ENABLED_STORAGE_KEY);
   let bridge_state_ready = false;
   let enabled_fallback_timer = null;
-  let enabled_knm = load_flag(KNM_STORAGE_KEY);
   let enabled_dln = load_flag(DLN_STORAGE_KEY);
   let enabled_nameless = load_flag(NAMELESS_STORAGE_KEY);
   let enabled_link_field = load_flag(LINK_FIELD_STORAGE_KEY);
@@ -186,10 +184,6 @@
       }
       enhance_draw_form_ui();
     }
-    if (typeof data.knm === "boolean") {
-      enabled_knm = data.knm;
-      persist_flag(KNM_STORAGE_KEY, enabled_knm);
-    }
     if (typeof data.dln === "boolean") {
       enabled_dln = data.dln;
       persist_flag(DLN_STORAGE_KEY, enabled_dln);
@@ -332,16 +326,16 @@
       return undefined;
     }
 
-    // 知名・描写ともオフなら、ここから先の自動処理は行わない
-    if (!enabled_knm && !enabled_dln) {
+    // 描写の自動処理がオフなら、ここから先の自動処理は行わない
+    if (!enabled_dln) {
       return originalSend.apply(this, arguments);
     }
 
     // 実際に送信する時点の設定を auto_drg にも渡す
-    const options = { knm: enabled_knm, dln: enabled_dln };
+    const options = { dln: enabled_dln };
     // 投稿（queue の100ms待ちを含む）と並行して輪括の検索・作成を進める。
     // 先に検索を開始することで、投稿直後の一覧でも新しい投稿が埋もれにくくする。
-    const kno_search_promise = search_knos(param, options).catch((error) => {
+    const kno_search_promise = search_knos(param).catch((error) => {
       console.warn("[Dlite Util] 輪括の検索に失敗しました", error);
       return [];
     });
@@ -387,20 +381,14 @@
     queue
       .enqueue(() => {
         // 送信待ちの間に切り替えられた場合は、その時点の設定で本文を組み立てる
-        options.knm = enabled_knm;
         options.dln = enabled_dln;
 
-        if (!enabled || (!options.knm && !options.dln)) {
+        if (!enabled || !options.dln) {
           return originalSend.apply(this, [body]);
         }
 
         const new_param = new URLSearchParams(param);
-        if (options.knm) {
-          new_param.set("knm", remove_links(param.get("knm")));
-        }
-        if (options.dln) {
-          new_param.set("dln", force_links_layer1(param.get("dln")));
-        }
+        new_param.set("dln", force_links_layer1(param.get("dln")));
         return originalSend.apply(this, [new_param.toString()]);
       })
       .catch((error) => {
@@ -410,15 +398,16 @@
   };
 
   async function auto_drg(param, options, search_promise) {
-    if (!enabled || (!options.knm && !options.dln)) return;
+    if (!enabled || !options.dln) return;
 
     const raw_knm = param.get("knm");
     const stripped_knm = remove_links(raw_knm);
 
-    // 知名の自動処理がオフのときは、送信した知名（波括弧を残したまま）で
-    // 投稿先を探し、見つからなければ波括弧を除いた名前でも試す。
-    const lookup_names = (options.knm ? [stripped_knm] : [raw_knm, stripped_knm])
-      .filter((name) => typeof name === "string" && name.length > 0);
+    // 送信した知名（波括弧を残したまま）で投稿先を探し、
+    // 見つからなければ波括弧を除いた名前でも試す。
+    const lookup_names = [raw_knm, stripped_knm].filter(
+      (name) => typeof name === "string" && name.length > 0
+    );
 
     const bracket_names = extract_name_links(param.get("dln"));
 
@@ -433,7 +422,7 @@
 
     const kno_search_promise =
       search_promise ||
-      search_knos(param, options).catch((error) => {
+      search_knos(param).catch((error) => {
         console.warn("[Dlite Util] 輪括の検索に失敗しました", error);
         return [];
       });
@@ -474,7 +463,7 @@
     // 両方を引き入れる。これにより投稿直後の表示にも関係が反映される。
     const links = Array.from(new Set([...pstd_links, ...search_links]));
 
-    if (!enabled || (!enabled_knm && !enabled_dln)) return;
+    if (!enabled || !enabled_dln) return;
     await drg_in(kno, links);
 
     // 公式クライアントの一覧再読み込みが引き入れの反映より先に走ると、
@@ -482,45 +471,19 @@
     if (links.length > 0) await delay(400);
   }
 
-  async function search_knos(param, options) {
-    const ego = normalize_ego(param.get("ego"));
+  async function search_knos(param) {
     const name_links = [];
-    const direct_links = [];
-
-    // 知名の自動処理: 知名内の輪括を対象にする。
-    // 知名は送信時に波括弧が除かれるため、知番付きの輪括も自分で引き入れる。
-    if (options.knm) {
-      for (const link of extract_links(param.get("knm"))) {
-        const trimmed = link.trim();
-        if (!trimmed) continue;
-
-        const kno = extract_kno(trimmed);
-        if (kno) {
-          direct_links.push(complete_relative_kno(kno, ego));
-        } else if (!KNO_PATTERN.test(trimmed)) {
-          // 知番のない EGO 参照などは対象外
-          name_links.push(trimmed);
-        }
-      }
-    }
 
     // 描写の自動処理: 名前だけの輪括を検索・作成する。
     // 知番付きの輪括はデライト本体が処理するので対象外。
-    if (options.dln) {
-      for (const link of extract_links(param.get("dln"))) {
-        const trimmed = link.trim();
-        if (!trimmed) continue;
-        if (KNO_PATTERN.test(trimmed)) continue;
-        name_links.push(trimmed);
-      }
+    for (const link of extract_links(param.get("dln"))) {
+      const trimmed = link.trim();
+      if (!trimmed) continue;
+      if (KNO_PATTERN.test(trimmed)) continue;
+      name_links.push(trimmed);
     }
 
-    const resolved = await search_knos_by_knms(
-      Array.from(new Set(name_links)),
-      param
-    );
-
-    return Array.from(new Set([...direct_links, ...resolved]));
+    return search_knos_by_knms(Array.from(new Set(name_links)), param);
   }
 
   function extract_kno(str) {

@@ -5,7 +5,6 @@
 
   const STORAGE_KEYS = {
     enabled: "dltUtilEnabled",
-    knm: "dltUtilKnm",
     dln: "dltUtilDln",
     nameless: "dltUtilNameless",
     link_field: "dltUtilLinkField",
@@ -16,7 +15,6 @@
   };
   const LOCAL_STORAGE_KEYS = {
     enabled: "dlt_util_enabled",
-    knm: "dlt_util_knm",
     dln: "dlt_util_dln",
     nameless: "dlt_util_nameless",
     link_field: "dlt_util_link_field",
@@ -28,7 +26,6 @@
 
   const current = {
     enabled: true,
-    knm: true,
     dln: true,
     nameless: true,
     link_field: true,
@@ -62,7 +59,6 @@
         source: "dlt-util-bridge",
         type: "dlt-util-state",
         enabled: current.enabled,
-        knm: current.knm,
         dln: current.dln,
         nameless: current.nameless,
         link_field: current.link_field,
@@ -78,7 +74,6 @@
   chrome.storage.local.get(
     {
       [STORAGE_KEYS.enabled]: true,
-      [STORAGE_KEYS.knm]: true,
       [STORAGE_KEYS.dln]: true,
       [STORAGE_KEYS.nameless]: true,
       [STORAGE_KEYS.link_field]: true,
@@ -95,7 +90,6 @@
       storage_ready = true;
       const initial = {
         enabled: values[STORAGE_KEYS.enabled] !== false,
-        knm: values[STORAGE_KEYS.knm] !== false,
         dln: values[STORAGE_KEYS.dln] !== false,
         nameless: values[STORAGE_KEYS.nameless] !== false,
         link_field: values[STORAGE_KEYS.link_field] !== false,
@@ -136,7 +130,6 @@
     if (!storage_ready) return;
     apply({
       enabled: current.enabled,
-      knm: current.knm,
       dln: current.dln,
       nameless: current.nameless,
       link_field: current.link_field,
