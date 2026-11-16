@@ -178,7 +178,7 @@ body {
 
 .card {
   padding: 10px 11px;
-  background: var(--panel);
+  background: transparent;
   border: 1px solid var(--border);
   border-radius: 8px;
 }
