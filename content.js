@@ -1120,6 +1120,10 @@
     document.addEventListener("click", prepare_official_preview_action, true);
     document.addEventListener("click", handle_ball_preview_action_click, true);
     document.addEventListener("click", handle_draw_save_warning, true);
+    document.addEventListener("click", handle_nameless_edit_save, true);
+    document.addEventListener("click", handle_nameless_edit_open, true);
+    document.addEventListener("input", handle_nameless_edit_input, true);
+    document.addEventListener("change", handle_nameless_edit_input, true);
     document.addEventListener("click", handle_are_button_visibility, true);
     document.addEventListener("focusin", handle_are_button_visibility, true);
     window.addEventListener("resize", sync_are_buttons);
@@ -5142,6 +5146,83 @@
       draw_warning_arm_timer = null;
       reset_draw_save_warning_arm();
     }, 5000);
+  }
+
+  function nameless_edit_fields(article) {
+    if (!article || !article.dataset.kno) return null;
+    const knm = article.querySelector(":scope > .ikon input.knm");
+    const dln = article.querySelector(":scope > .dln textarea.src");
+    const save = article.querySelector(
+      ":scope > .etc button.sv:not(.dlt-util-delete)"
+    );
+    if (!knm || !dln || !save) return null;
+    return { knm, dln, save };
+  }
+
+  function sync_nameless_edit_button(article) {
+    if (!enabled || !enabled_nameless) return;
+    const fields = nameless_edit_fields(article);
+    if (!fields) return;
+    if (fields.knm.value.trim() === "" && fields.dln.value.trim() === "") {
+      fields.save.classList.remove("udrw");
+      set_draw_save_button_label(fields.save, "完了");
+    }
+  }
+
+  function handle_nameless_edit_input(event) {
+    if (!enabled || !enabled_nameless) return;
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    if (!target.matches("input.knm, textarea.src")) return;
+    const article = target.closest("article.mg.oln[data-kno]");
+    if (!article) return;
+    setTimeout(() => sync_nameless_edit_button(article), 0);
+    setTimeout(() => sync_nameless_edit_button(article), 40);
+  }
+
+  function handle_nameless_edit_open(event) {
+    if (!enabled || !enabled_nameless) return;
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const edit = target.closest("article.mg.oln[data-kno] .etc button.ed");
+    if (!edit) return;
+    const article = edit.closest("article.mg.oln[data-kno]");
+    setTimeout(() => sync_nameless_edit_button(article), 0);
+    setTimeout(() => sync_nameless_edit_button(article), 80);
+  }
+
+  function handle_nameless_edit_save(event) {
+    if (!enabled || !enabled_nameless) return;
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const save = target.closest(
+      "article.mg.oln[data-kno] .etc button.sv:not(.dlt-util-delete)"
+    );
+    if (!save) return;
+    if (save.__dltUtilNamelessBypass) {
+      delete save.__dltUtilNamelessBypass;
+      return;
+    }
+
+    const article = save.closest("article.mg.oln[data-kno]");
+    const fields = nameless_edit_fields(article);
+    if (!fields) return;
+    if (
+      fields.knm.value.trim() !== "" ||
+      fields.dln.value.trim() !== ""
+    ) {
+      return;
+    }
+
+    // 公式の空欄編集は輪郭の削除になる。無名無描写機能が有効なときは、
+    // 不可視のゼロ幅空白を描写に入れて輪郭を残す。
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    fields.dln.value = "\u200b";
+    fields.save.classList.remove("udrw");
+    set_draw_save_button_label(fields.save, "完了");
+    fields.save.__dltUtilNamelessBypass = true;
+    fields.save.click();
   }
 
   function handle_draw_save_warning(event) {
