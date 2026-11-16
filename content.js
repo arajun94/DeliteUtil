@@ -1079,7 +1079,7 @@
   }
 
   function handle_are_button_visibility(event) {
-    if (!enabled || !enabled_hover) return;
+    if (!enabled || !enabled_nameless) return;
     const target = event.target;
     if (!(target instanceof Element)) return;
     if (!target.closest(".sgn_bg, input.drg_in, .dlt-util-are-btn")) {
@@ -1157,7 +1157,7 @@
     // ホバー内のリンクアイコンに触れると公式UIが欄を表示する。
     // その style / class 変更を拾って「あれ」ボタンを追従させる。
     const are_visibility_observer = new MutationObserver((mutations) => {
-      if (!enabled || !enabled_hover) return;
+      if (!enabled || !enabled_nameless) return;
       const changed = mutations.some(
         (mutation) =>
           mutation.target instanceof Element &&
@@ -3629,19 +3629,19 @@
         position: absolute;
         z-index: 6;
         box-sizing: border-box;
-        width: 34px;
-        height: 22px;
-        padding: 0 6px;
+        width: 38px;
+        height: 26px;
+        padding: 0 7px;
         border: 1px solid var(--bdr-col-mini, rgba(128, 128, 128, 0.45));
-        border-radius: 11px 0 11px 0;
+        border-radius: 13px 0 13px 0;
         background: var(--bg-col-bln-mg, #fff);
         color: var(--col, #333);
         font-family: Verdana, Arial, "ヒラギノ角ゴ Pro W3",
           "Hiragino Kaku Gothic Pro", メイリオ, Meiryo,
           "ＭＳ Ｐゴシック", "MS PGothic", sans-serif;
-        font-size: 10px;
+        font-size: 11px;
         font-weight: 400;
-        line-height: 20px;
+        line-height: 24px;
         text-align: center;
         white-space: nowrap;
         cursor: pointer;
@@ -3703,7 +3703,7 @@
   }
 
   function sync_are_buttons() {
-    if (!document.body || !enabled || !enabled_hover) {
+    if (!document.body || !enabled || !enabled_nameless) {
       remove_are_buttons();
       return;
     }
@@ -3759,20 +3759,31 @@
       }
 
       button.style.display = "block";
-      const bw = 34;
-      const bh = 22;
+      const button_rect = button.getBoundingClientRect();
+      const bw = button_rect.width || 38;
+      const bh = button_rect.height || 26;
+      const input_rect = input.getBoundingClientRect();
+      const parent_rect = parent.getBoundingClientRect();
+      const parent_style = getComputedStyle(parent);
+      const border_left = parseFloat(parent_style.borderLeftWidth) || 0;
+      const border_top = parseFloat(parent_style.borderTopWidth) || 0;
+      const gap = Math.max(0, (input_rect.height - bh) / 2);
       button.style.left = `${Math.max(
         0,
-        input.offsetLeft + input.offsetWidth - bw - 3
+        input_rect.right -
+          parent_rect.left -
+          border_left -
+          bw -
+          gap
       )}px`;
       button.style.top = `${
-        input.offsetTop + Math.max(0, (input.offsetHeight - bh) / 2)
+        input_rect.top - parent_rect.top - border_top + gap
       }px`;
     });
   }
 
   async function handle_are_button_click(button, input) {
-    if (!enabled || !enabled_hover || button.disabled) return;
+    if (!enabled || !enabled_nameless || button.disabled) return;
     if (input.closest("#drw") && !enabled_draw_form) return;
 
     button.disabled = true;
@@ -3781,7 +3792,7 @@
       const ego = normalize_ego(get_current_ego());
       if (!ego) throw new Error("ログイン状態を確認できません");
       const kno = await get_nameless_outline(ego);
-      if (!enabled || !enabled_hover) return;
+      if (!enabled || !enabled_nameless) return;
 
       if (input.closest("#drw")) {
         const direction = input.closest(".bg") ? "bg" : "fg";
@@ -3825,7 +3836,7 @@
       input.value = "";
       schedule_current_list_refresh();
     } catch (error) {
-      if (enabled && enabled_hover) notify_link_error(error);
+      if (enabled && enabled_nameless) notify_link_error(error);
     } finally {
       if (button.isConnected) {
         button.disabled = false;
