@@ -7,6 +7,7 @@
     dln: "dltUtilDln",
     nameless: "dltUtilNameless",
     link_field: "dltUtilLinkField",
+    are_button: "dltUtilAreButton",
     draw_form: "dltUtilDrawForm",
     hover: "dltUtilHover",
     warn_duplicate: "dltUtilWarnDuplicate",
@@ -17,6 +18,7 @@
   const toggleDln = document.getElementById("toggle-dln");
   const toggleNameless = document.getElementById("toggle-nameless");
   const toggleLinkField = document.getElementById("toggle-link-field");
+  const toggleAreButton = document.getElementById("toggle-are-button");
   const toggleDrawForm = document.getElementById("toggle-draw-form");
   const toggleHover = document.getElementById("toggle-hover");
   const toggleWarnDuplicate = document.getElementById("toggle-warn-duplicate");
@@ -30,6 +32,7 @@
     dln: true,
     nameless: true,
     link_field: true,
+    are_button: true,
     draw_form: true,
     hover: true,
     warn_duplicate: true,
@@ -42,10 +45,18 @@
     dln: false,
     nameless: false,
     link_field: false,
+    are_button: false,
     draw_form: false,
     hover: false,
     warn_duplicate: false,
   };
+
+  function normalizeAreButton() {
+    if ((!state.link_field || !state.nameless) && state.are_button) {
+      state.are_button = false;
+      chrome.storage.local.set({ [STORAGE_KEYS.are_button]: false });
+    }
+  }
 
   function render() {
     toggle.checked = state.enabled;
@@ -53,6 +64,8 @@
     toggleDln.checked = state.dln;
     toggleNameless.checked = state.nameless;
     toggleLinkField.checked = state.link_field;
+    const areAvailable = state.link_field && state.nameless;
+    toggleAreButton.checked = state.are_button && areAvailable;
     toggleDrawForm.checked = state.draw_form;
     toggleHover.checked = state.hover;
     toggleWarnDuplicate.checked = state.warn_duplicate;
@@ -74,9 +87,16 @@
     toggleDln.disabled = disabled;
     toggleNameless.disabled = disabled;
     toggleLinkField.disabled = disabled;
+    toggleAreButton.disabled = disabled || !areAvailable;
     toggleDrawForm.disabled = disabled;
     toggleHover.disabled = disabled;
     toggleWarnDuplicate.disabled = disabled;
+    toggleAreButton.title = areAvailable
+      ? ""
+      : "「前景・後景の欄」と「無名無描写」をオンにすると有効化できます";
+    toggleAreButton
+      .closest(".switch")
+      .classList.toggle("is-locked", disabled || !areAvailable);
     options.classList.toggle("is-disabled", disabled);
     options.setAttribute("aria-disabled", String(disabled));
 
@@ -128,6 +148,7 @@
       [STORAGE_KEYS.dln]: true,
       [STORAGE_KEYS.nameless]: true,
       [STORAGE_KEYS.link_field]: true,
+      [STORAGE_KEYS.are_button]: true,
       [STORAGE_KEYS.draw_form]: true,
       [STORAGE_KEYS.hover]: true,
       [STORAGE_KEYS.warn_duplicate]: true,
@@ -143,6 +164,7 @@
         if (touched[key]) continue;
         state[key] = values[STORAGE_KEYS[key]] !== false;
       }
+      normalizeAreButton();
       render();
     }
   );
@@ -171,6 +193,7 @@
   toggleNameless.addEventListener("change", () => {
     touched.nameless = true;
     state.nameless = toggleNameless.checked;
+    normalizeAreButton();
     render();
     save("nameless", state.nameless);
   });
@@ -178,8 +201,20 @@
   toggleLinkField.addEventListener("change", () => {
     touched.link_field = true;
     state.link_field = toggleLinkField.checked;
+    normalizeAreButton();
     render();
     save("link_field", state.link_field);
+  });
+
+  toggleAreButton.addEventListener("change", () => {
+    if (!state.link_field || !state.nameless) {
+      render();
+      return;
+    }
+    touched.are_button = true;
+    state.are_button = toggleAreButton.checked;
+    render();
+    save("are_button", state.are_button);
   });
 
   toggleDrawForm.addEventListener("change", () => {
@@ -213,7 +248,10 @@
       state[key] = change.newValue !== false;
       changed = true;
     }
-    if (changed) render();
+    if (changed) {
+      normalizeAreButton();
+      render();
+    }
   });
 
   // 非同期の読み込みを待たずに既定値を表示しておく

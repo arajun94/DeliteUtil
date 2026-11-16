@@ -9,6 +9,7 @@
   const DLN_STORAGE_KEY = "dlt_util_dln";
   const NAMELESS_STORAGE_KEY = "dlt_util_nameless";
   const LINK_FIELD_STORAGE_KEY = "dlt_util_link_field";
+  const ARE_BUTTON_STORAGE_KEY = "dlt_util_are_button";
   const DRAW_FORM_STORAGE_KEY = "dlt_util_draw_form";
   const HOVER_STORAGE_KEY = "dlt_util_hover";
   const WARN_DUPLICATE_STORAGE_KEY = "dlt_util_warn_duplicate";
@@ -39,6 +40,7 @@
   let enabled_dln = load_flag(DLN_STORAGE_KEY);
   let enabled_nameless = load_flag(NAMELESS_STORAGE_KEY);
   let enabled_link_field = load_flag(LINK_FIELD_STORAGE_KEY);
+  let enabled_are_button = load_flag(ARE_BUTTON_STORAGE_KEY);
   let enabled_draw_form = load_flag(DRAW_FORM_STORAGE_KEY);
   let enabled_hover = load_flag(HOVER_STORAGE_KEY);
   let enabled_warn_duplicate = load_flag(WARN_DUPLICATE_STORAGE_KEY);
@@ -200,6 +202,10 @@
       enabled_link_field = data.link_field;
       persist_flag(LINK_FIELD_STORAGE_KEY, enabled_link_field);
       enhance_draw_form_ui();
+    }
+    if (typeof data.are_button === "boolean") {
+      enabled_are_button = data.are_button;
+      persist_flag(ARE_BUTTON_STORAGE_KEY, enabled_are_button);
     }
     if (typeof data.draw_form === "boolean") {
       enabled_draw_form = data.draw_form;
@@ -1081,8 +1087,17 @@
     observer.observe(root, { childList: true, subtree: true });
   }
 
+  function are_button_available() {
+    return !!(
+      enabled &&
+      enabled_nameless &&
+      enabled_link_field &&
+      enabled_are_button
+    );
+  }
+
   function handle_are_button_visibility(event) {
-    if (!enabled || !enabled_nameless) return;
+    if (!are_button_available()) return;
     const target = event.target;
     if (!(target instanceof Element)) return;
     if (!target.closest(".sgn_bg, input.drg_in, .dlt-util-are-btn")) {
@@ -1163,7 +1178,7 @@
     // ホバー内のリンクアイコンに触れると公式UIが欄を表示する。
     // その style / class 変更を拾って「あれ」ボタンを追従させる。
     const are_visibility_observer = new MutationObserver((mutations) => {
-      if (!enabled || !enabled_nameless) return;
+      if (!are_button_available()) return;
       const changed = mutations.some(
         (mutation) =>
           mutation.target instanceof Element &&
@@ -3710,7 +3725,7 @@
   }
 
   function sync_are_buttons() {
-    if (!document.body || !enabled || !enabled_nameless) {
+    if (!document.body || !are_button_available()) {
       remove_are_buttons();
       return;
     }
@@ -3795,14 +3810,14 @@
     schedule_current_list_refresh();
     for (const delay of [700, 1300, 2200]) {
       setTimeout(() => {
-        if (!enabled || !enabled_nameless) return;
+        if (!are_button_available()) return;
         schedule_current_list_refresh();
       }, delay);
     }
   }
 
   async function handle_are_button_click(button, input) {
-    if (!enabled || !enabled_nameless || button.disabled) return;
+    if (!are_button_available() || button.disabled) return;
     if (input.closest("#drw") && !enabled_draw_form) return;
 
     button.disabled = true;
@@ -3811,7 +3826,7 @@
       const ego = normalize_ego(get_current_ego());
       if (!ego) throw new Error("ログイン状態を確認できません");
       const kno = await get_nameless_outline(ego);
-      if (!enabled || !enabled_nameless) return;
+      if (!are_button_available()) return;
 
       if (input.closest("#drw")) {
         const direction = input.closest(".bg") ? "bg" : "fg";
@@ -3855,7 +3870,7 @@
       input.value = "";
       schedule_are_list_refresh();
     } catch (error) {
-      if (enabled && enabled_nameless) notify_link_error(error);
+      if (are_button_available()) notify_link_error(error);
     } finally {
       if (button.isConnected) {
         button.disabled = false;

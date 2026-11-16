@@ -258,6 +258,15 @@ body {
   cursor: pointer;
 }
 
+.switch.is-locked {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.switch input:disabled + .track {
+  cursor: default;
+}
+
 .switch input {
   position: absolute;
   width: 1px;
