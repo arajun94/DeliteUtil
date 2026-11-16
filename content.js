@@ -63,7 +63,6 @@
   let draw_warning_armed_style = null;
   let draw_warning_arm_timer = null;
   let field_status_unlock_timer = null;
-  let preview_name_sync_timer = null;
   const search_create_locks = new Map();
   let delite_ae_cache = null;
   enabled_fallback_timer = setTimeout(() => {
@@ -164,10 +163,6 @@
           draw_warning_arm_timer = null;
         }
         reset_draw_save_warning_arm();
-        if (preview_name_sync_timer) {
-          clearTimeout(preview_name_sync_timer);
-          preview_name_sync_timer = null;
-        }
         if (delete_ui_timer) {
           clearTimeout(delete_ui_timer);
           delete_ui_timer = null;
@@ -1110,8 +1105,6 @@
     document.addEventListener("click", prepare_official_preview_action, true);
     document.addEventListener("click", handle_ball_preview_action_click, true);
     document.addEventListener("click", handle_draw_save_warning, true);
-    document.addEventListener("click", handle_preview_rename_save, true);
-    document.addEventListener("keydown", handle_preview_rename_key, true);
     window.addEventListener("keydown", handle_draw_save_warning_key, true);
     window.addEventListener("scroll", handle_draw_ball_viewport_change, true);
     window.addEventListener("resize", handle_draw_ball_viewport_change);
@@ -1942,6 +1935,15 @@
       .dlt-util-draw-ball .dln input {
         max-width: 100%;
         box-sizing: border-box;
+      }
+      /* 編集中のファイル追加・×ボタンは .dln の外側へはみ出すため、
+         編集モードでは切り取らない。 */
+      .dlt-util-draw-ball .dln.ed {
+        max-height: none;
+        overflow: visible;
+      }
+      .dlt-util-draw-ball .dln.ed textarea.src {
+        overflow-x: hidden;
       }
       #tip {
         z-index: 100000 !important;
@@ -3151,137 +3153,6 @@
       seen.add(oln);
       if (typeof oln.sync_g === "function") oln.sync_g();
     }
-  }
-
-  function preview_panel_kno_names() {
-    const names = new Map();
-    document
-      .querySelectorAll(
-        ".dlt-util-draw-ball article.mg.oln[data-kno]"
-      )
-      .forEach((article) => {
-        const knm = article.querySelector(":scope > .ikon .knm");
-        if (!knm || knm.tagName === "INPUT" || knm.tagName === "TEXTAREA") {
-          return;
-        }
-        const name = (knm.dataset.src || knm.textContent || "").trim();
-        const kno = complete_preview_kno(
-          article.dataset.kno,
-          get_page_hng_kno()
-        );
-        if (kno && name) names.set(kno, name);
-      });
-
-    // ページ上の記事も、吹き描き内でまだ更新されていない場合の補完に使う。
-    document.querySelectorAll("article.mg.oln[data-kno]").forEach((article) => {
-      if (article.closest(".dlt-util-draw-ball")) return;
-      const knm = article.querySelector(":scope > .ikon .knm");
-      if (!knm || knm.tagName === "INPUT" || knm.tagName === "TEXTAREA") return;
-      const name = (knm.dataset.src || knm.textContent || "").trim();
-      const kno = complete_preview_kno(article.dataset.kno, get_page_hng_kno());
-      if (kno && name && !names.has(kno)) names.set(kno, name);
-    });
-
-    return names;
-  }
-
-  function set_preview_chip_name(element, name) {
-    if (!element || element.tagName === "INPUT" || element.tagName === "TEXTAREA") {
-      return;
-    }
-    if (element.dataset.src !== name) element.dataset.src = name;
-    const anchor = element.matches("a")
-      ? element
-      : element.querySelector("a");
-    if (anchor) {
-      if (anchor.textContent !== name) anchor.textContent = name;
-    } else if (element.textContent !== name) {
-      element.textContent = name;
-    }
-  }
-
-  function sync_preview_chip_names() {
-    if (!enabled || !enabled_hover || draw_ball_panels.length === 0) return;
-    const names = preview_panel_kno_names();
-    if (names.size === 0) return;
-
-    document
-      .querySelectorAll(".dlt-util-draw-ball .oln.ikon[data-kno]")
-      .forEach((chip) => {
-        const panel = chip.closest(".dlt-util-draw-ball");
-        const article = panel && panel.querySelector(
-          "article.mg.oln[data-kno]"
-        );
-        const base = (article && article.dataset.kno) || get_page_hng_kno();
-        const kno = complete_preview_kno(chip.dataset.kno, base);
-        const name = names.get(kno);
-        if (!name) return;
-        const knm = chip.querySelector(".knm");
-        if (knm) set_preview_chip_name(knm, name);
-      });
-
-    document
-      .querySelectorAll(
-        ".dlt-util-draw-ball .dln a.oln[data-kno], .dlt-util-draw-ball .dln a.oln_unk[data-src]"
-      )
-      .forEach((link) => {
-        const panel = link.closest(".dlt-util-draw-ball");
-        const article = panel && panel.querySelector(
-          "article.mg.oln[data-kno]"
-        );
-        const base = (article && article.dataset.kno) || get_page_hng_kno();
-        const kno = link.dataset.kno
-          ? complete_preview_kno(link.dataset.kno, base)
-          : null;
-        const name = kno ? names.get(kno) : link.dataset.src;
-        if (!name) return;
-        if (link.dataset.src !== undefined) link.dataset.src = name;
-        if (link.textContent !== name) link.textContent = name;
-      });
-
-    // 次に開く吹き描きは、更新後の名前で取得する。
-    draw_ball_cache.clear();
-    draw_ball_page_cache.clear();
-  }
-
-  function schedule_preview_name_sync() {
-    if (!enabled || !enabled_hover || draw_ball_panels.length === 0) return;
-    if (preview_name_sync_timer) clearTimeout(preview_name_sync_timer);
-    preview_name_sync_timer = setTimeout(() => {
-      preview_name_sync_timer = null;
-      sync_preview_chip_names();
-    }, 120);
-    if (typeof preview_name_sync_timer.unref === "function") {
-      preview_name_sync_timer.unref();
-    }
-  }
-
-  function queue_preview_rename_sync(panel) {
-    if (!panel || !panel.dataset.dltUtilItem) return;
-    for (const delay of [200, 600, 1200, 2200, 3600]) {
-      setTimeout(() => {
-        if (enabled && enabled_hover) schedule_preview_name_sync();
-      }, delay);
-    }
-  }
-
-  function handle_preview_rename_save(event) {
-    const target = event.target;
-    if (!(target instanceof Element)) return;
-    const save = target.closest(
-      ".dlt-util-draw-ball .etc button.sv:not(.dlt-util-delete)"
-    );
-    if (!save) return;
-    queue_preview_rename_sync(save.closest(".dlt-util-draw-ball"));
-  }
-
-  function handle_preview_rename_key(event) {
-    if (event.key !== "Enter" || event.isComposing) return;
-    const target = event.target;
-    if (!(target instanceof Element)) return;
-    const input = target.closest(".dlt-util-draw-ball input.knm");
-    if (!input) return;
-    queue_preview_rename_sync(input.closest(".dlt-util-draw-ball"));
   }
 
   function toggle_draw_form_chip_from_preview(button, panel) {
@@ -4893,6 +4764,7 @@
     if (!button || !button.isConnected) return;
 
     button.classList.remove("dlt-util-warn-armed");
+    delete button.__dltUtilWarnSubmitting;
     set_draw_save_button_label(button, label || "完了");
     if (style === null) button.removeAttribute("style");
     else button.setAttribute("style", style);
@@ -4909,7 +4781,7 @@
     button.classList.add("dlt-util-warn-armed");
     button.style.background = "var(--sel, #ffefaa)";
     button.style.setProperty("--icn-col", "#a92d36");
-    set_draw_save_button_label(button, "本当に描き出す");
+    set_draw_save_button_label(button, "同名描出あり");
     draw_warning_arm_timer = setTimeout(() => {
       draw_warning_arm_timer = null;
       reset_draw_save_warning_arm();
@@ -4953,14 +4825,16 @@
       event.stopImmediatePropagation();
       const current = input ? remove_links(input.value).trim() : "";
       if (current !== draw_warning_armed_name) {
-        // 名前が変わった場合は、次回クリックで再判定する。
+        // 名前が変わったら警告を解除し、新しい名前で再判定する。
         reset_draw_save_warning_arm();
+      } else {
+        // 二段階目も一段階目と同じ色・表示のまま保存する。
+        if (button.__dltUtilWarnSubmitting) return;
+        button.__dltUtilWarnSubmitting = true;
+        button.__dltUtilWarnBypass = true;
+        button.click();
         return;
       }
-      reset_draw_save_warning_arm();
-      button.__dltUtilWarnBypass = true;
-      button.click();
-      return;
     }
 
     if (draw_warning_armed_button) reset_draw_save_warning_arm();
@@ -5038,13 +4912,16 @@
           form.querySelector("input.knm"));
       const current = input ? remove_links(input.value).trim() : "";
       if (current !== draw_warning_armed_name) {
+        // 名前が変わったら、新しい名前で通常の警告判定へ進む。
         reset_draw_save_warning_arm();
+      } else {
+        // 二段階目も一段階目と同じ色・表示のまま保存する。
+        if (button.__dltUtilWarnSubmitting) return;
+        button.__dltUtilWarnSubmitting = true;
+        button.__dltUtilWarnBypass = true;
+        button.click();
         return;
       }
-      reset_draw_save_warning_arm();
-      button.__dltUtilWarnBypass = true;
-      button.click();
-      return;
     }
 
     if (draw_warning_armed_button) reset_draw_save_warning_arm();
