@@ -64,6 +64,8 @@
   let draw_warning_arm_timer = null;
   let field_status_unlock_timer = null;
   const search_create_locks = new Map();
+  let nameless_outline_promise = null;
+  let are_resize_observer = null;
   let delite_ae_cache = null;
   enabled_fallback_timer = setTimeout(() => {
     enabled_fallback_timer = null;
@@ -229,6 +231,7 @@
     }
 
     sync_draw_form_links();
+    sync_are_buttons();
   }
 
   // popup / bridge.js からの状態通知
@@ -1075,6 +1078,18 @@
     observer.observe(root, { childList: true, subtree: true });
   }
 
+  function handle_are_button_visibility(event) {
+    if (!enabled || !enabled_hover) return;
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    if (!target.closest(".sgn_bg, input.drg_in, .dlt-util-are-btn")) {
+      return;
+    }
+    for (const delay of [0, 50, 200, 500]) {
+      setTimeout(sync_are_buttons, delay);
+    }
+  }
+
   function start_link_field_ui() {
     if (link_field_ui_started) return;
     link_field_ui_started = true;
@@ -1105,6 +1120,9 @@
     document.addEventListener("click", prepare_official_preview_action, true);
     document.addEventListener("click", handle_ball_preview_action_click, true);
     document.addEventListener("click", handle_draw_save_warning, true);
+    document.addEventListener("click", handle_are_button_visibility, true);
+    document.addEventListener("focusin", handle_are_button_visibility, true);
+    window.addEventListener("resize", sync_are_buttons);
     window.addEventListener("keydown", handle_draw_save_warning_key, true);
     window.addEventListener("scroll", handle_draw_ball_viewport_change, true);
     window.addEventListener("resize", handle_draw_ball_viewport_change);
@@ -1114,6 +1132,7 @@
 
     enhance_draw_form_ui();
     sync_draw_form_links();
+    sync_are_buttons();
 
     const observer = new MutationObserver(() => {
       if (!enabled) return;
@@ -1123,11 +1142,31 @@
         if (!enabled) return;
         enhance_draw_form_ui();
         sync_draw_form_links();
+        sync_are_buttons();
       }, 80);
     });
     observer.observe(document.documentElement || document, {
       childList: true,
       subtree: true,
+    });
+
+    // ホバー内のリンクアイコンに触れると公式UIが欄を表示する。
+    // その style / class 変更を拾って「あれ」ボタンを追従させる。
+    const are_visibility_observer = new MutationObserver((mutations) => {
+      if (!enabled || !enabled_hover) return;
+      const changed = mutations.some(
+        (mutation) =>
+          mutation.target instanceof Element &&
+          mutation.target.matches("input.drg_in")
+      );
+      if (!changed) return;
+      setTimeout(sync_are_buttons, 0);
+      setTimeout(sync_are_buttons, 60);
+    });
+    are_visibility_observer.observe(document.documentElement || document, {
+      attributes: true,
+      subtree: true,
+      attributeFilter: ["style", "class"],
     });
   }
 
@@ -1178,6 +1217,7 @@
     input.style.display = "inline-block";
     input.classList.add("shw");
     input.focus();
+    sync_are_buttons();
   }
 
   function is_touch_mode() {
@@ -3464,6 +3504,322 @@
     }
 
     show_copy_tip(target, message, true);
+  }
+
+  function is_nameless_article(article) {
+    if (!article) return false;
+    const knm = article.querySelector(".ikon .knm");
+    const name = (knm?.getAttribute("data-src") || knm?.textContent || "").trim();
+    const unk =
+      !knm ||
+      knm.classList.contains("unk") ||
+      (!knm.getAttribute("data-src") && name === "あれ");
+    const dln = (article.querySelector(".dln")?.textContent || "").trim();
+    return unk && dln === "";
+  }
+
+  async function find_nameless_outline(ego) {
+    for (const query of ["%26%20", "%20"]) {
+      try {
+        const xhr = await xhrGET(
+          `${DLT_ORIGIN}/?kw=${query}&ls&_=${Date.now()}`
+        );
+        const doc = new DOMParser().parseFromString(
+          xhr.responseText,
+          "text/html"
+        );
+        const articles = Array.from(
+          doc.querySelectorAll("article.mg.oln[data-kno]")
+        );
+        for (const article of articles) {
+          const raw_kno = article.dataset.kno;
+          if (!raw_kno) continue;
+          const kno = complete_relative_kno(raw_kno, ego);
+          if (normalize_ego(kno.split("/")[0]) !== ego) continue;
+          if (is_nameless_article(article)) return kno;
+        }
+      } catch (error) {
+        // 次の検索方法へ
+      }
+    }
+    return null;
+  }
+
+  async function create_nameless_outline(ego) {
+    const body = new URLSearchParams({
+      ego,
+      knm: "",
+      dln: "",
+      upub: resolve_ui_upub(),
+    });
+    const xhr = await xhrPOST(
+      `${DLT_ORIGIN}/?fmt=stt`,
+      body.toString()
+    );
+
+    try {
+      const data = JSON.parse(xhr.responseText);
+      if (data && data.kno) {
+        return complete_relative_kno(data.kno, ego);
+      }
+    } catch (error) {
+      // HTML 応答として解析する
+    }
+
+    const doc = new DOMParser().parseFromString(
+      xhr.responseText || "",
+      "text/html"
+    );
+    const article = Array.from(
+      doc.querySelectorAll("article.mg.oln[data-kno]")
+    ).find((el) => {
+      const kno = complete_relative_kno(el.dataset.kno || "", ego);
+      return (
+        normalize_ego(kno.split("/")[0]) === ego &&
+        is_nameless_article(el)
+      );
+    });
+    if (article?.dataset.kno) {
+      return complete_relative_kno(article.dataset.kno, ego);
+    }
+
+    const matched = (xhr.responseText || "").match(KNO_EXTRACT_PATTERN);
+    if (matched) return complete_relative_kno(matched[0], ego);
+
+    await delay(700);
+    const found = await find_nameless_outline(ego);
+    if (found) return found;
+    throw new Error("無名無描出輪郭を作成できませんでした");
+  }
+
+  function get_nameless_outline(ego) {
+    if (nameless_outline_promise) return nameless_outline_promise;
+    const task = (async () => {
+      const existing = await find_nameless_outline(ego);
+      if (existing) return existing;
+      return create_nameless_outline(ego);
+    })();
+    nameless_outline_promise = task;
+    const clear = () => {
+      if (nameless_outline_promise === task) nameless_outline_promise = null;
+    };
+    task.then(clear, clear);
+    return task;
+  }
+
+  function ensure_are_button_style() {
+    if (document.getElementById("dlt-util-are-style")) return;
+    const style = document.createElement("style");
+    style.id = "dlt-util-are-style";
+    style.textContent = `
+      .dlt-util-are-btn {
+        position: absolute;
+        z-index: 6;
+        box-sizing: border-box;
+        width: 34px;
+        height: 22px;
+        padding: 0 6px;
+        border: 1px solid var(--bdr-col-mini, rgba(128, 128, 128, 0.45));
+        border-radius: 11px 0 11px 0;
+        background: var(--bg-col-bln-mg, #fff);
+        color: var(--col, #333);
+        font-family: Verdana, Arial, "ヒラギノ角ゴ Pro W3",
+          "Hiragino Kaku Gothic Pro", メイリオ, Meiryo,
+          "ＭＳ Ｐゴシック", "MS PGothic", sans-serif;
+        font-size: 10px;
+        font-weight: 400;
+        line-height: 20px;
+        text-align: center;
+        white-space: nowrap;
+        cursor: pointer;
+        opacity: 0.92;
+      }
+      .dlt-util-are-btn:hover {
+        background: var(--sel, #ffefaa);
+        color: #000;
+      }
+      .dlt-util-are-btn:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+    `;
+    (document.head || document.documentElement).appendChild(style);
+  }
+
+  function remove_are_button(input) {
+    const button = input && input._dltUtilAreButton;
+    if (button) button.remove();
+    if (are_resize_observer && input) {
+      try {
+        are_resize_observer.unobserve(input);
+      } catch (error) {
+        // 監視解除できなくても続ける
+      }
+    }
+    if (input) input._dltUtilAreButton = null;
+    const parent = input && input.parentElement;
+    if (!parent) return;
+    if (
+      !parent.querySelector(":scope > .dlt-util-are-btn") &&
+      parent.dataset.dltUtilAreOrigPosition !== undefined
+    ) {
+      parent.style.position = parent.dataset.dltUtilAreOrigPosition;
+      delete parent.dataset.dltUtilAreOrigPosition;
+    }
+  }
+
+  function remove_are_buttons() {
+    if (are_resize_observer) {
+      are_resize_observer.disconnect();
+      are_resize_observer = null;
+    }
+    document.querySelectorAll(".dlt-util-are-btn").forEach((button) => {
+      button.remove();
+    });
+    document.querySelectorAll("input.drg_in").forEach((input) => {
+      if (input._dltUtilAreButton) remove_are_button(input);
+    });
+    document.querySelectorAll("[data-dlt-util-are-orig-position]").forEach(
+      (parent) => {
+        parent.style.position = parent.dataset.dltUtilAreOrigPosition;
+        delete parent.dataset.dltUtilAreOrigPosition;
+      }
+    );
+    const style = document.getElementById("dlt-util-are-style");
+    if (style) style.remove();
+  }
+
+  function sync_are_buttons() {
+    if (!document.body || !enabled || !enabled_hover) {
+      remove_are_buttons();
+      return;
+    }
+    ensure_are_button_style();
+
+    document.querySelectorAll("input.drg_in").forEach((input) => {
+      if (
+        input.closest(".bln.mini") ||
+        (input.closest("#drw") && !enabled_draw_form)
+      ) {
+        remove_are_button(input);
+        return;
+      }
+      const parent = input.parentElement;
+      if (!parent) return;
+
+      const visible =
+        getComputedStyle(input).display !== "none" &&
+        input.getClientRects().length > 0;
+      if (!visible) {
+        remove_are_button(input);
+        return;
+      }
+
+      let button = input._dltUtilAreButton;
+      if (!button || !button.isConnected || button.parentElement !== parent) {
+        if (button) button.remove();
+        button = document.createElement("button");
+        button.type = "button";
+        button.className = "dlt-util-are-btn";
+        button.textContent = "あれ";
+        button.setAttribute("aria-label", "無名無描出輪郭を引き入れる");
+        button.addEventListener("click", (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          handle_are_button_click(button, input);
+        });
+        if (getComputedStyle(parent).position === "static") {
+          parent.dataset.dltUtilAreOrigPosition = parent.style.position || "";
+          parent.style.position = "relative";
+        }
+        parent.appendChild(button);
+        input._dltUtilAreButton = button;
+        if (
+          !are_resize_observer &&
+          typeof ResizeObserver !== "undefined"
+        ) {
+          are_resize_observer = new ResizeObserver(() => {
+            sync_are_buttons();
+          });
+        }
+        if (are_resize_observer) are_resize_observer.observe(input);
+      }
+
+      button.style.display = "block";
+      const bw = 34;
+      const bh = 22;
+      button.style.left = `${Math.max(
+        0,
+        input.offsetLeft + input.offsetWidth - bw - 3
+      )}px`;
+      button.style.top = `${
+        input.offsetTop + Math.max(0, (input.offsetHeight - bh) / 2)
+      }px`;
+    });
+  }
+
+  async function handle_are_button_click(button, input) {
+    if (!enabled || !enabled_hover || button.disabled) return;
+    if (input.closest("#drw") && !enabled_draw_form) return;
+
+    button.disabled = true;
+    button.textContent = "…";
+    try {
+      const ego = normalize_ego(get_current_ego());
+      if (!ego) throw new Error("ログイン状態を確認できません");
+      const kno = await get_nameless_outline(ego);
+      if (!enabled || !enabled_hover) return;
+
+      if (input.closest("#drw")) {
+        const direction = input.closest(".bg") ? "bg" : "fg";
+        add_official_draw_form_chip(direction, kno, "あれ");
+        input.value = "";
+        schedule_current_list_refresh();
+        return;
+      }
+
+      const ae = get_delite_ae();
+      if (!ae || !ae.KNEST) throw new Error("引き入れを初期化できません");
+      const ball = input.closest(".bln");
+      const article = ball && ball.querySelector("article.mg.oln[data-kno]");
+      const item = article && article.dataset.kno;
+      if (!item) throw new Error("引き入れ先の輪郭を特定できません");
+
+      const in_bg = !!input.closest(".bg");
+      const fg = in_bg ? item : kno;
+      const bg = in_bg ? kno : item;
+      await new Promise((resolve, reject) => {
+        ae.KNEST.drg_in(fg, bg, (res, stt) => {
+          if (stt === 200) resolve();
+          else reject(new Error(`HTTP ${stt}`));
+        });
+      });
+
+      draw_ball_cache.clear();
+      draw_ball_page_cache.clear();
+      try {
+        sync_ball_oln(ae, item);
+        sync_ball_oln(ae, kno);
+      } catch (error) {
+        // 同期できなくても入力欄はクリアする
+      }
+      try {
+        const oln = article._dltUtilOln;
+        if (oln && typeof oln.sync_g === "function") oln.sync_g();
+      } catch (error) {
+        // 更新できなくても処理は続ける
+      }
+      input.value = "";
+      schedule_current_list_refresh();
+    } catch (error) {
+      if (enabled && enabled_hover) notify_link_error(error);
+    } finally {
+      if (button.isConnected) {
+        button.disabled = false;
+        button.textContent = "あれ";
+      }
+      sync_are_buttons();
+    }
   }
 
   async function resolve_draw_form_link(input, value) {
