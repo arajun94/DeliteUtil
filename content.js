@@ -2021,6 +2021,26 @@
     return complete_relative_kno(kno, ego);
   }
 
+  // 描写内の知番リンク（/KNo.EGO/ID や ?fg=KNo.EGO/ID）から知番を得る。
+  function preview_kno_from_href(href) {
+    if (!href) return null;
+    try {
+      const url = new URL(href, location.href);
+      if (url.origin !== location.origin) return null;
+      const matched = url.pathname.match(
+        /^\/KNo\.([A-Za-z0-9-]+)\/([A-Za-z0-9-]+)\/?$/
+      );
+      if (matched) return `K#${matched[1]}/${matched[2]}`;
+      for (const key of ["fg", "bg"]) {
+        const value = url.searchParams.get(key);
+        if (value && /^KNo\./.test(value)) return hash_kno(value);
+      }
+    } catch (error) {
+      // 解釈できないURLは対象外
+    }
+    return null;
+  }
+
   function preview_orientation(ball) {
     if (ball) {
       if (ball.classList.contains("btm")) return "btm";
@@ -2099,12 +2119,16 @@
     let elm = null;
 
     // 知名（記事見出し）は対象外。描写内リンクだけを吹き描きにする。
-    const link = target.closest("a.oln:not(.ikon), a.oln_unk:not(.ikon)");
+    // 輪括リンクに加え、描写内の知番リンク（data-kno / /KNo. / K#...）も
+    // 対象にして、ホバー内の説明からでも次の吹き描きを開けるようにする。
+    let link = target.closest("a.oln:not(.ikon), a.oln_unk:not(.ikon)");
+    if (!link) {
+      link = target.closest(".dln a[href], .dln a[data-kno]");
+    }
     if (!link) return null;
     if (link.closest(".bln.mini")) return null;
     elm = link;
     name = link.dataset.src || null;
-    if (!link.dataset.kno && !name) return null;
     ball = link.closest(".bln");
 
     const base_article =
@@ -2112,6 +2136,12 @@
     const base =
       (base_article && base_article.dataset.kno) || get_page_hng_kno();
     item = complete_preview_kno(link.dataset.kno || null, base);
+    if (!item) item = preview_kno_from_href(link.getAttribute("href"));
+    if (!item) {
+      const matched = (link.textContent || "").match(KNO_EXTRACT_PATTERN);
+      if (matched) item = complete_preview_kno(matched[0], base);
+    }
+    if (!item && !name) return null;
 
     // 吹き描き自身の同じ輪郭へのリンクでは重ねない。
     const panel = target.closest(".dlt-util-draw-ball");
