@@ -3398,10 +3398,7 @@
 
     // 解決中に連続Enter・クリックされても、同じ名前を二重に
     // 検索・作成しない。
-    if (
-      target.readOnly ||
-      target.getAttribute("aria-busy") === "true"
-    ) {
+    if (target.getAttribute("aria-busy") === "true") {
       // 2回目のEnterを公式の送信処理へ渡すと、解決中でも別の
       // 記事遷移・送信が走るため、ここで止める。
       event.preventDefault();
@@ -3413,10 +3410,7 @@
     const preview_panel = target.closest(".dlt-util-draw-ball");
     if (preview_panel) {
       if (!enabled_hover) return;
-      if (
-        target.readOnly ||
-        target.getAttribute("aria-busy") === "true"
-      ) {
+      if (target.getAttribute("aria-busy") === "true") {
         return;
       }
       if (event.type === "keydown") {
@@ -3933,7 +3927,6 @@
       : all_entries.filter((entry) => entry.kno);
     if (entries.length === 0) return;
 
-    input.readOnly = true;
     input.setAttribute("aria-busy", "true");
     input.style.opacity = "0.6";
 
@@ -3957,7 +3950,6 @@
         (names_allowed && !enabled_link_field)
       ) {
         input.value = original;
-        input.readOnly = false;
         input.removeAttribute("aria-busy");
         input.style.opacity = "";
         return;
@@ -4003,13 +3995,11 @@
         all_entries,
         remaining
       );
-      input.readOnly = false;
       input.removeAttribute("aria-busy");
       input.style.opacity = "";
       focus_link_field(input);
     } catch (error) {
       input.value = original;
-      input.readOnly = false;
       input.removeAttribute("aria-busy");
       input.style.opacity = "";
       focus_link_field(input);
@@ -4030,7 +4020,6 @@
     const entries = parse_field_links(value);
     if (entries.length === 0) return;
 
-    input.readOnly = true;
     input.setAttribute("aria-busy", "true");
     input.style.opacity = "0.6";
 
@@ -4045,7 +4034,6 @@
 
       if (!enabled || !enabled_hover || !enabled_link_field) {
         input.value = original;
-        input.readOnly = false;
         input.removeAttribute("aria-busy");
         input.style.opacity = "";
         return;
@@ -4074,7 +4062,6 @@
 
       if (!enabled || !enabled_hover) {
         input.value = original;
-        input.readOnly = false;
         input.removeAttribute("aria-busy");
         input.style.opacity = "";
         return;
@@ -4103,7 +4090,6 @@
         entries,
         [...ambiguous, ...failed]
       );
-      input.readOnly = false;
       input.removeAttribute("aria-busy");
       input.style.opacity = "";
       focus_link_field(input);
@@ -4126,7 +4112,6 @@
       }
     } catch (error) {
       input.value = original;
-      input.readOnly = false;
       input.removeAttribute("aria-busy");
       input.style.opacity = "";
       focus_link_field(input);
@@ -5085,7 +5070,6 @@
     const entries = parse_field_links(original);
     if (entries.length === 0) return;
 
-    input.readOnly = true;
     input.setAttribute("aria-busy", "true");
     input.style.opacity = "0.6";
 
@@ -5099,7 +5083,6 @@
       );
       if (!enabled || !enabled_link_field) {
         input.value = original;
-        input.readOnly = false;
         input.removeAttribute("aria-busy");
         input.style.opacity = "";
         return;
@@ -5109,7 +5092,6 @@
       if (entries.length === 1 && resolved.length === 1) {
         const item = resolved[0];
         input.value = item.kno;
-        input.readOnly = false;
         input.removeAttribute("aria-busy");
         input.style.opacity = "";
 
@@ -5167,7 +5149,6 @@
           entries,
           [...ambiguous, ...failed]
         );
-        input.readOnly = false;
         input.removeAttribute("aria-busy");
         input.style.opacity = "";
         focus_link_field(input);
@@ -5185,7 +5166,6 @@
           entries,
           [...ambiguous, ...failed]
         );
-        input.readOnly = false;
         input.removeAttribute("aria-busy");
         input.style.opacity = "";
         focus_link_field(input);
@@ -5206,7 +5186,6 @@
       if (created) schedule_current_list_refresh();
     } catch (error) {
       input.value = original;
-      input.readOnly = false;
       input.removeAttribute("aria-busy");
       input.style.opacity = "";
       focus_link_field(input);
