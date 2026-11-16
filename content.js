@@ -5444,6 +5444,65 @@
     });
   }
 
+  function same_outline_kno(raw, kno) {
+    if (!raw || !kno) return false;
+    try {
+      return complete_relative_kno(raw, get_current_ego()) === kno;
+    } catch (error) {
+      return raw === kno;
+    }
+  }
+
+  function remove_deleted_outline_from_page(kno, ae) {
+    if (!enabled || !kno) return;
+    const bases = new Set();
+    document
+      .querySelectorAll(".oln[data-kno], article.mg.oln[data-kno]")
+      .forEach((el) => {
+        if (el.closest(".dlt-util-draw-ball")) return;
+        if (!same_outline_kno(el.dataset.kno, kno)) return;
+
+        if (el.matches("article.mg.oln[data-kno]")) {
+          const ball = el.closest(".bln");
+          if (ball) {
+            if (ae) unregister_list_ball(ae, ball);
+            ball.remove();
+          }
+          return;
+        }
+
+        const ball = el.closest(".bln");
+        const article = ball && ball.querySelector(
+          "article.mg.oln[data-kno]"
+        );
+        if (article && article.dataset.kno) bases.add(article.dataset.kno);
+        el.remove();
+      });
+
+    for (const base of bases) {
+      try {
+        sync_ball_oln(ae, base);
+      } catch (error) {
+        // 件数を更新できなくても削除表示は続ける
+      }
+    }
+    draw_ball_cache.clear();
+    draw_ball_page_cache.clear();
+  }
+
+  async function verify_deleted_outline(kno, ae) {
+    if (!enabled || !kno) return;
+    try {
+      await xhrGET(
+        `${DLT_ORIGIN}/${kno.replace(/^K#/, "KNo.")}?fmt=JSON&_=${Date.now()}`
+      );
+      return;
+    } catch (xhr) {
+      if (!xhr || xhr.status !== 404) return;
+    }
+    remove_deleted_outline_from_page(kno, ae);
+  }
+
   function create_delete_button(save, kno) {
     ensure_delete_ui_style();
 
@@ -5506,12 +5565,16 @@
         }
 
         const ae = get_delite_ae();
-        let oln = null;
+        // 吹き描き内のボタンは、複製されたボール自身の公式 oln を使う。
+        // ページ側の oln を使うと、欄を空にしても複製側の知名が残り、
+        // 削除ではなく描写のクリアになってしまう。
+        let oln = article._dltUtilOln || null;
         try {
-          if (ae && ae.DG && typeof ae.DG.oln === "function") {
+          if (!oln && ae && ae.DG && typeof ae.DG.oln === "function") {
             // 単一輪郭ページでは main ではなく hng 側に oln がある。
             oln = ae.DG.oln(kno);
           } else if (
+            !oln &&
             ae &&
             ae.DG &&
             ae.DG.main &&
@@ -5520,7 +5583,7 @@
             oln = ae.DG.main.oln(kno);
           }
         } catch (error) {
-          oln = null;
+          oln = oln || null;
         }
 
         if (
@@ -5559,6 +5622,13 @@
           return;
         }
         oln.rdrw(true);
+
+        // 吹き描き内の削除は複製ボールだけを更新するため、
+        // サーバー側の削除を確認してページ上のチップ・ボールも片付ける。
+        if (btn.closest(".dlt-util-draw-ball")) {
+          setTimeout(() => verify_deleted_outline(kno, ae), 1200);
+          setTimeout(() => verify_deleted_outline(kno, ae), 2800);
+        }
       },
       true
     );
