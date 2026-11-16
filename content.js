@@ -3632,7 +3632,7 @@
         width: 38px;
         height: 26px;
         padding: 0 7px;
-        border: 1px solid var(--bdr-col-mini, rgba(128, 128, 128, 0.45));
+        border: 0;
         border-radius: 13px 0 13px 0;
         background: var(--bg-col-bln-mg, #fff);
         color: var(--col, #333);
@@ -3782,6 +3782,18 @@
     });
   }
 
+  function schedule_are_list_refresh() {
+    draw_ball_cache.clear();
+    draw_ball_page_cache.clear();
+    schedule_current_list_refresh();
+    for (const delay of [700, 1300, 2200]) {
+      setTimeout(() => {
+        if (!enabled || !enabled_nameless) return;
+        schedule_current_list_refresh();
+      }, delay);
+    }
+  }
+
   async function handle_are_button_click(button, input) {
     if (!enabled || !enabled_nameless || button.disabled) return;
     if (input.closest("#drw") && !enabled_draw_form) return;
@@ -3798,7 +3810,7 @@
         const direction = input.closest(".bg") ? "bg" : "fg";
         add_official_draw_form_chip(direction, kno, "あれ");
         input.value = "";
-        schedule_current_list_refresh();
+        schedule_are_list_refresh();
         return;
       }
 
@@ -3834,7 +3846,7 @@
         // 更新できなくても処理は続ける
       }
       input.value = "";
-      schedule_current_list_refresh();
+      schedule_are_list_refresh();
     } catch (error) {
       if (enabled && enabled_nameless) notify_link_error(error);
     } finally {
