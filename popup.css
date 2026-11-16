@@ -177,7 +177,8 @@ body {
 }
 
 .card {
-  padding: 4px 0 0;
+  /* カードの背景・枠線を外しても、中の項目の位置は元のまま保つ。 */
+  padding: 11px 12px;
   background: transparent;
   border: 0;
   border-radius: 0;
