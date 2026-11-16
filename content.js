@@ -3378,13 +3378,17 @@
     if (!value) return;
 
     // 前景・後景の欄の自動処理がオフのときは、描出フォームの
-    // メニューは表示しても、欄からの検索・作成・引き入れは行わない。
+    // メニューは表示しても、名前からの検索・作成・引き入れは行わない。
+    // 輪符（K#...）は描出フォームのチップとして引き入れる。
     if (!enabled_link_field) {
-      if (target.closest("#drw") && enabled_draw_form) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
+      const in_draw_form = !!target.closest("#drw") && enabled_draw_form;
+      if (!in_draw_form || !extract_kno(value)) {
+        if (in_draw_form) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+        }
+        return;
       }
-      return;
     }
 
     // 解決中に連続Enter・クリックされても、同じ名前を二重に
@@ -3427,7 +3431,8 @@
     // 使えない。公式編集モードと同じ輪郭チップをフォームに追加し、
     // 描出時の fg / bg として送信されるようにする。
     if (target.closest("#drw")) {
-      if (!enabled_draw_form || !enabled_link_field) return;
+      if (!enabled_draw_form) return;
+      if (!enabled_link_field && !extract_kno(value)) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       resolve_draw_form_link(target, value);
@@ -3894,11 +3899,15 @@
   }
 
   async function resolve_draw_form_link(input, value) {
-    if (!enabled || !enabled_draw_form || !enabled_link_field) return;
+    if (!enabled || !enabled_draw_form) return;
 
     const direction = input.closest(".bg") ? "bg" : "fg";
     const original = input.value;
-    const entries = parse_field_links(value);
+    const names_allowed = enabled_link_field;
+    const all_entries = parse_field_links(value);
+    const entries = enabled_link_field
+      ? all_entries
+      : all_entries.filter((entry) => entry.kno);
     if (entries.length === 0) return;
 
     input.readOnly = true;
@@ -3919,7 +3928,11 @@
         ego
       );
 
-      if (!enabled || !enabled_draw_form || !enabled_link_field) {
+      if (
+        !enabled ||
+        !enabled_draw_form ||
+        (names_allowed && !enabled_link_field)
+      ) {
         input.value = original;
         input.readOnly = false;
         input.removeAttribute("aria-busy");
@@ -3928,8 +3941,18 @@
       }
 
       let created = false;
+      const drw = document.getElementById("drw");
+      const linked = new Set(
+        drw
+          ? Array.from(
+              drw.querySelectorAll(".oln.ikon[data-kno]")
+            ).map((chip) => chip.dataset.kno)
+          : []
+      );
       for (const item of resolved) {
+        if (linked.has(item.kno)) continue;
         add_official_draw_form_chip(direction, item.kno, item.name);
+        linked.add(item.kno);
         created = created || item.created;
       }
       if (created) schedule_current_list_refresh();
@@ -3949,10 +3972,13 @@
         );
       }
 
+      const remaining = all_entries
+        .filter((entry) => !entries.includes(entry))
+        .concat(ambiguous, failed);
       input.value = format_remaining_field_entries(
         value,
-        entries,
-        [...ambiguous, ...failed]
+        all_entries,
+        remaining
       );
       input.readOnly = false;
       input.removeAttribute("aria-busy");
@@ -3962,7 +3988,7 @@
       input.readOnly = false;
       input.removeAttribute("aria-busy");
       input.style.opacity = "";
-      if (enabled && enabled_link_field) notify_link_error(error);
+      if (enabled && enabled_draw_form) notify_link_error(error);
     }
   }
 
@@ -4668,6 +4694,9 @@
     return Array.from(
       zone.querySelectorAll(".oln.ikon[data-kno]")
     )
+      // 前景の欄は後景の欄を内側に含むため、後景チップを前景として
+      // 二重に保存しない。
+      .filter((chip) => direction !== "fg" || !chip.closest(".bg"))
       .map((chip) => ({
         kno: chip.dataset.kno,
         name: (chip.querySelector(".knm")?.textContent || "").trim(),
