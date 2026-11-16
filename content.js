@@ -241,6 +241,7 @@
     sync_are_buttons();
     strip_nameless_edit_markers();
     mark_invisible_nameless_dlns();
+    snapshot_edit_articles();
   }
 
   // popup / bridge.js からの状態通知
@@ -1138,6 +1139,7 @@
     document.addEventListener("click", prepare_official_preview_action, true);
     document.addEventListener("click", handle_ball_preview_action_click, true);
     document.addEventListener("click", handle_draw_save_warning, true);
+    document.addEventListener("click", handle_edit_name_snapshot, true);
     document.addEventListener("click", handle_nameless_edit_save, true);
     document.addEventListener("click", handle_nameless_edit_open, true);
     document.addEventListener("input", handle_nameless_edit_input, true);
@@ -1168,6 +1170,7 @@
         sync_are_buttons();
         strip_nameless_edit_markers();
         mark_invisible_nameless_dlns();
+        snapshot_edit_articles();
       }, 80);
     });
     observer.observe(document.documentElement || document, {
@@ -5166,6 +5169,60 @@
     }
   }
 
+  async function has_other_same_name_outline(name, current_kno) {
+    try {
+      const xhr = await xhrGET(knm_search_url(name));
+      try {
+        const data = JSON.parse(xhr.responseText);
+        if (!data || !data.knm || data.knm !== name) return false;
+        return !data.kno || !same_outline_kno(data.kno, current_kno);
+      } catch (error) {
+        return true;
+      }
+    } catch (xhr) {
+      // 300 は同名の輪郭が複数ある場合。編集中の自分以外にも存在する。
+      return !!xhr && xhr.status === 300;
+    }
+  }
+
+  function snapshot_edit_name(article) {
+    if (!article || !article.dataset.kno) return;
+    const knm = article.querySelector(":scope > .ikon .knm");
+    if (!knm || knm.tagName === "INPUT") return;
+    article.dataset.dltUtilOrigName = (
+      knm.getAttribute("data-src") || knm.textContent || ""
+    ).trim();
+  }
+
+  function snapshot_edit_form(article) {
+    if (!article || !article.dataset.kno) return;
+    if (article.dataset.dltUtilOrigName !== undefined) return;
+    const knm = article.querySelector(":scope > .ikon .knm");
+    if (!knm || knm.tagName !== "INPUT") return;
+    article.dataset.dltUtilOrigName = (knm.value || "").trim();
+  }
+
+  function snapshot_edit_articles() {
+    if (!enabled) return;
+    document
+      .querySelectorAll("article.mg.oln[data-kno] .dln.ed")
+      .forEach((dln) => {
+        snapshot_edit_form(dln.closest("article.mg.oln[data-kno]"));
+      });
+  }
+
+  function handle_edit_name_snapshot(event) {
+    if (!enabled) return;
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const edit = target.closest("article.mg.oln[data-kno] .etc button.ed");
+    if (!edit) return;
+    const article = edit.closest("article.mg.oln[data-kno]");
+    snapshot_edit_name(article);
+    setTimeout(() => snapshot_edit_form(article), 0);
+    setTimeout(() => snapshot_edit_form(article), 80);
+  }
+
   function set_draw_save_button_label(button, text) {
     const spans = button.querySelectorAll("span");
     const label = spans.length > 0 ? spans[spans.length - 1] : null;
@@ -5356,7 +5413,7 @@
 
     const target = event.target;
     if (!(target instanceof Element)) return;
-    const button = target.closest("#drw button.sv");
+    const button = target.closest("button.sv");
     if (!button || button.classList.contains("dlt-util-delete")) return;
 
     // 警告後に再実行する合成クリックは、そのまま公式の保存処理へ渡す。
@@ -5365,20 +5422,48 @@
       return;
     }
 
-    const form = button.closest("#drw");
-    const article = form && form.querySelector(".mg.oln[data-kno]");
-    // 新規描出のみ。書き直し（既存の知番あり）では警告しない。
-    if (!form || !article || article.dataset.kno) {
-      reset_draw_save_warning_arm();
-      return;
-    }
+    const edit_article = button.closest("article.mg.oln[data-kno]");
+    const draw_form = button.closest("#drw");
+    let input = null;
+    let name = "";
+    let is_edit = false;
+    let current_kno = null;
 
-    const input =
-      form.querySelector('input.knm[type="text"]') ||
-      form.querySelector("input.knm");
-    const raw_name = input ? input.value : "";
-    const name = remove_links(raw_name).trim();
-    if (!name || is_nameless_name(name) || KNO_PATTERN.test(name)) {
+    if (edit_article) {
+      is_edit = true;
+      current_kno = edit_article.dataset.kno;
+      input = edit_article.querySelector(":scope > .ikon input.knm");
+      if (!input) {
+        reset_draw_save_warning_arm();
+        return;
+      }
+      name = remove_links(input.value).trim();
+      if (!name || is_nameless_name(name) || KNO_PATTERN.test(name)) {
+        reset_draw_save_warning_arm();
+        return;
+      }
+      const original = (edit_article.dataset.dltUtilOrigName || "").trim();
+      if (name === original) {
+        reset_draw_save_warning_arm();
+        return;
+      }
+    } else if (draw_form) {
+      const article = draw_form.querySelector(".mg.oln[data-kno]");
+      // 新規描出のみ。既存の知番がある書き直しでは警告しない。
+      if (!article || article.dataset.kno) {
+        reset_draw_save_warning_arm();
+        return;
+      }
+      input =
+        draw_form.querySelector('input.knm[type="text"]') ||
+        draw_form.querySelector("input.knm");
+      const raw_name = input ? input.value : "";
+      name = remove_links(raw_name).trim();
+      if (!name || is_nameless_name(name) || KNO_PATTERN.test(name)) {
+        reset_draw_save_warning_arm();
+        return;
+      }
+    } else {
       reset_draw_save_warning_arm();
       return;
     }
@@ -5421,7 +5506,11 @@
       button.click();
     };
 
-    has_same_name_outline(name)
+    const check = is_edit
+      ? has_other_same_name_outline(name, current_kno)
+      : has_same_name_outline(name);
+
+    check
       .then((exists) => {
         draw_warning_pending_button = null;
         if (!enabled) return;
