@@ -17,6 +17,7 @@
   // 知名にこの名前を入れると、知名・描写とも空の輪郭として描出する。
   // デライト本体は両方空の投稿をUIでブロックするため、特殊名をトリガーにする。
   const NAMELESS_MARKER = "無名無描写";
+  const NAMELESS_EDIT_MARKER = "\u200b";
 
   // 何らかの知番（EGO のみ・相対を含む）を含む輪符かどうか。
   // 描写内の知番付き輪括はデライト本体が処理するため、拡張機能では扱わない。
@@ -232,6 +233,7 @@
 
     sync_draw_form_links();
     sync_are_buttons();
+    strip_nameless_edit_markers();
   }
 
   // popup / bridge.js からの状態通知
@@ -1147,6 +1149,7 @@
         enhance_draw_form_ui();
         sync_draw_form_links();
         sync_are_buttons();
+        strip_nameless_edit_markers();
       }, 80);
     });
     observer.observe(document.documentElement || document, {
@@ -5201,6 +5204,32 @@
     }
   }
 
+  function strip_nameless_edit_marker(article) {
+    if (!enabled || !enabled_nameless) return;
+    const fields = nameless_edit_fields(article);
+    if (!fields) return;
+    // 知名が空の無名輪郭だけを対象にする。
+    if (fields.knm.value.trim() !== "") return;
+    const value = fields.dln.value;
+    if (!value.startsWith(NAMELESS_EDIT_MARKER)) return;
+
+    const rest = value.replace(/^\u200b+/, "");
+    fields.dln.value = rest.trim() === "" ? "" : rest;
+    fields.dln.dispatchEvent(new Event("input", { bubbles: true }));
+    fields.dln.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
+  function strip_nameless_edit_markers() {
+    if (!enabled || !enabled_nameless) return;
+    document
+      .querySelectorAll("article.mg.oln[data-kno] .dln.ed textarea.src")
+      .forEach((textarea) => {
+        strip_nameless_edit_marker(
+          textarea.closest("article.mg.oln[data-kno]")
+        );
+      });
+  }
+
   function handle_nameless_edit_input(event) {
     if (!enabled || !enabled_nameless) return;
     const target = event.target;
@@ -5219,8 +5248,13 @@
     const edit = target.closest("article.mg.oln[data-kno] .etc button.ed");
     if (!edit) return;
     const article = edit.closest("article.mg.oln[data-kno]");
-    setTimeout(() => sync_nameless_edit_button(article), 0);
-    setTimeout(() => sync_nameless_edit_button(article), 80);
+    const prepare = () => {
+      strip_nameless_edit_marker(article);
+      sync_nameless_edit_button(article);
+    };
+    setTimeout(prepare, 0);
+    setTimeout(prepare, 80);
+    setTimeout(prepare, 200);
   }
 
   function handle_nameless_edit_save(event) {
@@ -5250,7 +5284,7 @@
     // 不可視のゼロ幅空白を描写に入れて輪郭を残す。
     event.preventDefault();
     event.stopImmediatePropagation();
-    fields.dln.value = "\u200b";
+    fields.dln.value = NAMELESS_EDIT_MARKER;
     fields.save.classList.remove("udrw");
     set_draw_save_button_label(fields.save, "完了");
     fields.save.__dltUtilNamelessBypass = true;
