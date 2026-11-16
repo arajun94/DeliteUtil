@@ -85,8 +85,8 @@ body {
   display: flex;
   align-items: center;
   gap: 9px;
-  padding: 0 1px 8px;
-  margin-bottom: 8px;
+  padding: 0 1px 10px;
+  margin-bottom: 10px;
   border-bottom: 1px solid var(--border);
 }
 
@@ -123,7 +123,7 @@ body {
 }
 
 .share {
-  margin: 0 0 8px;
+  margin: 0 0 12px;
 }
 
 .share-button {
@@ -131,7 +131,7 @@ body {
   align-items: center;
   justify-content: center;
   width: 100%;
-  padding: 7px 10px;
+  padding: 9px 10px;
   border: 1px solid var(--accent-border);
   border-radius: 6px;
   background: var(--accent-strong);
@@ -157,19 +157,11 @@ body {
   cursor: default;
 }
 
-.share-note,
 .share-status {
-  margin: 4px 1px 0;
-  font-size: 9.5px;
-  line-height: 1.45;
-}
-
-.share-note {
-  color: var(--muted);
-}
-
-.share-status {
+  margin: 6px 1px 0;
   color: var(--err);
+  font-size: 10px;
+  line-height: 1.5;
 }
 
 .share-status[hidden] {
@@ -177,11 +169,20 @@ body {
 }
 
 .card {
-  /* カードの背景・枠線を外しても、中の項目の位置は元のまま保つ。 */
-  padding: 11px 12px;
+  /* カードの背景・枠線は表示せず、中身だけを並べる。 */
+  position: relative;
+  padding: 13px 12px 15px;
   background: transparent;
   border: 0;
   border-radius: 0;
+}
+
+.card.is-inactive::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.5);
+  pointer-events: auto;
 }
 
 .row {
@@ -228,8 +229,8 @@ body {
 }
 
 .options {
-  margin-top: 7px;
-  padding-top: 1px;
+  margin-top: 10px;
+  padding-top: 4px;
   border-top: 1px solid var(--border);
 }
 
@@ -238,7 +239,7 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 5px 0;
+  padding: 9px 0;
 }
 
 .option + .option {
@@ -248,7 +249,7 @@ body {
 .option-text {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
   min-width: 0;
 }
 
@@ -260,7 +261,7 @@ body {
 .option-desc {
   color: var(--muted);
   font-size: 10px;
-  line-height: 1.45;
+  line-height: 1.55;
 }
 
 .options.is-disabled {
@@ -380,47 +381,4 @@ body {
 
 .switch.small input:checked + .track .thumb {
   transform: translateX(14px);
-}
-
-.note {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 8px 2px 0;
-  color: var(--muted);
-  font-size: 10px;
-}
-
-.dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--accent);
-  flex: none;
-}
-
-.footer {
-  margin-top: 6px;
-  padding-top: 6px;
-  border-top: 1px solid var(--border);
-  text-align: right;
-}
-
-.footer a {
-  color: var(--link);
-  font-size: 10.5px;
-  font-weight: 700;
-  text-decoration: none;
-  padding: 1px 3px;
-  border-radius: 2px;
-}
-
-.footer a:visited {
-  color: var(--link-visited);
-}
-
-.footer a:hover {
-  background: var(--sel);
-  color: #000000;
-  text-decoration: none;
 }

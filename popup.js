@@ -23,6 +23,7 @@
   const status = document.getElementById("status");
   const options = document.getElementById("options");
   const hint = document.getElementById("hint");
+  const settings = document.getElementById("settings");
   const shareButton = document.getElementById("share-page");
   const shareStatus = document.getElementById("share-status");
 
@@ -49,6 +50,8 @@
   };
 
   // 初期読み込み中にユーザーが操作した項目は、その操作を優先する
+  let settings_inactive = true;
+
   const touched = {
     enabled: false,
     dln: false,
@@ -89,7 +92,8 @@
     status.textContent = !state.enabled ? "無効" : effective ? "有効" : "停止中";
     status.dataset.enabled = String(effective);
 
-    const disabled = !state.enabled;
+    const disabled = !state.enabled || settings_inactive;
+    toggle.disabled = settings_inactive;
     toggleDln.disabled = disabled;
     toggleNameless.disabled = disabled;
     toggleLinkField.disabled = disabled;
@@ -103,8 +107,16 @@
     toggleAreButton
       .closest(".switch")
       .classList.toggle("is-locked", disabled || !areAvailable);
-    options.classList.toggle("is-disabled", disabled);
+    options.classList.toggle("is-disabled", !state.enabled);
     options.setAttribute("aria-disabled", String(disabled));
+    if (settings) {
+      settings.classList.toggle("is-inactive", settings_inactive);
+      settings.toggleAttribute("inert", settings_inactive);
+      settings.setAttribute(
+        "aria-disabled",
+        String(settings_inactive || !state.enabled)
+      );
+    }
 
     if (disabled) {
       set_hint("全体がオフの間は、個別の設定は反映されません。");
@@ -179,6 +191,19 @@
           window.close();
         });
       });
+    });
+  }
+
+  function update_settings_scope() {
+    chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+      const error = chrome.runtime.lastError;
+      const tab = tabs && tabs[0];
+      const url = (!error && tab && tab.url) || "";
+      const is_delite = /^https:\/\/dlt\.kitetu\.com(?:\/|$)/i.test(url);
+      const next = !is_delite;
+      if (settings_inactive === next) return;
+      settings_inactive = next;
+      render();
     });
   }
 
@@ -288,4 +313,5 @@
 
   // 非同期の読み込みを待たずに既定値を表示しておく
   render();
+  update_settings_scope();
 })();

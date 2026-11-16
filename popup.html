@@ -17,14 +17,13 @@
     </header>
 
     <section class="share">
-      <button id="share-page" class="share-button" type="button" aria-describedby="share-note">
+      <button id="share-page" class="share-button" type="button">
         Webページをシェア
       </button>
-      <p id="share-note" class="share-note">現在のタブのタイトルとURLを、デライトの描出フォームで開きます。</p>
       <p id="share-status" class="share-status" aria-live="polite" hidden></p>
     </section>
 
-    <section class="card">
+    <section id="settings" class="card" aria-disabled="false">
       <div class="row">
         <div class="row-label">
           <span class="label">自動処理</span>
@@ -68,8 +67,8 @@
 
         <div class="option">
           <div class="option-text">
-            <span class="option-label">前景・後景の欄に知名で引き入れ</span>
-            <span class="option-desc">欄に入れた輪郭名を検索・作成して引き入れます。輪符はオフでも引き入れできます</span>
+            <span class="option-label">前景・後景の欄に文字列で引き入れ</span>
+            <span class="option-desc">欄に入れた文字列を自動で引き入れます</span>
           </div>
           <label class="switch small">
             <input id="toggle-link-field" type="checkbox" role="switch" aria-label="前景・後景の欄の自動引き入れのオン・オフ">
@@ -108,7 +107,7 @@
         <div class="option">
           <div class="option-text">
             <span class="option-label">同名輪郭の警告</span>
-            <span class="option-desc">新規描出や知名の書き換え時に、自分の同名輪郭がある場合、保存前に確認します</span>
+            <span class="option-desc">新規描出や知名の書き換え時に同名輪郭が見つかった場合、保存前に確認します</span>
           </div>
           <label class="switch small">
             <input id="toggle-warn-duplicate" type="checkbox" role="switch" aria-label="同名輪郭の警告のオン・オフ">
@@ -133,14 +132,6 @@
       </div>
     </section>
 
-    <p class="note">
-      <span class="dot" aria-hidden="true"></span>
-      自動処理は dlt.kitetu.com でのみ動作します
-    </p>
-
-    <footer class="footer">
-      <a href="https://dlt.kitetu.com/" target="_blank" rel="noopener noreferrer">デライトを開く</a>
-    </footer>
   </main>
 
   <script src="popup.js"></script>
