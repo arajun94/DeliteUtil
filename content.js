@@ -1197,7 +1197,7 @@
 
   function enhance_draw_form_ui() {
 
-    const active = enabled && enabled_draw_form && enabled_link_field;
+    const active = enabled && enabled_draw_form;
     document.querySelectorAll("#drw .sgn_bg").forEach((sgn) => {
       if (!sgn.dataset.dltUtilOrigVisibility) {
         sgn.dataset.dltUtilOrigVisibility = sgn.style.visibility || "";
@@ -1226,7 +1226,7 @@
   }
 
   function handle_draw_form_sgn_click(event) {
-    if (!enabled || !enabled_draw_form || !enabled_link_field) return;
+    if (!enabled || !enabled_draw_form) return;
     const sgn = event.target.closest("#drw .sgn_bg");
     if (!sgn) return;
     event.preventDefault();
@@ -3356,7 +3356,7 @@
 
   function handle_link_field_event(event) {
     if (event.__dltUtilResolved) return;
-    if (!enabled || !enabled_link_field) return;
+    if (!enabled) return;
 
     const target = event.target;
     if (
@@ -3373,6 +3373,16 @@
 
     const value = target.value.trim();
     if (!value) return;
+
+    // 前景・後景の欄の自動処理がオフのときは、描出フォームの
+    // メニューは表示しても、欄からの検索・作成・引き入れは行わない。
+    if (!enabled_link_field) {
+      if (target.closest("#drw") && enabled_draw_form) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+      return;
+    }
 
     // 解決中に連続Enter・クリックされても、同じ名前を二重に
     // 検索・作成しない。

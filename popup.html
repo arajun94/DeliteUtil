@@ -34,8 +34,8 @@
       <div id="options" class="options">
         <div class="option">
           <div class="option-text">
-            <span class="option-label">知名の自動処理</span>
-            <span class="option-desc">知名内の輪括を引き入れ、波括弧を外します</span>
+            <span class="option-label">知名の自動引き入れ</span>
+            <span class="option-desc">知名内の輪括を引き入れます</span>
           </div>
           <label class="switch small">
             <input id="toggle-knm" type="checkbox" role="switch" aria-label="知名の自動処理のオン・オフ">
@@ -47,8 +47,8 @@
 
         <div class="option">
           <div class="option-text">
-            <span class="option-label">描写の自動処理</span>
-            <span class="option-desc">描写内の入れ子を第1階層に直し、名前だけの輪括を引き入れます</span>
+            <span class="option-label">描写の自動引き入れ</span>
+            <span class="option-desc">描写内の輪括を引き入れます</span>
           </div>
           <label class="switch small">
             <input id="toggle-dln" type="checkbox" role="switch" aria-label="描写の自動処理のオン・オフ">
@@ -73,8 +73,8 @@
 
         <div class="option">
           <div class="option-text">
-            <span class="option-label">前景・後景の欄</span>
-            <span class="option-desc">欄に輪郭名を入れたとき、検索・作成して引き入れます</span>
+            <span class="option-label">前景・後景の欄に知名で引き入れ</span>
+            <span class="option-desc">欄に輪郭名を入れて引き入れます</span>
           </div>
           <label class="switch small">
             <input id="toggle-link-field" type="checkbox" role="switch" aria-label="前景・後景の欄の自動引き入れのオン・オフ">
@@ -99,8 +99,8 @@
 
         <div class="option">
           <div class="option-text">
-            <span class="option-label">描出フォーム関連</span>
-            <span class="option-desc">引き入れ欄・ドラッグ＆ドロップ・保存をまとめて切り替え</span>
+            <span class="option-label">描出フォームに引き入れ</span>
+            <span class="option-desc">描出フォームでも通常の輪郭と同じように引き入れます。</span>
           </div>
           <label class="switch small">
             <input id="toggle-draw-form" type="checkbox" role="switch" aria-label="描出フォーム関連の機能のオン・オフ">
@@ -113,7 +113,7 @@
         <div class="option">
           <div class="option-text">
             <span class="option-label">同名輪郭の警告</span>
-            <span class="option-desc">描出フォームで自分の同名輪郭があるとき、描出前に1回確認します</span>
+            <span class="option-desc">新規描出時に自分の同名輪郭がある場合、描出前に確認します</span>
           </div>
           <label class="switch small">
             <input id="toggle-warn-duplicate" type="checkbox" role="switch" aria-label="同名輪郭の警告のオン・オフ">
@@ -126,7 +126,7 @@
         <div class="option">
           <div class="option-text">
             <span class="option-label">ホバー置き換え</span>
-            <span class="option-desc">チップ・描写内リンクのホバーを吹き描き表示に置き換えます。オフで公式の小型ホバー</span>
+            <span class="option-desc">前景・後景・描写内輪括のホバーを吹き描き表示に置き換えます</span>
           </div>
           <label class="switch small">
             <input id="toggle-hover" type="checkbox" role="switch" aria-label="ホバー置き換えのオン・オフ">
@@ -136,13 +136,6 @@
           </label>
         </div>
       </div>
-
-      <p id="hint" class="hint" role="status" aria-live="polite" hidden></p>
-
-      <p class="description">
-        投稿に含まれる輪括（<code>{...}</code>）を解析し、不足する輪郭を作成して引き入れます。<br>
-        知番付きの輪括（<code>{K#...}</code>）はデライト本体の処理に任せます。
-      </p>
     </section>
 
     <p class="note">

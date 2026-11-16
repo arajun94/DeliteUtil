@@ -26,6 +26,17 @@
   const options = document.getElementById("options");
   const hint = document.getElementById("hint");
 
+  function set_hint(message) {
+    if (!hint) return;
+    if (message === null) {
+      hint.hidden = true;
+      hint.textContent = "";
+      return;
+    }
+    hint.hidden = false;
+    hint.textContent = message;
+  }
+
   const state = {
     enabled: true,
     knm: true,
@@ -101,8 +112,7 @@
     options.setAttribute("aria-disabled", String(disabled));
 
     if (disabled) {
-      hint.hidden = false;
-      hint.textContent = "全体がオフの間は、個別の設定は反映されません。";
+      set_hint("全体がオフの間は、個別の設定は反映されません。");
     } else if (
       !state.knm &&
       !state.dln &&
@@ -112,8 +122,7 @@
       !state.hover &&
       !state.warn_duplicate
     ) {
-      hint.hidden = false;
-      hint.textContent = "すべての項目がオフのため、処理は行われません。";
+      set_hint("すべての項目がオフのため、処理は行われません。");
     } else if (!state.knm && !state.dln) {
       const available = [];
       if (state.nameless) available.push("無名無描写");
@@ -121,13 +130,13 @@
       if (state.draw_form) available.push("描出フォーム関連");
       if (state.hover) available.push("ホバー置き換え");
       if (state.warn_duplicate) available.push("同名輪郭の警告");
-      hint.hidden = false;
-      hint.textContent = `知名・描写の自動処理はオフです。${available.join(
-        "と"
-      )}のみ利用できます。`;
+      set_hint(
+        `知名・描写の自動処理はオフです。${available.join(
+          "と"
+        )}のみ利用できます。`
+      );
     } else {
-      hint.hidden = true;
-      hint.textContent = "";
+      set_hint(null);
     }
   }
 
@@ -135,8 +144,7 @@
     chrome.storage.local.set({ [STORAGE_KEYS[key]]: value }, () => {
       if (chrome.runtime.lastError) {
         console.warn("[Dlite Util] 設定を保存できませんでした", chrome.runtime.lastError);
-        hint.hidden = false;
-        hint.textContent = "設定を保存できませんでした。";
+        set_hint("設定を保存できませんでした。");
       }
     });
   }
@@ -156,8 +164,7 @@
     (values) => {
       if (chrome.runtime.lastError) {
         console.warn("[Dlite Util] 設定を読み込めませんでした", chrome.runtime.lastError);
-        hint.hidden = false;
-        hint.textContent = "設定を読み込めませんでした。";
+        set_hint("設定を読み込めませんでした。");
         return;
       }
       for (const key of Object.keys(state)) {
