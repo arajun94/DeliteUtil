@@ -234,6 +234,7 @@
     sync_draw_form_links();
     sync_are_buttons();
     strip_nameless_edit_markers();
+    mark_invisible_nameless_dlns();
   }
 
   // popup / bridge.js からの状態通知
@@ -1139,6 +1140,7 @@
     enhance_draw_form_ui();
     sync_draw_form_links();
     sync_are_buttons();
+    mark_invisible_nameless_dlns();
 
     const observer = new MutationObserver(() => {
       if (!enabled) return;
@@ -1150,6 +1152,7 @@
         sync_draw_form_links();
         sync_are_buttons();
         strip_nameless_edit_markers();
+        mark_invisible_nameless_dlns();
       }, 80);
     });
     observer.observe(document.documentElement || document, {
@@ -2929,6 +2932,7 @@
     ) {
       mark_normal_fallback_button(ball);
     }
+    mark_invisible_nameless_dlns();
   }
 
   // 描出フォームの吹き描きでは、公式の注目輪郭ボールに引き入れ／解除の
@@ -5217,6 +5221,37 @@
     fields.dln.value = rest.trim() === "" ? "" : rest;
     fields.dln.dispatchEvent(new Event("input", { bubbles: true }));
     fields.dln.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
+  function ensure_invisible_dln_style() {
+    if (document.getElementById("dlt-util-invisible-dln-style")) return;
+    const style = document.createElement("style");
+    style.id = "dlt-util-invisible-dln-style";
+    style.textContent = `
+      article.mg.oln > .dln.dlt-util-invisible-dln {
+        display: none !important;
+      }
+    `;
+    (document.head || document.documentElement).appendChild(style);
+  }
+
+  function mark_invisible_nameless_dlns() {
+    let found = false;
+    document
+      .querySelectorAll("article.mg.oln[data-kno] > .dln:not(.ed)")
+      .forEach((dln) => {
+        const text = dln.textContent || "";
+        const onlyMarker =
+          text.includes(NAMELESS_EDIT_MARKER) &&
+          text.replace(/\u200b/g, "").trim() === "";
+        if (onlyMarker) {
+          found = true;
+          dln.classList.add("dlt-util-invisible-dln");
+        } else {
+          dln.classList.remove("dlt-util-invisible-dln");
+        }
+      });
+    if (found) ensure_invisible_dln_style();
   }
 
   function strip_nameless_edit_markers() {
