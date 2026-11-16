@@ -1989,6 +1989,15 @@
       .dlt-util-draw-ball .dln.ed textarea.src {
         overflow-x: hidden;
       }
+      /* スマホの低い吹き描きでも、編集中の削除・完了ボタンを
+         スクロールせずに押せるようにする。 */
+      .dlt-util-draw-ball article.mg.oln:has(.dln.ed) > .etc {
+        position: sticky;
+        bottom: 0;
+        z-index: 12;
+        background: var(--bg-col-bln-mg, #fff);
+        box-shadow: 0 -4px 8px rgba(0, 0, 0, 0.18);
+      }
       #tip {
         z-index: 100000 !important;
         pointer-events: none !important;
