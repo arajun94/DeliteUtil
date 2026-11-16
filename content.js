@@ -1918,6 +1918,16 @@
     return (hng && hng.dataset.kno) || null;
   }
 
+  // メモページの描写内リンクやチップは K#/XXXX の相対知番で描画される
+  // ことがある。プレビューURLを作る前に、包含記事の EGO で補完する。
+  function complete_preview_kno(kno, base) {
+    if (typeof kno !== "string" || !kno.startsWith("K#/")) return kno;
+    const matched = String(base || "").match(/^K#([^/]+)\//);
+    const ego = matched ? `K#${matched[1]}` : normalize_ego(get_current_ego());
+    if (!ego) return kno;
+    return complete_relative_kno(kno, ego);
+  }
+
   function preview_orientation(ball) {
     if (ball) {
       if (ball.classList.contains("btm")) return "btm";
@@ -1932,8 +1942,8 @@
   }
 
   function resolve_ball_preview_context(chip) {
-    const item = chip.dataset.kno;
-    if (!item) return null;
+    const raw_item = chip.dataset.kno;
+    if (!raw_item) return null;
 
     const ball = chip.closest(".bln");
     const direction = chip.closest(".bg") ? "bg" : "fg";
@@ -1943,6 +1953,7 @@
     // 描出フォーム内には基準になる輪郭がないため、ページの輪郭を使う。
     if (ball && ball.closest("#drw")) {
       const base = hng;
+      const item = complete_preview_kno(raw_item, base);
       const page_ball =
         document.querySelector(".bln.hng") ||
         document.querySelector("#ls .bln");
@@ -1960,7 +1971,8 @@
 
     if (ball) {
       const article = ball.querySelector("article.mg.oln[data-kno]");
-      const base = (article && article.dataset.kno) || null;
+      const base = (article && article.dataset.kno) || hng || null;
+      const item = complete_preview_kno(raw_item, base);
       const orientation = preview_orientation(ball);
       return {
         item,
@@ -1973,6 +1985,7 @@
       };
     }
 
+    const item = complete_preview_kno(raw_item, hng);
     return {
       item,
       base: item,
@@ -1997,23 +2010,26 @@
     if (!link) return null;
     if (link.closest(".bln.mini")) return null;
     elm = link;
-    item = link.dataset.kno || null;
     name = link.dataset.src || null;
-    if (!item && !name) return null;
+    if (!link.dataset.kno && !name) return null;
     ball = link.closest(".bln");
+
+    const base_article =
+      ball && ball.querySelector("article.mg.oln[data-kno]");
+    const base =
+      (base_article && base_article.dataset.kno) || get_page_hng_kno();
+    item = complete_preview_kno(link.dataset.kno || null, base);
 
     // 吹き描き自身の同じ輪郭へのリンクでは重ねない。
     const panel = target.closest(".dlt-util-draw-ball");
     if (panel && item && panel.dataset.dltUtilItem === item) return null;
 
-    const base_article =
-      ball && ball.querySelector("article.mg.oln[data-kno]");
     const orientation = preview_orientation(ball);
     return {
       el: elm,
       item,
       name,
-      base: (base_article && base_article.dataset.kno) || null,
+      base: base || null,
       orientation,
       // 描写内リンクはリンクの下に出す。
       placement: "below",
