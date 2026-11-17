@@ -3587,40 +3587,40 @@
     return segments;
   }
 
-  function push_field_text_entries(entries, text) {
+  function push_field_text_entries(entries, text, has_braced) {
     const trimmed = text.trim();
     if (!trimmed) return;
 
     const matches = Array.from(
       trimmed.matchAll(new RegExp(KNO_EXTRACT_PATTERN.source, "gi"))
     );
-    if (matches.length === 0) {
-      const raw = remove_links(trimmed).trim();
-      if (raw) entries.push({ raw, kno: null, name: raw, braced: false });
+    if (matches.length > 0) {
+      for (const match of matches) {
+        entries.push({
+          raw: match[0],
+          kno: match[0],
+          name: null,
+          braced: false,
+        });
+      }
       return;
     }
-    if (matches.length === 1) {
-      const kno = matches[0][0];
-      const name =
-        remove_links(trimmed.replace(kno, "")).trim() || null;
-      entries.push({ raw: trimmed, kno, name, braced: false });
-      return;
-    }
-    for (const match of matches) {
-      entries.push({
-        raw: match[0],
-        kno: match[0],
-        name: null,
-        braced: false,
-      });
-    }
+
+    // 括弧付きのリンクがあるときは、その外側の自由文を輪郭名として
+    // 扱わない。描写をそのまま貼り付けた場合の「z」などを防ぐ。
+    if (has_braced) return;
+
+    const raw = remove_links(trimmed).trim();
+    if (raw) entries.push({ raw, kno: null, name: raw, braced: false });
   }
 
   function parse_field_links(value) {
     const entries = [];
-    for (const segment of split_field_links(value)) {
+    const segments = split_field_links(value);
+    const has_braced = segments.some((segment) => segment.type === "braced");
+    for (const segment of segments) {
       if (segment.type === "text") {
-        push_field_text_entries(entries, segment.text);
+        push_field_text_entries(entries, segment.text, has_braced);
         continue;
       }
 
