@@ -57,6 +57,8 @@
   let touch_hover_target = null;
   let touch_pending = null;
   let touch_pending_timer = null;
+  let touch_gesture = null;
+  let last_touch_scroll_at = 0;
   let last_touch_open_at = 0;
   let last_touch_open_el = null;
   let draw_warning_pending_button = null;
@@ -1445,6 +1447,18 @@
     const target = event.target;
     if (!(target instanceof Element)) return;
 
+    const touch =
+      (event.touches && event.touches[0]) ||
+      (event.changedTouches && event.changedTouches[0]);
+    touch_gesture = touch
+      ? { x: touch.clientX, y: touch.clientY, moved: false }
+      : null;
+
+    // スクロール操作中に、マウス用の遅延クローズで吹き描きが
+    // 消えないようにする。
+    cancel_draw_ball_close();
+    cancel_draw_ball_child_close();
+
     touch_hover_target = null;
     // 直前のタップで開いた吹き描きの合成 click だけを抑止する。
     // 新しいタップでは解除し、2回目の { } タップを公式コピーへ渡す。
@@ -1471,9 +1485,6 @@
       return;
     }
 
-    const touch =
-      (event.touches && event.touches[0]) ||
-      (event.changedTouches && event.changedTouches[0]);
     if (!touch) return;
 
     touch_pending = {
@@ -1491,9 +1502,21 @@
   }
 
   function handle_touch_move(event) {
-    if (!touch_pending) return;
     const touch = event.touches && event.touches[0];
     if (!touch) return;
+
+    if (
+      touch_gesture &&
+      (Math.abs(touch.clientX - touch_gesture.x) > 10 ||
+        Math.abs(touch.clientY - touch_gesture.y) > 10)
+    ) {
+      touch_gesture.moved = true;
+      last_touch_scroll_at = Date.now();
+      cancel_draw_ball_close();
+      cancel_draw_ball_child_close();
+    }
+
+    if (!touch_pending) return;
     if (
       Math.abs(touch.clientX - touch_pending.x) > 10 ||
       Math.abs(touch.clientY - touch_pending.y) > 10
@@ -1506,6 +1529,16 @@
     if (!is_touch_mode() || !enabled || !enabled_hover) return;
     const target = event.target;
     if (!(target instanceof Element)) return;
+
+    // 画面をスクロールした場合は、外側に触れても吹き描きを
+    // 閉じず、タップ操作としても扱わない。
+    const moved = !!(touch_gesture && touch_gesture.moved);
+    touch_gesture = null;
+    if (moved) {
+      clear_touch_pending();
+      last_touch_scroll_at = Date.now();
+      return;
+    }
 
     // 一度「描出なし」と判定したリンクは、公式UIと同じく2回目の
     // タップで検索・新規描出画面へ移動する。
@@ -1572,6 +1605,7 @@
   }
 
   function handle_touch_cancel() {
+    touch_gesture = null;
     clear_touch_pending();
   }
 
@@ -1579,6 +1613,9 @@
     if (!is_touch_mode() || !enabled || !enabled_hover) return;
     const target = event.target;
     if (!(target instanceof Element)) return;
+
+    // スクロール直後に発生する合成 click では閉じない。
+    if (Date.now() - last_touch_scroll_at < 600) return;
 
     if (is_status_link(target)) return;
 
@@ -1946,7 +1983,7 @@
     style.textContent = `
       .dlt-util-copy-dln {
         position: absolute;
-        top: 16px;
+        top: 26px;
         right: -18px;
         width: 24px;
         height: 24px;
