@@ -10,6 +10,7 @@
   const LINK_FIELD_STORAGE_KEY = "dlt_util_link_field";
   const ARE_BUTTON_STORAGE_KEY = "dlt_util_are_button";
   const DRAW_FORM_STORAGE_KEY = "dlt_util_draw_form";
+  const COPY_DLN_STORAGE_KEY = "dlt_util_copy_dln";
   const HOVER_STORAGE_KEY = "dlt_util_hover";
   const WARN_DUPLICATE_STORAGE_KEY = "dlt_util_warn_duplicate";
   const DEFAULT_ENABLED = true;
@@ -40,6 +41,7 @@
   let enabled_link_field = load_flag(LINK_FIELD_STORAGE_KEY);
   let enabled_are_button = load_flag(ARE_BUTTON_STORAGE_KEY);
   let enabled_draw_form = load_flag(DRAW_FORM_STORAGE_KEY);
+  let enabled_copy_dln = load_flag(COPY_DLN_STORAGE_KEY);
   let enabled_hover = load_flag(HOVER_STORAGE_KEY);
   let enabled_warn_duplicate = load_flag(WARN_DUPLICATE_STORAGE_KEY);
   // 起動直後の bridge メッセージでも参照できるよう、UI状態は先に初期化する。
@@ -78,6 +80,7 @@
       sync_draw_form_links();
     }
     enhance_draw_form_ui();
+    sync_copy_dln_buttons();
   }, 500);
   if (typeof enabled_fallback_timer.unref === "function") {
     enabled_fallback_timer.unref();
@@ -206,6 +209,10 @@
       persist_flag(DRAW_FORM_STORAGE_KEY, enabled_draw_form);
       enhance_draw_form_ui();
     }
+    if (typeof data.copy_dln === "boolean") {
+      enabled_copy_dln = data.copy_dln;
+      persist_flag(COPY_DLN_STORAGE_KEY, enabled_copy_dln);
+    }
     if (typeof data.hover === "boolean") {
       enabled_hover = data.hover;
       persist_flag(HOVER_STORAGE_KEY, enabled_hover);
@@ -233,6 +240,7 @@
 
     sync_draw_form_links();
     sync_are_buttons();
+    sync_copy_dln_buttons();
     strip_nameless_edit_markers();
     mark_invisible_nameless_dlns();
     snapshot_edit_articles();
@@ -1120,6 +1128,7 @@
     enhance_draw_form_ui();
     sync_draw_form_links();
     sync_are_buttons();
+    sync_copy_dln_buttons();
     mark_invisible_nameless_dlns();
 
     const observer = new MutationObserver(() => {
@@ -1131,6 +1140,7 @@
         enhance_draw_form_ui();
         sync_draw_form_links();
         sync_are_buttons();
+        sync_copy_dln_buttons();
         strip_nameless_edit_markers();
         mark_invisible_nameless_dlns();
         snapshot_edit_articles();
@@ -1925,6 +1935,144 @@
         } catch (error) {
           // 選択解除できなくてもコピーは完了している
         }
+      }
+    });
+  }
+
+  function ensure_copy_dln_style() {
+    if (document.getElementById("dlt-util-copy-dln-style")) return;
+    const style = document.createElement("style");
+    style.id = "dlt-util-copy-dln-style";
+    style.textContent = `
+      .dlt-util-copy-dln {
+        position: absolute;
+        top: 16px;
+        right: -18px;
+        width: 24px;
+        height: 24px;
+        padding: 0;
+        border: 0;
+        border-radius: 50%;
+        background: #8ccbbb;
+        color: #000;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        pointer-events: auto !important;
+        z-index: 13;
+      }
+      .dlt-util-copy-dln:hover {
+        background: #90ee90;
+      }
+      .dlt-util-copy-dln:focus-visible {
+        outline: 2px solid #ffefaa;
+        outline-offset: 2px;
+      }
+      .dlt-util-copy-dln svg {
+        width: 12px;
+        height: 12px;
+        display: block;
+        fill: currentColor;
+      }
+    `;
+    (document.head || document.documentElement || document).appendChild(
+      style
+    );
+  }
+
+  function remove_copy_dln_style() {
+    const style = document.getElementById("dlt-util-copy-dln-style");
+    if (style) style.remove();
+  }
+
+  function remove_copy_dln_buttons() {
+    document
+      .querySelectorAll(".dlt-util-copy-dln")
+      .forEach((button) => button.remove());
+  }
+
+  function create_copy_dln_button(template) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "dlt-util-copy-dln";
+    button.title = "描写を全コピー";
+    button.setAttribute("aria-label", "描写を全コピー");
+    button.style.setProperty("pointer-events", "auto", "important");
+
+    const svg = template?.querySelector("svg")?.cloneNode(true);
+    if (svg) {
+      const use = svg.querySelector("use");
+      if (use) {
+        for (const attr of ["xlink:href", "href"]) {
+          const href = use.getAttribute(attr);
+          if (href) {
+            use.setAttribute(attr, href.replace(/#crs$/, "#cbd"));
+          }
+        }
+      }
+      button.appendChild(svg);
+    } else {
+      const icon = document.createElement("span");
+      icon.className = "icn_ cbd sz16";
+      button.appendChild(icon);
+      const ae = get_delite_ae();
+      if (ae && ae.icn && typeof ae.icn.init === "function") {
+        ae.icn.init(button);
+      }
+    }
+
+    button._dltUtilCopyDln = true;
+    button.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      const dln = button.closest(".dln");
+      const textarea = dln && dln.querySelector("textarea.src");
+      const text = textarea ? textarea.value : "";
+      if (!text) {
+        show_copy_tip(button, "描写がありません", true);
+        return;
+      }
+      copy_text_to_clipboard(text, (ok) => {
+        if (!enabled || !enabled_copy_dln) return;
+        show_copy_tip(
+          button,
+          ok ? "コピー完了" : "コピーできませんでした",
+          true
+        );
+      });
+    });
+
+    return button;
+  }
+
+  function sync_copy_dln_buttons() {
+    if (!enabled || !enabled_copy_dln) {
+      remove_copy_dln_buttons();
+      if (!enabled_copy_dln) remove_copy_dln_style();
+      return;
+    }
+
+    ensure_copy_dln_style();
+    const targets = document.querySelectorAll(".dln.ed, #drw .dln");
+    targets.forEach((dln) => {
+      const existing = dln.querySelector(":scope > .dlt-util-copy-dln");
+      if (existing && existing._dltUtilCopyDln) return;
+      if (existing) existing.remove();
+      const cnc = dln.querySelector(":scope > button.cnc");
+      const button = create_copy_dln_button(cnc);
+      if (cnc) cnc.after(button);
+      else dln.appendChild(button);
+    });
+
+    document.querySelectorAll(".dlt-util-copy-dln").forEach((button) => {
+      const dln = button.closest(".dln");
+      if (!dln) {
+        button.remove();
+        return;
+      }
+      if (!dln.classList.contains("ed") && !dln.closest("#drw")) {
+        button.remove();
       }
     });
   }

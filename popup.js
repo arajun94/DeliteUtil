@@ -8,6 +8,7 @@
     link_field: "dltUtilLinkField",
     are_button: "dltUtilAreButton",
     draw_form: "dltUtilDrawForm",
+    copy_dln: "dltUtilCopyDln",
     hover: "dltUtilHover",
     warn_duplicate: "dltUtilWarnDuplicate",
   };
@@ -18,6 +19,7 @@
   const toggleLinkField = document.getElementById("toggle-link-field");
   const toggleAreButton = document.getElementById("toggle-are-button");
   const toggleDrawForm = document.getElementById("toggle-draw-form");
+  const toggleCopyDln = document.getElementById("toggle-copy-dln");
   const toggleHover = document.getElementById("toggle-hover");
   const toggleWarnDuplicate = document.getElementById("toggle-warn-duplicate");
   const status = document.getElementById("status");
@@ -45,6 +47,7 @@
     link_field: true,
     are_button: true,
     draw_form: true,
+    copy_dln: true,
     hover: true,
     warn_duplicate: true,
   };
@@ -59,6 +62,7 @@
     link_field: false,
     are_button: false,
     draw_form: false,
+    copy_dln: false,
     hover: false,
     warn_duplicate: false,
   };
@@ -78,6 +82,7 @@
     const areAvailable = state.link_field && state.nameless;
     toggleAreButton.checked = state.are_button && areAvailable;
     toggleDrawForm.checked = state.draw_form;
+    toggleCopyDln.checked = state.copy_dln;
     toggleHover.checked = state.hover;
     toggleWarnDuplicate.checked = state.warn_duplicate;
 
@@ -87,6 +92,7 @@
         state.nameless ||
         state.link_field ||
         state.draw_form ||
+        state.copy_dln ||
         state.hover ||
         state.warn_duplicate);
     status.textContent = !state.enabled ? "無効" : effective ? "有効" : "停止中";
@@ -99,6 +105,7 @@
     toggleLinkField.disabled = disabled;
     toggleAreButton.disabled = disabled || !areAvailable;
     toggleDrawForm.disabled = disabled;
+    toggleCopyDln.disabled = disabled;
     toggleHover.disabled = disabled;
     toggleWarnDuplicate.disabled = disabled;
     toggleAreButton.title = areAvailable
@@ -125,6 +132,7 @@
       !state.nameless &&
       !state.link_field &&
       !state.draw_form &&
+      !state.copy_dln &&
       !state.hover &&
       !state.warn_duplicate
     ) {
@@ -134,6 +142,7 @@
       if (state.nameless) available.push("無名無描写");
       if (state.link_field) available.push("前景・後景の欄");
       if (state.draw_form) available.push("描出フォーム関連");
+      if (state.copy_dln) available.push("描写の全コピー");
       if (state.hover) available.push("ホバー置き換え");
       if (state.warn_duplicate) available.push("同名輪郭の警告");
       set_hint(
@@ -215,6 +224,7 @@
       [STORAGE_KEYS.link_field]: true,
       [STORAGE_KEYS.are_button]: true,
       [STORAGE_KEYS.draw_form]: true,
+      [STORAGE_KEYS.copy_dln]: true,
       [STORAGE_KEYS.hover]: true,
       [STORAGE_KEYS.warn_duplicate]: true,
     },
@@ -279,6 +289,13 @@
     state.draw_form = toggleDrawForm.checked;
     render();
     save("draw_form", state.draw_form);
+  });
+
+  toggleCopyDln.addEventListener("change", () => {
+    touched.copy_dln = true;
+    state.copy_dln = toggleCopyDln.checked;
+    render();
+    save("copy_dln", state.copy_dln);
   });
 
   toggleHover.addEventListener("change", () => {
