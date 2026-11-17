@@ -3542,8 +3542,6 @@
       return;
     }
 
-    if (value.includes("K#")) return;
-
     event.preventDefault();
     event.stopImmediatePropagation();
     resolve_link_field(target, event.type);
@@ -3551,34 +3549,100 @@
 
   // 前景・後景欄の入力を、輪符ごとの要素に分解する。
   // 例: "{name1}{name2 K#/XXXX}" -> 2件
+  // 括弧の外にある K#... や名前も、前後の並びを保ったまま扱う。
+  function split_field_links(value) {
+    const segments = [];
+    let layer = 0;
+    let link = "";
+    let last = 0;
+    for (let i = 0; i < value.length; i++) {
+      const ch = value[i];
+      if (ch === "{") {
+        if (layer === 0) {
+          if (i > last) {
+            segments.push({ type: "text", text: value.slice(last, i) });
+          }
+        } else {
+          link += ch;
+        }
+        layer++;
+      } else if (ch === "}") {
+        layer--;
+        if (layer === 0) {
+          segments.push({ type: "braced", raw: link });
+          link = "";
+          last = i + 1;
+        } else if (layer > 0) {
+          link += ch;
+        } else {
+          layer = 0;
+        }
+      } else if (layer > 0) {
+        link += ch;
+      }
+    }
+    if (last < value.length) {
+      segments.push({ type: "text", text: value.slice(last) });
+    }
+    return segments;
+  }
+
+  function push_field_text_entries(entries, text) {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+
+    const matches = Array.from(
+      trimmed.matchAll(new RegExp(KNO_EXTRACT_PATTERN.source, "gi"))
+    );
+    if (matches.length === 0) {
+      const raw = remove_links(trimmed).trim();
+      if (raw) entries.push({ raw, kno: null, name: raw, braced: false });
+      return;
+    }
+    if (matches.length === 1) {
+      const kno = matches[0][0];
+      const name =
+        remove_links(trimmed.replace(kno, "")).trim() || null;
+      entries.push({ raw: trimmed, kno, name, braced: false });
+      return;
+    }
+    for (const match of matches) {
+      entries.push({
+        raw: match[0],
+        kno: match[0],
+        name: null,
+        braced: false,
+      });
+    }
+  }
+
   function parse_field_links(value) {
     const entries = [];
-    for (const link of extract_links(value)) {
-      const raw = link.trim();
+    for (const segment of split_field_links(value)) {
+      if (segment.type === "text") {
+        push_field_text_entries(entries, segment.text);
+        continue;
+      }
+
+      const raw = segment.raw.trim();
       if (!raw) continue;
       const kno = extract_kno(raw);
       const name = kno
         ? remove_links(raw).replace(KNO_EXTRACT_PATTERN, "").trim() || null
         : remove_links(raw).trim() || null;
       if (!kno && !name) continue;
-      entries.push({ raw, kno, name });
+      entries.push({ raw, kno, name, braced: true });
     }
-    if (entries.length > 0) return entries;
-
-    const raw = remove_links(value).trim();
-    if (!raw) return [];
-    const kno = extract_kno(raw);
-    return [{ raw, kno, name: kno ? null : raw }];
+    return entries;
   }
 
   function format_remaining_field_entries(value, entries, remaining) {
     if (remaining.length === 0) return "";
     const remaining_set = new Set(remaining);
-    const braced = extract_links(value).length > 0;
     return entries
       .filter((entry) => remaining_set.has(entry))
-      .map((entry) => (braced ? `{${entry.raw}}` : entry.raw))
-      .join(braced ? "" : " ");
+      .map((entry) => (entry.braced ? `{${entry.raw}}` : entry.raw))
+      .join(" ");
   }
 
   async function resolve_field_entries(entries, ego) {
