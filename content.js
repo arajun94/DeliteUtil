@@ -1970,10 +1970,14 @@
         outline-offset: 2px;
       }
       .dlt-util-copy-dln svg {
-        width: 12px;
-        height: 12px;
+        width: 15px;
+        height: 15px;
         display: block;
-        fill: currentColor;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 2.2;
+        stroke-linecap: round;
+        stroke-linejoin: round;
       }
     `;
     (document.head || document.documentElement || document).appendChild(
@@ -1992,7 +1996,7 @@
       .forEach((button) => button.remove());
   }
 
-  function create_copy_dln_button(template) {
+  function create_copy_dln_button() {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "dlt-util-copy-dln";
@@ -2000,27 +2004,16 @@
     button.setAttribute("aria-label", "描写を全コピー");
     button.style.setProperty("pointer-events", "auto", "important");
 
-    const svg = template?.querySelector("svg")?.cloneNode(true);
-    if (svg) {
-      const use = svg.querySelector("use");
-      if (use) {
-        for (const attr of ["xlink:href", "href"]) {
-          const href = use.getAttribute(attr);
-          if (href) {
-            use.setAttribute(attr, href.replace(/#crs$/, "#cbd"));
-          }
-        }
-      }
-      button.appendChild(svg);
-    } else {
-      const icon = document.createElement("span");
-      icon.className = "icn_ cbd sz16";
-      button.appendChild(icon);
-      const ae = get_delite_ae();
-      if (ae && ae.icn && typeof ae.icn.init === "function") {
-        ae.icn.init(button);
-      }
-    }
+    const svg = document.createElementNS(
+      "http://www.w3.org/2000/svg",
+      "svg"
+    );
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    svg.innerHTML =
+      '<rect x="9" y="9" width="11" height="11" rx="2"></rect>' +
+      '<path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>';
+    button.appendChild(svg);
 
     button._dltUtilCopyDln = true;
     button.addEventListener("click", (event) => {
@@ -2060,7 +2053,7 @@
       if (existing && existing._dltUtilCopyDln) return;
       if (existing) existing.remove();
       const cnc = dln.querySelector(":scope > button.cnc");
-      const button = create_copy_dln_button(cnc);
+      const button = create_copy_dln_button();
       if (cnc) cnc.after(button);
       else dln.appendChild(button);
     });
