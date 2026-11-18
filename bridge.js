@@ -11,6 +11,7 @@
     are_button: "dltUtilAreButton",
     draw_form: "dltUtilDrawForm",
     copy_dln: "dltUtilCopyDln",
+    brace_dln: "dltUtilBraceDln",
     hover: "dltUtilHover",
     warn_duplicate: "dltUtilWarnDuplicate",
   };
@@ -22,6 +23,7 @@
     are_button: "dlt_util_are_button",
     draw_form: "dlt_util_draw_form",
     copy_dln: "dlt_util_copy_dln",
+    brace_dln: "dlt_util_brace_dln",
     hover: "dlt_util_hover",
     warn_duplicate: "dlt_util_warn_duplicate",
   };
@@ -34,6 +36,7 @@
     are_button: true,
     draw_form: true,
     copy_dln: true,
+    brace_dln: true,
     hover: true,
     warn_duplicate: true,
   };
@@ -68,6 +71,7 @@
         are_button: current.are_button,
         draw_form: current.draw_form,
         copy_dln: current.copy_dln,
+        brace_dln: current.brace_dln,
         hover: current.hover,
         warn_duplicate: current.warn_duplicate,
       },
@@ -84,6 +88,7 @@
       [STORAGE_KEYS.are_button]: true,
       [STORAGE_KEYS.draw_form]: true,
       [STORAGE_KEYS.copy_dln]: true,
+      [STORAGE_KEYS.brace_dln]: true,
       [STORAGE_KEYS.hover]: true,
       [STORAGE_KEYS.warn_duplicate]: true,
     },
@@ -101,6 +106,7 @@
         are_button: values[STORAGE_KEYS.are_button] !== false,
         draw_form: values[STORAGE_KEYS.draw_form] !== false,
         copy_dln: values[STORAGE_KEYS.copy_dln] !== false,
+        brace_dln: values[STORAGE_KEYS.brace_dln] !== false,
         hover: values[STORAGE_KEYS.hover] !== false,
         warn_duplicate: values[STORAGE_KEYS.warn_duplicate] !== false,
       };
@@ -142,6 +148,7 @@
       are_button: current.are_button,
       draw_form: current.draw_form,
       copy_dln: current.copy_dln,
+      brace_dln: current.brace_dln,
       hover: current.hover,
       warn_duplicate: current.warn_duplicate,
     });

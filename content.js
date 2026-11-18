@@ -11,6 +11,7 @@
   const ARE_BUTTON_STORAGE_KEY = "dlt_util_are_button";
   const DRAW_FORM_STORAGE_KEY = "dlt_util_draw_form";
   const COPY_DLN_STORAGE_KEY = "dlt_util_copy_dln";
+  const BRACE_DLN_STORAGE_KEY = "dlt_util_brace_dln";
   const HOVER_STORAGE_KEY = "dlt_util_hover";
   const WARN_DUPLICATE_STORAGE_KEY = "dlt_util_warn_duplicate";
   const DEFAULT_ENABLED = true;
@@ -42,6 +43,7 @@
   let enabled_are_button = load_flag(ARE_BUTTON_STORAGE_KEY);
   let enabled_draw_form = load_flag(DRAW_FORM_STORAGE_KEY);
   let enabled_copy_dln = load_flag(COPY_DLN_STORAGE_KEY);
+  let enabled_brace_dln = load_flag(BRACE_DLN_STORAGE_KEY);
   let enabled_hover = load_flag(HOVER_STORAGE_KEY);
   let enabled_warn_duplicate = load_flag(WARN_DUPLICATE_STORAGE_KEY);
   // 起動直後の bridge メッセージでも参照できるよう、UI状態は先に初期化する。
@@ -215,6 +217,10 @@
     if (typeof data.copy_dln === "boolean") {
       enabled_copy_dln = data.copy_dln;
       persist_flag(COPY_DLN_STORAGE_KEY, enabled_copy_dln);
+    }
+    if (typeof data.brace_dln === "boolean") {
+      enabled_brace_dln = data.brace_dln;
+      persist_flag(BRACE_DLN_STORAGE_KEY, enabled_brace_dln);
     }
     if (typeof data.hover === "boolean") {
       enabled_hover = data.hover;
@@ -2244,7 +2250,7 @@
   }
 
   function sync_brace_dln_buttons() {
-    if (!enabled) {
+    if (!enabled || !enabled_brace_dln) {
       remove_brace_dln_buttons();
       remove_brace_dln_style();
       return;
