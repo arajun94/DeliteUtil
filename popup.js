@@ -8,6 +8,7 @@
     link_field: "dltUtilLinkField",
     are_button: "dltUtilAreButton",
     draw_form: "dltUtilDrawForm",
+    draw_top: "dltUtilDrawTop",
     copy_dln: "dltUtilCopyDln",
     brace_dln: "dltUtilBraceDln",
     hover: "dltUtilHover",
@@ -20,6 +21,7 @@
   const toggleLinkField = document.getElementById("toggle-link-field");
   const toggleAreButton = document.getElementById("toggle-are-button");
   const toggleDrawForm = document.getElementById("toggle-draw-form");
+  const toggleDrawTop = document.getElementById("toggle-draw-top");
   const toggleCopyDln = document.getElementById("toggle-copy-dln");
   const toggleBraceDln = document.getElementById("toggle-brace-dln");
   const toggleHover = document.getElementById("toggle-hover");
@@ -49,6 +51,7 @@
     link_field: true,
     are_button: true,
     draw_form: true,
+    draw_top: true,
     copy_dln: true,
     brace_dln: true,
     hover: true,
@@ -65,6 +68,7 @@
     link_field: false,
     are_button: false,
     draw_form: false,
+    draw_top: false,
     copy_dln: false,
     brace_dln: false,
     hover: false,
@@ -86,6 +90,7 @@
     const areAvailable = state.link_field && state.nameless;
     toggleAreButton.checked = state.are_button && areAvailable;
     toggleDrawForm.checked = state.draw_form;
+    toggleDrawTop.checked = state.draw_top;
     toggleCopyDln.checked = state.copy_dln;
     toggleBraceDln.checked = state.brace_dln;
     toggleHover.checked = state.hover;
@@ -97,6 +102,7 @@
         state.nameless ||
         state.link_field ||
         state.draw_form ||
+        state.draw_top ||
         state.copy_dln ||
         state.brace_dln ||
         state.hover ||
@@ -111,6 +117,7 @@
     toggleLinkField.disabled = disabled;
     toggleAreButton.disabled = disabled || !areAvailable;
     toggleDrawForm.disabled = disabled;
+    toggleDrawTop.disabled = disabled;
     toggleCopyDln.disabled = disabled;
     toggleBraceDln.disabled = disabled;
     toggleHover.disabled = disabled;
@@ -139,6 +146,7 @@
       !state.nameless &&
       !state.link_field &&
       !state.draw_form &&
+      !state.draw_top &&
       !state.copy_dln &&
       !state.brace_dln &&
       !state.hover &&
@@ -150,6 +158,7 @@
       if (state.nameless) available.push("無名無描写");
       if (state.link_field) available.push("前景・後景の欄");
       if (state.draw_form) available.push("描出フォーム関連");
+      if (state.draw_top) available.push("描出フォームを一番上に");
       if (state.copy_dln) available.push("描写の全コピー");
       if (state.brace_dln) available.push("描写への {} 挿入");
       if (state.hover) available.push("ホバー置き換え");
@@ -233,6 +242,7 @@
       [STORAGE_KEYS.link_field]: true,
       [STORAGE_KEYS.are_button]: true,
       [STORAGE_KEYS.draw_form]: true,
+      [STORAGE_KEYS.draw_top]: true,
       [STORAGE_KEYS.copy_dln]: true,
       [STORAGE_KEYS.brace_dln]: true,
       [STORAGE_KEYS.hover]: true,
@@ -299,6 +309,13 @@
     state.draw_form = toggleDrawForm.checked;
     render();
     save("draw_form", state.draw_form);
+  });
+
+  toggleDrawTop.addEventListener("change", () => {
+    touched.draw_top = true;
+    state.draw_top = toggleDrawTop.checked;
+    render();
+    save("draw_top", state.draw_top);
   });
 
   toggleCopyDln.addEventListener("change", () => {

@@ -10,6 +10,7 @@
   const LINK_FIELD_STORAGE_KEY = "dlt_util_link_field";
   const ARE_BUTTON_STORAGE_KEY = "dlt_util_are_button";
   const DRAW_FORM_STORAGE_KEY = "dlt_util_draw_form";
+  const DRAW_TOP_STORAGE_KEY = "dlt_util_draw_top";
   const COPY_DLN_STORAGE_KEY = "dlt_util_copy_dln";
   const BRACE_DLN_STORAGE_KEY = "dlt_util_brace_dln";
   const HOVER_STORAGE_KEY = "dlt_util_hover";
@@ -42,6 +43,7 @@
   let enabled_link_field = load_flag(LINK_FIELD_STORAGE_KEY);
   let enabled_are_button = load_flag(ARE_BUTTON_STORAGE_KEY);
   let enabled_draw_form = load_flag(DRAW_FORM_STORAGE_KEY);
+  let enabled_draw_top = load_flag(DRAW_TOP_STORAGE_KEY);
   let enabled_copy_dln = load_flag(COPY_DLN_STORAGE_KEY);
   let enabled_brace_dln = load_flag(BRACE_DLN_STORAGE_KEY);
   let enabled_hover = load_flag(HOVER_STORAGE_KEY);
@@ -86,6 +88,7 @@
     enhance_draw_form_ui();
     sync_copy_dln_buttons();
     sync_brace_dln_buttons();
+    sync_draw_form_position();
   }, 500);
   if (typeof enabled_fallback_timer.unref === "function") {
     enabled_fallback_timer.unref();
@@ -99,6 +102,7 @@
   let draw_form_restored = false;
   let restored_drw = null;
   let draw_form_links_cleared = false;
+  let draw_form_moved_node = null;
   let last_saved_draw_links = "";
   const DRAW_BALL_ID = "dlt-util-draw-ball";
   const draw_ball_cache = new Map();
@@ -214,6 +218,10 @@
       persist_flag(DRAW_FORM_STORAGE_KEY, enabled_draw_form);
       enhance_draw_form_ui();
     }
+    if (typeof data.draw_top === "boolean") {
+      enabled_draw_top = data.draw_top;
+      persist_flag(DRAW_TOP_STORAGE_KEY, enabled_draw_top);
+    }
     if (typeof data.copy_dln === "boolean") {
       enabled_copy_dln = data.copy_dln;
       persist_flag(COPY_DLN_STORAGE_KEY, enabled_copy_dln);
@@ -251,6 +259,7 @@
     sync_are_buttons();
     sync_copy_dln_buttons();
     sync_brace_dln_buttons();
+    sync_draw_form_position();
     strip_nameless_edit_markers();
     mark_invisible_nameless_dlns();
     snapshot_edit_articles();
@@ -1140,6 +1149,7 @@
     sync_are_buttons();
     sync_copy_dln_buttons();
     sync_brace_dln_buttons();
+    sync_draw_form_position();
     mark_invisible_nameless_dlns();
 
     const observer = new MutationObserver(() => {
@@ -1153,6 +1163,7 @@
         sync_are_buttons();
         sync_copy_dln_buttons();
         sync_brace_dln_buttons();
+        sync_draw_form_position();
         strip_nameless_edit_markers();
         mark_invisible_nameless_dlns();
         snapshot_edit_articles();
@@ -1181,6 +1192,42 @@
       subtree: true,
       attributeFilter: ["style", "class"],
     });
+  }
+
+  function sync_draw_form_position() {
+    if (!enabled || !enabled_draw_top) {
+      if (draw_form_moved_node && draw_form_moved_node.isConnected) {
+        const parent = draw_form_moved_node.parentElement;
+        const sgn = document.getElementById("sgn_drw");
+        if (parent) {
+          if (sgn && sgn.parentElement === parent) {
+            parent.append(sgn, draw_form_moved_node);
+          } else {
+            parent.append(draw_form_moved_node);
+          }
+        }
+      }
+      draw_form_moved_node = null;
+      return;
+    }
+
+    const drw = document.getElementById("drw");
+    if (!drw || !drw.parentElement) {
+      draw_form_moved_node = null;
+      return;
+    }
+    const parent = drw.parentElement;
+    const sgn = document.getElementById("sgn_drw");
+    const has_sgn = sgn && sgn.parentElement === parent;
+    const first = parent.firstElementChild;
+    if (first !== drw && (!has_sgn || first !== sgn)) {
+      if (sgn && sgn.parentElement === parent) {
+        parent.prepend(sgn, drw);
+      } else {
+        parent.prepend(drw);
+      }
+    }
+    draw_form_moved_node = drw;
   }
 
   function enhance_draw_form_ui() {
