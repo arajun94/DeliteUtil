@@ -83,6 +83,7 @@
     }
     enhance_draw_form_ui();
     sync_copy_dln_buttons();
+    sync_brace_dln_buttons();
   }, 500);
   if (typeof enabled_fallback_timer.unref === "function") {
     enabled_fallback_timer.unref();
@@ -243,6 +244,7 @@
     sync_draw_form_links();
     sync_are_buttons();
     sync_copy_dln_buttons();
+    sync_brace_dln_buttons();
     strip_nameless_edit_markers();
     mark_invisible_nameless_dlns();
     snapshot_edit_articles();
@@ -1131,6 +1133,7 @@
     sync_draw_form_links();
     sync_are_buttons();
     sync_copy_dln_buttons();
+    sync_brace_dln_buttons();
     mark_invisible_nameless_dlns();
 
     const observer = new MutationObserver(() => {
@@ -1143,6 +1146,7 @@
         sync_draw_form_links();
         sync_are_buttons();
         sync_copy_dln_buttons();
+        sync_brace_dln_buttons();
         strip_nameless_edit_markers();
         mark_invisible_nameless_dlns();
         snapshot_edit_articles();
@@ -2096,6 +2100,179 @@
     });
 
     document.querySelectorAll(".dlt-util-copy-dln").forEach((button) => {
+      const dln = button.closest(".dln");
+      if (!dln) {
+        button.remove();
+        return;
+      }
+      if (!dln.classList.contains("ed") && !dln.closest("#drw")) {
+        button.remove();
+      }
+    });
+  }
+
+  function ensure_brace_dln_style() {
+    if (document.getElementById("dlt-util-brace-dln-style")) return;
+    const style = document.createElement("style");
+    style.id = "dlt-util-brace-dln-style";
+    style.textContent = `
+      .dlt-util-brace-dln {
+        position: absolute;
+        top: 54px;
+        right: -18px;
+        width: 24px;
+        height: 24px;
+        padding: 0;
+        border: 0;
+        border-radius: 50%;
+        background: #8ccbbb;
+        color: #000;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-family: Consolas, Menlo, Monaco, monospace, sans-serif;
+        font-size: 11px;
+        font-weight: 700;
+        line-height: 1;
+        letter-spacing: -0.08em;
+        cursor: pointer;
+        pointer-events: auto !important;
+        z-index: 13;
+      }
+      .dlt-util-brace-dln:hover {
+        background: #90ee90;
+      }
+      .dlt-util-brace-dln:focus-visible {
+        outline: 2px solid #ffefaa;
+        outline-offset: 2px;
+      }
+    `;
+    (document.head || document.documentElement || document).appendChild(
+      style
+    );
+  }
+
+  function remove_brace_dln_style() {
+    const style = document.getElementById("dlt-util-brace-dln-style");
+    if (style) style.remove();
+  }
+
+  function remove_brace_dln_buttons() {
+    document
+      .querySelectorAll(".dlt-util-brace-dln")
+      .forEach((button) => button.remove());
+  }
+
+  function remember_dln_selection(textarea) {
+    if (!textarea || textarea._dltUtilSelectionTracked) return;
+    textarea._dltUtilSelectionTracked = true;
+    const save = () => {
+      textarea._dltUtilLastSelection = {
+        start: textarea.selectionStart,
+        end: textarea.selectionEnd,
+      };
+    };
+    for (const name of [
+      "focus",
+      "blur",
+      "keyup",
+      "mouseup",
+      "touchend",
+      "select",
+      "input",
+    ]) {
+      textarea.addEventListener(name, save);
+    }
+  }
+
+  function create_brace_dln_button() {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "dlt-util-brace-dln";
+    button.title = "描写に {} を挿入";
+    button.setAttribute("aria-label", "描写に {} を挿入");
+    button.textContent = "{}";
+    button.style.setProperty("pointer-events", "auto", "important");
+
+    button._dltUtilBraceDln = true;
+    button.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      const dln = button.closest(".dln");
+      const textarea = dln && dln.querySelector("textarea.src");
+      if (!textarea) return;
+
+      remember_dln_selection(textarea);
+      const value = textarea.value;
+      const saved = textarea._dltUtilLastSelection;
+      let start;
+      let end;
+      if (saved) {
+        start = saved.start;
+        end = saved.end;
+      } else if (document.activeElement === textarea) {
+        start = textarea.selectionStart;
+        end = textarea.selectionEnd;
+      } else {
+        start = value.length;
+        end = start;
+      }
+      if (!Number.isInteger(start) || start < 0) start = value.length;
+      if (!Number.isInteger(end) || end < start) end = start;
+      start = Math.min(start, value.length);
+      end = Math.min(end, value.length);
+
+      if (end > start) {
+        const selected = value.slice(start, end);
+        textarea.value =
+          value.slice(0, start) + "{" + selected + "}" + value.slice(end);
+        textarea.focus();
+        textarea.setSelectionRange(
+          start + 1 + selected.length,
+          start + 1 + selected.length
+        );
+      } else {
+        textarea.value =
+          value.slice(0, start) + "{}" + value.slice(end);
+        textarea.focus();
+        textarea.setSelectionRange(start + 1, start + 1);
+      }
+      textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+    return button;
+  }
+
+  function sync_brace_dln_buttons() {
+    if (!enabled) {
+      remove_brace_dln_buttons();
+      remove_brace_dln_style();
+      return;
+    }
+
+    ensure_brace_dln_style();
+    const targets = document.querySelectorAll(".dln.ed, #drw .dln");
+    targets.forEach((dln) => {
+      const textarea = dln.querySelector("textarea.src");
+      if (textarea) remember_dln_selection(textarea);
+      const copy = dln.querySelector(":scope > .dlt-util-copy-dln");
+      const existing = dln.querySelector(":scope > .dlt-util-brace-dln");
+      if (existing && existing._dltUtilBraceDln) {
+        existing.style.top = copy ? "54px" : "26px";
+        return;
+      }
+      if (existing) existing.remove();
+      const button = create_brace_dln_button();
+      button.style.top = copy ? "54px" : "26px";
+      if (copy) copy.after(button);
+      else {
+        const cnc = dln.querySelector(":scope > button.cnc");
+        if (cnc) cnc.after(button);
+        else dln.appendChild(button);
+      }
+    });
+
+    document.querySelectorAll(".dlt-util-brace-dln").forEach((button) => {
       const dln = button.closest(".dln");
       if (!dln) {
         button.remove();
