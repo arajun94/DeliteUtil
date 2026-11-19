@@ -353,8 +353,9 @@
       return undefined;
     }
 
-    // 描写の自動処理がオフなら、ここから先の自動処理は行わない
+    // 描写の自動処理がオフでも、描出成功後のフォーム下書きは消す
     if (!enabled_dln) {
+      attach_draw_form_clear_on_success(this);
       return originalSend.apply(this, arguments);
     }
 
