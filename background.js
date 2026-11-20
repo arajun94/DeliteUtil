@@ -109,17 +109,20 @@
   function default_model(provider) {
     if (provider === "gemini") return "gemini-2.0-flash";
     if (provider === "opencode") return "kimi-k3";
+    if (provider === "opencode-go") return "deepseek-v4.1-flash";
     if (provider === "anthropic") return "claude-sonnet-4-5";
     return "gpt-4o-mini";
   }
 
-  async function call_opencode(apiKey, model, prompt) {
-    const model_id = (model || default_model("opencode")).replace(
-      /^opencode-go\//,
-      ""
-    );
+  async function call_opencode(apiKey, model, prompt, go = false) {
+    const model_id = (
+      model || default_model(go ? "opencode-go" : "opencode")
+    ).replace(/^opencode-go\//, "");
+    const base_url = go
+      ? "https://opencode.ai/inference/go"
+      : "https://opencode.ai/inference";
     const response = await fetch_json(
-      "https://opencode.ai/inference/openai/v1/chat/completions",
+      `${base_url}/openai/v1/chat/completions`,
       {
         method: "POST",
         headers: {
@@ -238,6 +241,13 @@
       text = await call_gemini(settings.apiKey, settings.model, prompt);
     } else if (settings.provider === "opencode") {
       text = await call_opencode(settings.apiKey, settings.model, prompt);
+    } else if (settings.provider === "opencode-go") {
+      text = await call_opencode(
+        settings.apiKey,
+        settings.model,
+        prompt,
+        true
+      );
     } else if (settings.provider === "anthropic") {
       text = await call_anthropic(settings.apiKey, settings.model, prompt);
     } else if (settings.provider === "openai") {

@@ -199,6 +199,7 @@
       openai: "gpt-4o-mini",
       gemini: "gemini-2.0-flash",
       opencode: "kimi-k3",
+      "opencode-go": "deepseek-v4.1-flash",
       anthropic: "claude-sonnet-4-5",
     };
     aiModel.placeholder =
@@ -258,6 +259,7 @@
         "openai",
         "gemini",
         "opencode",
+        "opencode-go",
         "anthropic",
       ].includes(saved_provider)
         ? saved_provider

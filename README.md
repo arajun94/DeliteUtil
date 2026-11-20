@@ -19,7 +19,7 @@
 - **自動処理**（全体）: オフにすると、`dlt.kitetu.com` へのリクエスト改変・自動処理・拡張UI（削除ボタン、ホバー、コピー用CSSなど）を停止し、公式UIに戻します
 - **描写の自動処理**: 描写（`dln`）の入れ子輪括の平坦化と、描写内の名前だけの輪括の検索・作成・引き入れ（デフォルトはオフ）
 - **描写の全コピー**: 書き直し画面と新規描出フォームの「☓」ボタンの下に、描写全文をコピーするボタンを表示する
-- **AIで描写を生成**: 書き直し画面の「AI」ボタンで、知名から描写を生成する。ポップアップの「AI設定」でAPIキー・AIサービス・モデルを設定する（OpenAI / Google Gemini / OpenCode / Anthropic Claude）
+- **AIで描写を生成**: 書き直し画面の「AI」ボタンで、知名から描写を生成する。ポップアップの「AI設定」でAPIキー・AIサービス・モデルを設定する（OpenAI / Google Gemini / OpenCode / OpenCode Go / Anthropic Claude）
 - **無名無描写**: 知名・描写とも空のまま書き出すか、知名に「無名無描写」と入力すると、空の輪郭を作成する
 - **前景・後景の欄**: 「引き入れたい輪郭」「引き入れられたい輪郭」欄に輪郭名を入れると、検索・作成して引き入れる。オフでも「描出フォーム関連」がオンなら描出フォームの引き入れメニュー自体は表示され、欄からの自動検索・作成だけが無効になる（輪符 `K#...` はオフでも引き入れできる）
 - **「あれ」ボタン**: 前景・後景欄の右端に、無名無描写輪郭を引き入れるボタンを表示する。「前景・後景の欄」と「無名無描写」がオンのときだけ有効化できる
@@ -41,8 +41,10 @@
 書き直し画面の「AI」ボタンで、知名から描写を生成します。
 
 - ポップアップの「AI設定」で、AIサービス・モデル・APIキーを設定します
-- 対応AIサービス: OpenAI / Google Gemini / OpenCode / Anthropic Claude
-- OpenCodeはConsole/GoのAPIキーを使用し、OpenAI互換エンドポイントへ接続します。無料枠モデルは外部クライアントから利用できない場合があります
+- 対応AIサービス: OpenAI / Google Gemini / OpenCode / OpenCode Go / Anthropic Claude
+- OpenCodeは従量課金用の `https://opencode.ai/inference` に接続します
+- OpenCode GoはGo専用の `https://opencode.ai/inference/go` に接続します。GoのAPIキーを使う場合は「OpenCode Go」を選択してください
+- OpenCodeの無料枠モデルは外部クライアントから利用できない場合があります
 - Anthropic ClaudeはAnthropic APIキーを使用します
 - 知名の内容を説明します
 - 知名が質問の場合は、その質問に答えます
@@ -184,7 +186,7 @@
 
 ## 主な修正点
 
-- 書き直し画面にAI描写生成ボタンを追加。ポップアップのAI設定でAPIキー・AIサービス・モデルを設定できるようにした（OpenAI / Google Gemini / OpenCode / Anthropic Claude）
+- 書き直し画面にAI描写生成ボタンを追加。ポップアップのAI設定でAPIキー・AIサービス・モデルを設定できるようにした（OpenAI / Google Gemini / OpenCode / OpenCode Go / Anthropic Claude）
 - 「描写に {} を挿入」機能を削除
 - 「描写の自動引き入れ」「描出フォームを一番上に」のデフォルトをオフに変更
 - 描写の自動引き入れがオフでも、描出成功後に描出フォームの引き入れ下書き・チップを消すように修正
