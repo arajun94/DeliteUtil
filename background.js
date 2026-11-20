@@ -89,7 +89,7 @@
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          model: model || "gpt-4o-mini",
+          model: model || default_model("openai"),
           messages: [
             { role: "system", content: SYSTEM_PROMPT },
             { role: "user", content: prompt },
@@ -106,8 +106,83 @@
     return clean_text(data?.choices?.[0]?.message?.content);
   }
 
+  function default_model(provider) {
+    if (provider === "gemini") return "gemini-2.0-flash";
+    if (provider === "opencode") return "kimi-k3";
+    if (provider === "anthropic") return "claude-sonnet-4-5";
+    return "gpt-4o-mini";
+  }
+
+  async function call_opencode(apiKey, model, prompt) {
+    const model_id = (model || default_model("opencode")).replace(
+      /^opencode-go\//,
+      ""
+    );
+    const response = await fetch_json(
+      "https://opencode.ai/inference/openai/v1/chat/completions",
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+          "x-opencode-session":
+            typeof crypto !== "undefined" && crypto.randomUUID
+              ? crypto.randomUUID()
+              : `dlt-util-${Date.now()}`,
+        },
+        body: JSON.stringify({
+          model: model_id,
+          messages: [
+            { role: "system", content: SYSTEM_PROMPT },
+            { role: "user", content: prompt },
+          ],
+          temperature: 0.3,
+          max_tokens: 600,
+        }),
+      }
+    );
+    if (!response.ok) {
+      throw new Error(await read_error(response));
+    }
+    const data = await response.json();
+    return clean_text(data?.choices?.[0]?.message?.content);
+  }
+
+  async function call_anthropic(apiKey, model, prompt) {
+    const response = await fetch_json(
+      "https://api.anthropic.com/v1/messages",
+      {
+        method: "POST",
+        headers: {
+          "x-api-key": apiKey,
+          "anthropic-version": "2023-06-01",
+          "anthropic-dangerous-direct-browser-access": "true",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model: model || default_model("anthropic"),
+          max_tokens: 600,
+          temperature: 0.3,
+          system: SYSTEM_PROMPT,
+          messages: [{ role: "user", content: prompt }],
+        }),
+      }
+    );
+    if (!response.ok) {
+      throw new Error(await read_error(response));
+    }
+    const data = await response.json();
+    const parts = Array.isArray(data?.content) ? data.content : [];
+    return clean_text(
+      parts
+        .filter((part) => part?.type === "text")
+        .map((part) => part.text || "")
+        .join("")
+    );
+  }
+
   async function call_gemini(apiKey, model, prompt) {
-    const model_id = (model || "gemini-2.0-flash").replace(
+    const model_id = (model || default_model("gemini")).replace(
       /^models\//,
       ""
     );
@@ -161,6 +236,10 @@
     let text = "";
     if (settings.provider === "gemini") {
       text = await call_gemini(settings.apiKey, settings.model, prompt);
+    } else if (settings.provider === "opencode") {
+      text = await call_opencode(settings.apiKey, settings.model, prompt);
+    } else if (settings.provider === "anthropic") {
+      text = await call_anthropic(settings.apiKey, settings.model, prompt);
     } else if (settings.provider === "openai") {
       text = await call_openai(settings.apiKey, settings.model, prompt);
     } else {

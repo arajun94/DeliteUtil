@@ -195,10 +195,14 @@
 
   function update_ai_model_placeholder() {
     if (!aiModel) return;
+    const placeholders = {
+      openai: "gpt-4o-mini",
+      gemini: "gemini-2.0-flash",
+      opencode: "kimi-k3",
+      anthropic: "claude-sonnet-4-5",
+    };
     aiModel.placeholder =
-      aiProvider && aiProvider.value === "gemini"
-        ? "gemini-2.0-flash"
-        : "gpt-4o-mini";
+      placeholders[aiProvider?.value] || placeholders.openai;
   }
 
   function save_ai_settings() {
@@ -247,10 +251,17 @@
     (values) => {
       if (chrome.runtime.lastError) return;
       if (!aiProvider || !aiModel || !aiApiKey) return;
-      aiProvider.value =
-        values[AI_STORAGE_KEYS.provider] === "gemini"
-          ? "gemini"
-          : "openai";
+      const saved_provider = String(
+        values[AI_STORAGE_KEYS.provider] || "openai"
+      );
+      aiProvider.value = [
+        "openai",
+        "gemini",
+        "opencode",
+        "anthropic",
+      ].includes(saved_provider)
+        ? saved_provider
+        : "openai";
       aiModel.value = String(values[AI_STORAGE_KEYS.model] || "");
       aiApiKey.value = String(values[AI_STORAGE_KEYS.api_key] || "");
       update_ai_model_placeholder();
