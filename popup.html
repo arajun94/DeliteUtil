@@ -16,30 +16,6 @@
       </div>
     </header>
 
-    <details class="ai-settings" id="ai-settings">
-      <summary>AI設定</summary>
-      <div class="ai-settings-body">
-        <label class="ai-field">
-          <span>AIサービス</span>
-          <select id="ai-provider">
-            <option value="openai">OpenAI</option>
-            <option value="gemini">Google Gemini</option>
-            <option value="opencode">OpenCode</option>
-            <option value="opencode-go">OpenCode Go</option>
-            <option value="anthropic">Anthropic Claude</option>
-          </select>
-        </label>
-        <label class="ai-field">
-          <span>モデル</span>
-          <input id="ai-model" type="text" placeholder="gpt-4o-mini" autocomplete="off" spellcheck="false">
-        </label>
-        <label class="ai-field">
-          <span>APIキー</span>
-          <input id="ai-api-key" type="password" placeholder="APIキー" autocomplete="new-password" spellcheck="false">
-        </label>
-        <p id="ai-status" class="ai-status" role="status" aria-live="polite" hidden></p>
-      </div>
-    </details>
 
     <section class="share">
       <button id="share-page" class="share-button" type="button">
@@ -84,6 +60,19 @@
           </div>
           <label class="switch small">
             <input id="toggle-copy-dln" type="checkbox" role="switch" aria-label="描写の全コピーボタンのオン・オフ">
+            <span class="track" aria-hidden="true">
+              <span class="thumb"></span>
+            </span>
+          </label>
+        </div>
+
+        <div class="option">
+          <div class="option-text">
+            <span class="option-label">AI自動描写</span>
+            <span class="option-desc">書き直し画面と新規描出フォームに、知名から描写を生成するAIボタンを表示します</span>
+          </div>
+          <label class="switch small">
+            <input id="toggle-ai-generate" type="checkbox" role="switch" aria-label="AI自動描写ボタンのオン・オフ">
             <span class="track" aria-hidden="true">
               <span class="thumb"></span>
             </span>
@@ -181,6 +170,31 @@
           </label>
         </div>
       </div>
+
+      <details class="ai-settings" id="ai-settings">
+        <summary>AI設定</summary>
+        <div class="ai-settings-body">
+          <label class="ai-field">
+            <span>AIサービス</span>
+            <select id="ai-provider">
+              <option value="openai">OpenAI</option>
+              <option value="gemini">Google Gemini</option>
+              <option value="opencode">OpenCode</option>
+              <option value="opencode-go">OpenCode Go</option>
+              <option value="anthropic">Anthropic Claude</option>
+            </select>
+          </label>
+          <label class="ai-field">
+            <span>モデル</span>
+            <input id="ai-model" type="text" placeholder="gpt-4o-mini" autocomplete="off" spellcheck="false">
+          </label>
+          <label class="ai-field">
+            <span>APIキー</span>
+            <input id="ai-api-key" type="password" placeholder="APIキー" autocomplete="new-password" spellcheck="false">
+          </label>
+          <p id="ai-status" class="ai-status" role="status" aria-live="polite" hidden></p>
+        </div>
+      </details>
     </section>
 
   </main>

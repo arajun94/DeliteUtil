@@ -12,6 +12,7 @@
   const DRAW_FORM_STORAGE_KEY = "dlt_util_draw_form";
   const DRAW_TOP_STORAGE_KEY = "dlt_util_draw_top";
   const COPY_DLN_STORAGE_KEY = "dlt_util_copy_dln";
+  const AI_GENERATE_STORAGE_KEY = "dlt_util_ai_generate";
   const HOVER_STORAGE_KEY = "dlt_util_hover";
   const WARN_DUPLICATE_STORAGE_KEY = "dlt_util_warn_duplicate";
   const DEFAULT_ENABLED = true;
@@ -44,6 +45,7 @@
   let enabled_draw_form = load_flag(DRAW_FORM_STORAGE_KEY);
   let enabled_draw_top = load_flag(DRAW_TOP_STORAGE_KEY, false);
   let enabled_copy_dln = load_flag(COPY_DLN_STORAGE_KEY);
+  let enabled_ai_generate = load_flag(AI_GENERATE_STORAGE_KEY, false);
   let enabled_hover = load_flag(HOVER_STORAGE_KEY);
   let enabled_warn_duplicate = load_flag(WARN_DUPLICATE_STORAGE_KEY);
   // 起動直後の bridge メッセージでも参照できるよう、UI状態は先に初期化する。
@@ -225,6 +227,10 @@
     if (typeof data.copy_dln === "boolean") {
       enabled_copy_dln = data.copy_dln;
       persist_flag(COPY_DLN_STORAGE_KEY, enabled_copy_dln);
+    }
+    if (typeof data.ai_generate === "boolean") {
+      enabled_ai_generate = data.ai_generate;
+      persist_flag(AI_GENERATE_STORAGE_KEY, enabled_ai_generate);
     }
     if (typeof data.hover === "boolean") {
       enabled_hover = data.hover;
@@ -2347,15 +2353,14 @@
   }
 
   function sync_ai_dln_buttons() {
-    if (!enabled) {
+    if (!enabled || !enabled_ai_generate) {
       remove_ai_dln_buttons();
       remove_ai_dln_style();
       return;
     }
 
     ensure_ai_dln_style();
-    document.querySelectorAll(".dln.ed").forEach((dln) => {
-      if (dln.closest("#drw")) return;
+    document.querySelectorAll(".dln.ed, #drw .dln").forEach((dln) => {
       const copy = dln.querySelector(":scope > .dlt-util-copy-dln");
       const existing = dln.querySelector(":scope > .dlt-util-ai-dln");
       if (existing && existing._dltUtilAiDln) {
@@ -2380,7 +2385,7 @@
         button.remove();
         return;
       }
-      if (dln.closest("#drw") || !dln.classList.contains("ed")) {
+      if (!dln.classList.contains("ed") && !dln.closest("#drw")) {
         button.remove();
       }
     });

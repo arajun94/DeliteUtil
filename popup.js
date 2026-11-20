@@ -10,6 +10,7 @@
     draw_form: "dltUtilDrawForm",
     draw_top: "dltUtilDrawTop",
     copy_dln: "dltUtilCopyDln",
+    ai_generate: "dltUtilAiGenerate",
     hover: "dltUtilHover",
     warn_duplicate: "dltUtilWarnDuplicate",
   };
@@ -22,6 +23,7 @@
   const toggleDrawForm = document.getElementById("toggle-draw-form");
   const toggleDrawTop = document.getElementById("toggle-draw-top");
   const toggleCopyDln = document.getElementById("toggle-copy-dln");
+  const toggleAiGenerate = document.getElementById("toggle-ai-generate");
   const toggleHover = document.getElementById("toggle-hover");
   const toggleWarnDuplicate = document.getElementById("toggle-warn-duplicate");
   const status = document.getElementById("status");
@@ -65,6 +67,7 @@
     draw_form: true,
     draw_top: false,
     copy_dln: true,
+    ai_generate: false,
     hover: true,
     warn_duplicate: true,
   };
@@ -81,6 +84,7 @@
     draw_form: false,
     draw_top: false,
     copy_dln: false,
+    ai_generate: false,
     hover: false,
     warn_duplicate: false,
   };
@@ -102,6 +106,7 @@
     toggleDrawForm.checked = state.draw_form;
     toggleDrawTop.checked = state.draw_top;
     toggleCopyDln.checked = state.copy_dln;
+    toggleAiGenerate.checked = state.ai_generate;
     toggleHover.checked = state.hover;
     toggleWarnDuplicate.checked = state.warn_duplicate;
 
@@ -113,6 +118,7 @@
         state.draw_form ||
         state.draw_top ||
         state.copy_dln ||
+        state.ai_generate ||
         state.hover ||
         state.warn_duplicate);
     status.textContent = !state.enabled ? "無効" : effective ? "有効" : "停止中";
@@ -127,6 +133,7 @@
     toggleDrawForm.disabled = disabled;
     toggleDrawTop.disabled = disabled;
     toggleCopyDln.disabled = disabled;
+    toggleAiGenerate.disabled = disabled;
     toggleHover.disabled = disabled;
     toggleWarnDuplicate.disabled = disabled;
     toggleAreButton.title = areAvailable
@@ -155,6 +162,7 @@
       !state.draw_form &&
       !state.draw_top &&
       !state.copy_dln &&
+      !state.ai_generate &&
       !state.hover &&
       !state.warn_duplicate
     ) {
@@ -166,6 +174,7 @@
       if (state.draw_form) available.push("描出フォーム関連");
       if (state.draw_top) available.push("描出フォームを一番上に");
       if (state.copy_dln) available.push("描写の全コピー");
+      if (state.ai_generate) available.push("AI自動描写");
       if (state.hover) available.push("ホバー置き換え");
       if (state.warn_duplicate) available.push("同名輪郭の警告");
       set_hint(
@@ -346,6 +355,7 @@
       [STORAGE_KEYS.draw_form]: true,
       [STORAGE_KEYS.draw_top]: false,
       [STORAGE_KEYS.copy_dln]: true,
+      [STORAGE_KEYS.ai_generate]: false,
       [STORAGE_KEYS.hover]: true,
       [STORAGE_KEYS.warn_duplicate]: true,
     },
@@ -424,6 +434,13 @@
     state.copy_dln = toggleCopyDln.checked;
     render();
     save("copy_dln", state.copy_dln);
+  });
+
+  toggleAiGenerate.addEventListener("change", () => {
+    touched.ai_generate = true;
+    state.ai_generate = toggleAiGenerate.checked;
+    render();
+    save("ai_generate", state.ai_generate);
   });
 
   toggleHover.addEventListener("change", () => {

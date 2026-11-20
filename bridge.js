@@ -12,6 +12,7 @@
     draw_form: "dltUtilDrawForm",
     draw_top: "dltUtilDrawTop",
     copy_dln: "dltUtilCopyDln",
+    ai_generate: "dltUtilAiGenerate",
     hover: "dltUtilHover",
     warn_duplicate: "dltUtilWarnDuplicate",
   };
@@ -24,6 +25,7 @@
     draw_form: "dlt_util_draw_form",
     draw_top: "dlt_util_draw_top",
     copy_dln: "dlt_util_copy_dln",
+    ai_generate: "dlt_util_ai_generate",
     hover: "dlt_util_hover",
     warn_duplicate: "dlt_util_warn_duplicate",
   };
@@ -37,6 +39,7 @@
     draw_form: true,
     draw_top: false,
     copy_dln: true,
+    ai_generate: false,
     hover: true,
     warn_duplicate: true,
   };
@@ -72,6 +75,7 @@
         draw_form: current.draw_form,
         draw_top: current.draw_top,
         copy_dln: current.copy_dln,
+        ai_generate: current.ai_generate,
         hover: current.hover,
         warn_duplicate: current.warn_duplicate,
       },
@@ -89,6 +93,7 @@
       [STORAGE_KEYS.draw_form]: true,
       [STORAGE_KEYS.draw_top]: false,
       [STORAGE_KEYS.copy_dln]: true,
+      [STORAGE_KEYS.ai_generate]: false,
       [STORAGE_KEYS.hover]: true,
       [STORAGE_KEYS.warn_duplicate]: true,
     },
@@ -107,6 +112,7 @@
         draw_form: values[STORAGE_KEYS.draw_form] !== false,
         draw_top: values[STORAGE_KEYS.draw_top] !== false,
         copy_dln: values[STORAGE_KEYS.copy_dln] !== false,
+        ai_generate: values[STORAGE_KEYS.ai_generate] !== false,
         hover: values[STORAGE_KEYS.hover] !== false,
         warn_duplicate: values[STORAGE_KEYS.warn_duplicate] !== false,
       };
@@ -149,6 +155,7 @@
       draw_form: current.draw_form,
       draw_top: current.draw_top,
       copy_dln: current.copy_dln,
+      ai_generate: current.ai_generate,
       hover: current.hover,
       warn_duplicate: current.warn_duplicate,
     });
