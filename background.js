@@ -1,0 +1,193 @@
+// AI 描写生成のバックグラウンド処理。
+// API キーは chrome.storage.local から読み、ページ側へは渡さない。
+(() => {
+  "use strict";
+
+  const AI_STORAGE_KEYS = {
+    provider: "dltUtilAiProvider",
+    model: "dltUtilAiModel",
+    api_key: "dltUtilAiApiKey",
+  };
+
+  const SYSTEM_PROMPT =
+    "あなたはデライトの輪郭の描写を書く日本語のアシスタントです。" +
+    "与えられた知名について、簡潔かつ論理的な日本語の描写を書いてください。" +
+    "出力は描写本文のみとし、前置き・見出し・箇条書き・引用符は付けないでください。";
+
+  function get_ai_settings() {
+    return new Promise((resolve) => {
+      chrome.storage.local.get(
+        {
+          [AI_STORAGE_KEYS.provider]: "openai",
+          [AI_STORAGE_KEYS.model]: "",
+          [AI_STORAGE_KEYS.api_key]: "",
+        },
+        (values) => {
+          if (chrome.runtime.lastError) {
+            resolve({
+              provider: "openai",
+              model: "",
+              apiKey: "",
+            });
+            return;
+          }
+          resolve({
+            provider: String(values[AI_STORAGE_KEYS.provider] || "openai")
+              .trim()
+              .toLowerCase(),
+            model: String(values[AI_STORAGE_KEYS.model] || "").trim(),
+            apiKey: String(values[AI_STORAGE_KEYS.api_key] || "").trim(),
+          });
+        }
+      );
+    });
+  }
+
+  function clean_text(text) {
+    let out = String(text || "").trim();
+    out = out
+      .replace(/^```[a-zA-Z0-9_-]*\s*\n?/, "")
+      .replace(/\n?```$/, "")
+      .trim();
+    return out;
+  }
+
+  async function read_error(response) {
+    try {
+      const data = await response.json();
+      const message =
+        data?.error?.message ||
+        data?.error ||
+        data?.message ||
+        `HTTP ${response.status}`;
+      return String(message).slice(0, 500);
+    } catch (error) {
+      return `HTTP ${response.status}`;
+    }
+  }
+
+  async function fetch_json(url, options) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 60000);
+    try {
+      return await fetch(url, {
+        ...options,
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function call_openai(apiKey, model, prompt) {
+    const response = await fetch_json(
+      "https://api.openai.com/v1/chat/completions",
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model: model || "gpt-4o-mini",
+          messages: [
+            { role: "system", content: SYSTEM_PROMPT },
+            { role: "user", content: prompt },
+          ],
+          temperature: 0.3,
+          max_tokens: 600,
+        }),
+      }
+    );
+    if (!response.ok) {
+      throw new Error(await read_error(response));
+    }
+    const data = await response.json();
+    return clean_text(data?.choices?.[0]?.message?.content);
+  }
+
+  async function call_gemini(apiKey, model, prompt) {
+    const model_id = (model || "gemini-2.0-flash").replace(
+      /^models\//,
+      ""
+    );
+    const response = await fetch_json(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+        model_id
+      )}:generateContent`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey,
+        },
+        body: JSON.stringify({
+          systemInstruction: {
+            parts: [{ text: SYSTEM_PROMPT }],
+          },
+          contents: [
+            {
+              role: "user",
+              parts: [{ text: prompt }],
+            },
+          ],
+          generationConfig: {
+            temperature: 0.3,
+            maxOutputTokens: 600,
+          },
+        }),
+      }
+    );
+    if (!response.ok) {
+      throw new Error(await read_error(response));
+    }
+    const data = await response.json();
+    const parts = data?.candidates?.[0]?.content?.parts;
+    if (!Array.isArray(parts)) return "";
+    return clean_text(parts.map((part) => part?.text || "").join(""));
+  }
+
+  async function generate_description(prompt) {
+    if (typeof prompt !== "string" || !prompt.trim()) {
+      throw new Error("AIへの指示が空です。");
+    }
+    const settings = await get_ai_settings();
+    if (!settings.apiKey) {
+      throw new Error(
+        "APIキーが設定されていません。拡張機能のAI設定で入力してください。"
+      );
+    }
+
+    let text = "";
+    if (settings.provider === "gemini") {
+      text = await call_gemini(settings.apiKey, settings.model, prompt);
+    } else if (settings.provider === "openai") {
+      text = await call_openai(settings.apiKey, settings.model, prompt);
+    } else {
+      throw new Error("未対応のAIサービスです。");
+    }
+
+    if (!text) {
+      throw new Error("AIから描写を取得できませんでした。");
+    }
+    return text;
+  }
+
+  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (!message || message.type !== "dlt-util-ai") return;
+    generate_description(message.prompt)
+      .then((text) => {
+        sendResponse({ ok: true, text });
+      })
+      .catch((error) => {
+        sendResponse({
+          ok: false,
+          error:
+            error && error.name === "AbortError"
+              ? "AIの応答がタイムアウトしました。"
+              : String(error?.message || error || "AIの処理に失敗しました。"),
+        });
+      });
+    return true;
+  });
+})();

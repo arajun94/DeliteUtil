@@ -12,7 +12,6 @@
   const DRAW_FORM_STORAGE_KEY = "dlt_util_draw_form";
   const DRAW_TOP_STORAGE_KEY = "dlt_util_draw_top";
   const COPY_DLN_STORAGE_KEY = "dlt_util_copy_dln";
-  const BRACE_DLN_STORAGE_KEY = "dlt_util_brace_dln";
   const HOVER_STORAGE_KEY = "dlt_util_hover";
   const WARN_DUPLICATE_STORAGE_KEY = "dlt_util_warn_duplicate";
   const DEFAULT_ENABLED = true;
@@ -38,14 +37,13 @@
   const stored_enabled = load_flag(ENABLED_STORAGE_KEY);
   let bridge_state_ready = false;
   let enabled_fallback_timer = null;
-  let enabled_dln = load_flag(DLN_STORAGE_KEY);
+  let enabled_dln = load_flag(DLN_STORAGE_KEY, false);
   let enabled_nameless = load_flag(NAMELESS_STORAGE_KEY);
   let enabled_link_field = load_flag(LINK_FIELD_STORAGE_KEY);
   let enabled_are_button = load_flag(ARE_BUTTON_STORAGE_KEY);
   let enabled_draw_form = load_flag(DRAW_FORM_STORAGE_KEY);
-  let enabled_draw_top = load_flag(DRAW_TOP_STORAGE_KEY);
+  let enabled_draw_top = load_flag(DRAW_TOP_STORAGE_KEY, false);
   let enabled_copy_dln = load_flag(COPY_DLN_STORAGE_KEY);
-  let enabled_brace_dln = load_flag(BRACE_DLN_STORAGE_KEY);
   let enabled_hover = load_flag(HOVER_STORAGE_KEY);
   let enabled_warn_duplicate = load_flag(WARN_DUPLICATE_STORAGE_KEY);
   // 起動直後の bridge メッセージでも参照できるよう、UI状態は先に初期化する。
@@ -72,6 +70,8 @@
   let draw_warning_armed_style = null;
   let draw_warning_arm_timer = null;
   let field_status_unlock_timer = null;
+  const ai_pending = new Map();
+  let ai_request_seq = 0;
   const search_create_locks = new Map();
   let nameless_outline_promise = null;
   let are_resize_observer = null;
@@ -87,7 +87,7 @@
     }
     enhance_draw_form_ui();
     sync_copy_dln_buttons();
-    sync_brace_dln_buttons();
+    sync_ai_dln_buttons();
     sync_draw_form_position();
   }, 500);
   if (typeof enabled_fallback_timer.unref === "function") {
@@ -113,12 +113,12 @@
   let draw_ball_child_close_depth = null;
   let draw_ball_mini_guard = null;
 
-  function load_flag(key) {
+  function load_flag(key, default_value = DEFAULT_ENABLED) {
     try {
       const value = localStorage.getItem(key);
-      return value === null ? DEFAULT_ENABLED : value === "1";
+      return value === null ? default_value : value === "1";
     } catch (error) {
-      return DEFAULT_ENABLED;
+      return default_value;
     }
   }
 
@@ -226,10 +226,6 @@
       enabled_copy_dln = data.copy_dln;
       persist_flag(COPY_DLN_STORAGE_KEY, enabled_copy_dln);
     }
-    if (typeof data.brace_dln === "boolean") {
-      enabled_brace_dln = data.brace_dln;
-      persist_flag(BRACE_DLN_STORAGE_KEY, enabled_brace_dln);
-    }
     if (typeof data.hover === "boolean") {
       enabled_hover = data.hover;
       persist_flag(HOVER_STORAGE_KEY, enabled_hover);
@@ -258,7 +254,7 @@
     sync_draw_form_links();
     sync_are_buttons();
     sync_copy_dln_buttons();
-    sync_brace_dln_buttons();
+    sync_ai_dln_buttons();
     sync_draw_form_position();
     strip_nameless_edit_markers();
     mark_invisible_nameless_dlns();
@@ -274,6 +270,22 @@
     if (data.type === "dlt-util-state") {
       set_state(data);
     }
+  });
+
+  window.addEventListener("message", (event) => {
+    if (event.source !== window) return;
+    const data = event.data;
+    if (
+      !data ||
+      data.source !== "dlt-util-bridge" ||
+      data.type !== "dlt-util-ai-response"
+    ) {
+      return;
+    }
+    const pending = ai_pending.get(data.id);
+    if (!pending) return;
+    ai_pending.delete(data.id);
+    pending(data);
   });
 
   // bridge の通知を取りこぼした場合に備えて、こちらからも状態を問い合わせる
@@ -1149,7 +1161,7 @@
     sync_draw_form_links();
     sync_are_buttons();
     sync_copy_dln_buttons();
-    sync_brace_dln_buttons();
+    sync_ai_dln_buttons();
     sync_draw_form_position();
     mark_invisible_nameless_dlns();
 
@@ -1163,7 +1175,7 @@
         sync_draw_form_links();
         sync_are_buttons();
         sync_copy_dln_buttons();
-        sync_brace_dln_buttons();
+        sync_ai_dln_buttons();
         sync_draw_form_position();
         strip_nameless_edit_markers();
         mark_invisible_nameless_dlns();
@@ -1955,7 +1967,7 @@
     if (copy_tip_el) copy_tip_el.style.display = "none";
   }
 
-  function show_copy_tip(target, message, lock = false) {
+  function show_copy_tip(target, message, lock = false, duration = 1000) {
     if (!enabled) return;
     copy_tip_locked = lock;
     if (copy_tip_hide_timer) {
@@ -1982,7 +1994,7 @@
       copy_tip_hide_timer = setTimeout(() => {
         copy_tip_hide_timer = null;
         hide_copy_tip(true);
-      }, 1000);
+      }, duration);
     }
   }
 
@@ -2165,12 +2177,12 @@
     });
   }
 
-  function ensure_brace_dln_style() {
-    if (document.getElementById("dlt-util-brace-dln-style")) return;
+  function ensure_ai_dln_style() {
+    if (document.getElementById("dlt-util-ai-dln-style")) return;
     const style = document.createElement("style");
-    style.id = "dlt-util-brace-dln-style";
+    style.id = "dlt-util-ai-dln-style";
     style.textContent = `
-      .dlt-util-brace-dln {
+      .dlt-util-ai-dln {
         position: absolute;
         top: 54px;
         right: -18px;
@@ -2184,21 +2196,25 @@
         display: flex;
         align-items: center;
         justify-content: center;
-        font-family: Consolas, Menlo, Monaco, monospace, sans-serif;
-        font-size: 11px;
+        font-family: Verdana, Arial, sans-serif;
+        font-size: 9px;
         font-weight: 700;
         line-height: 1;
-        letter-spacing: -0.08em;
+        letter-spacing: -0.02em;
         cursor: pointer;
         pointer-events: auto !important;
         z-index: 13;
       }
-      .dlt-util-brace-dln:hover {
+      .dlt-util-ai-dln:hover {
         background: #90ee90;
       }
-      .dlt-util-brace-dln:focus-visible {
+      .dlt-util-ai-dln:focus-visible {
         outline: 2px solid #ffefaa;
         outline-offset: 2px;
+      }
+      .dlt-util-ai-dln:disabled {
+        opacity: 0.6;
+        cursor: default;
       }
     `;
     (document.head || document.documentElement || document).appendChild(
@@ -2206,133 +2222,165 @@
     );
   }
 
-  function remove_brace_dln_style() {
-    const style = document.getElementById("dlt-util-brace-dln-style");
+  function remove_ai_dln_style() {
+    const style = document.getElementById("dlt-util-ai-dln-style");
     if (style) style.remove();
   }
 
-  function remove_brace_dln_buttons() {
+  function remove_ai_dln_buttons() {
     document
-      .querySelectorAll(".dlt-util-brace-dln")
+      .querySelectorAll(".dlt-util-ai-dln")
       .forEach((button) => button.remove());
   }
 
-  function remember_dln_selection(textarea) {
-    if (!textarea || textarea._dltUtilSelectionTracked) return;
-    textarea._dltUtilSelectionTracked = true;
-    const save = () => {
-      textarea._dltUtilLastSelection = {
-        start: textarea.selectionStart,
-        end: textarea.selectionEnd,
-      };
-    };
-    for (const name of [
-      "focus",
-      "blur",
-      "keyup",
-      "mouseup",
-      "touchend",
-      "select",
-      "input",
-    ]) {
-      textarea.addEventListener(name, save);
-    }
-  }
-
-  function create_brace_dln_button() {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "dlt-util-brace-dln";
-    button.title = "描写に {} を挿入";
-    button.setAttribute("aria-label", "描写に {} を挿入");
-    button.textContent = "{}";
-    button.style.setProperty("pointer-events", "auto", "important");
-
-    button._dltUtilBraceDln = true;
-    button.addEventListener("click", (event) => {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      const dln = button.closest(".dln");
-      const textarea = dln && dln.querySelector("textarea.src");
-      if (!textarea) return;
-
-      remember_dln_selection(textarea);
-      const value = textarea.value;
-      const saved = textarea._dltUtilLastSelection;
-      let start;
-      let end;
-      if (saved) {
-        start = saved.start;
-        end = saved.end;
-      } else if (document.activeElement === textarea) {
-        start = textarea.selectionStart;
-        end = textarea.selectionEnd;
-      } else {
-        start = value.length;
-        end = start;
-      }
-      if (!Number.isInteger(start) || start < 0) start = value.length;
-      if (!Number.isInteger(end) || end < start) end = start;
-      start = Math.min(start, value.length);
-      end = Math.min(end, value.length);
-
-      if (end > start) {
-        const selected = value.slice(start, end);
-        textarea.value =
-          value.slice(0, start) + "{" + selected + "}" + value.slice(end);
-        textarea.focus();
-        textarea.setSelectionRange(
-          start + 1 + selected.length,
-          start + 1 + selected.length
-        );
-      } else {
-        textarea.value =
-          value.slice(0, start) + "{}" + value.slice(end);
-        textarea.focus();
-        textarea.setSelectionRange(start + 1, start + 1);
-      }
-      textarea.dispatchEvent(new Event("input", { bubbles: true }));
+  function request_ai(prompt) {
+    return new Promise((resolve, reject) => {
+      const id = `ai-${Date.now()}-${++ai_request_seq}`;
+      const timer = setTimeout(() => {
+        ai_pending.delete(id);
+        reject(new Error("AIの応答がタイムアウトしました"));
+      }, 60000);
+      ai_pending.set(id, (data) => {
+        clearTimeout(timer);
+        if (data.ok && data.text) {
+          resolve(String(data.text));
+        } else {
+          reject(
+            new Error(data.error || "AIの応答を取得できませんでした")
+          );
+        }
+      });
+      window.postMessage(
+        {
+          source: "dlt-util",
+          type: "dlt-util-ai-request",
+          id,
+          prompt,
+        },
+        "*"
+      );
     });
-
-    return button;
   }
 
-  function sync_brace_dln_buttons() {
-    if (!enabled || !enabled_brace_dln) {
-      remove_brace_dln_buttons();
-      remove_brace_dln_style();
+  async function generate_ai_description(button) {
+    if (!enabled || button.disabled) return;
+    const dln = button.closest(".dln");
+    const article = dln && dln.closest(".mg.oln");
+    if (!dln || !article) return;
+
+    const name_el =
+      article.querySelector(":scope > .ikon input.knm") ||
+      article.querySelector(":scope > .ikon .knm") ||
+      article.querySelector(".ikon .knm");
+    const name = (
+      name_el?.value ??
+      name_el?.getAttribute("data-src") ??
+      name_el?.textContent ??
+      ""
+    )
+      .trim()
+      .slice(0, 200);
+    if (!name) {
+      show_copy_tip(button, "知名がありません", true, 2500);
       return;
     }
 
-    ensure_brace_dln_style();
-    const targets = document.querySelectorAll(".dln.ed, #drw .dln");
-    targets.forEach((dln) => {
-      const textarea = dln.querySelector("textarea.src");
-      if (textarea) remember_dln_selection(textarea);
+    const textarea = dln.querySelector("textarea.src");
+    if (!textarea) return;
+    const current = textarea.value.trim().slice(0, 6000);
+    const prompt = [
+      `知名: ${name}`,
+      `現在の描写: ${current || "（空）"}`,
+      "",
+      "上記の知名について、簡潔かつ論理的な日本語の描写を書いてください。",
+      "・知名の内容を説明する",
+      "・知名が質問の場合は、その質問に答える",
+      "・現在の描写に質問がある場合は、その質問にも答える",
+      "・前置き、見出し、箇条書き、引用符は付けない",
+      "・描写本文だけを出力する",
+      "・400字以内を目安にする",
+    ].join("\n");
+
+    const original = button.textContent;
+    button.disabled = true;
+    button.textContent = "…";
+    try {
+      const text = (await request_ai(prompt)).trim();
+      if (!enabled || !button.isConnected) return;
+      if (!text) throw new Error("AIから描写を取得できませんでした。");
+      textarea.value = text;
+      textarea.dispatchEvent(new Event("input", { bubbles: true }));
+      show_copy_tip(button, "AIで描写を生成しました", true, 2500);
+    } catch (error) {
+      if (enabled && button.isConnected) {
+        const message = String(
+          error?.message || "AIの処理に失敗しました"
+        );
+        const label = message.includes("APIキーが設定されていません")
+          ? "AI設定でAPIキーを入力してください"
+          : `AIエラー: ${message}`;
+        show_copy_tip(button, label.slice(0, 180), true, 5000);
+      }
+    } finally {
+      if (button.isConnected) {
+        button.disabled = false;
+        button.textContent = original || "AI";
+      }
+    }
+  }
+
+  function create_ai_dln_button() {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "dlt-util-ai-dln";
+    button.title = "AIで描写を生成";
+    button.setAttribute("aria-label", "AIで描写を生成");
+    button.textContent = "AI";
+    button.style.setProperty("pointer-events", "auto", "important");
+    button._dltUtilAiDln = true;
+    button.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      generate_ai_description(button);
+    });
+    return button;
+  }
+
+  function sync_ai_dln_buttons() {
+    if (!enabled) {
+      remove_ai_dln_buttons();
+      remove_ai_dln_style();
+      return;
+    }
+
+    ensure_ai_dln_style();
+    document.querySelectorAll(".dln.ed").forEach((dln) => {
+      if (dln.closest("#drw")) return;
       const copy = dln.querySelector(":scope > .dlt-util-copy-dln");
-      const existing = dln.querySelector(":scope > .dlt-util-brace-dln");
-      if (existing && existing._dltUtilBraceDln) {
+      const existing = dln.querySelector(":scope > .dlt-util-ai-dln");
+      if (existing && existing._dltUtilAiDln) {
         existing.style.top = copy ? "54px" : "26px";
         return;
       }
       if (existing) existing.remove();
-      const button = create_brace_dln_button();
+      const button = create_ai_dln_button();
       button.style.top = copy ? "54px" : "26px";
-      if (copy) copy.after(button);
-      else {
+      if (copy) {
+        copy.after(button);
+      } else {
         const cnc = dln.querySelector(":scope > button.cnc");
         if (cnc) cnc.after(button);
         else dln.appendChild(button);
       }
     });
 
-    document.querySelectorAll(".dlt-util-brace-dln").forEach((button) => {
+    document.querySelectorAll(".dlt-util-ai-dln").forEach((button) => {
       const dln = button.closest(".dln");
       if (!dln) {
         button.remove();
         return;
       }
-      if (!dln.classList.contains("ed") && !dln.closest("#drw")) {
+      if (dln.closest("#drw") || !dln.classList.contains("ed")) {
         button.remove();
       }
     });

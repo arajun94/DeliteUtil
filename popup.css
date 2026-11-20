@@ -122,6 +122,72 @@ body {
   letter-spacing: 0.02em;
 }
 
+.ai-settings {
+  margin: 0 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+}
+
+.ai-settings summary {
+  padding: 7px 9px;
+  color: var(--fg);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  list-style-position: inside;
+}
+
+.ai-settings[open] summary {
+  border-bottom: 1px solid var(--border);
+}
+
+.ai-settings-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 9px;
+}
+
+.ai-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.ai-field select,
+.ai-field input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel-sub);
+  color: var(--fg);
+  font-family: var(--font);
+  font-size: 11px;
+}
+
+.ai-field select:focus,
+.ai-field input:focus {
+  outline: 2px solid var(--sel);
+  outline-offset: 1px;
+}
+
+.ai-status {
+  margin: 0;
+  color: var(--muted);
+  font-size: 9.5px;
+  line-height: 1.45;
+}
+
+.ai-status[hidden] {
+  display: none;
+}
+
 .share {
   margin: 0 0 12px;
 }

@@ -1,9 +1,16 @@
 {
   "manifest_version": 3,
   "name": "Dlite Util",
-  "version": "1.45.1",
-  "description": "デライトの描写内の輪括を自動で引き入れ、Webページをシェアできる拡張機能です。",
+  "version": "1.46.0",
+  "description": "デライトの描写内の輪括の自動引き入れ、Webページのシェア、AIによる描写生成を行う拡張機能です。",
   "permissions": ["storage", "activeTab"],
+  "host_permissions": [
+    "https://api.openai.com/*",
+    "https://generativelanguage.googleapis.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
   "action": {
     "default_title": "Dlite Util",
     "default_popup": "popup.html"
