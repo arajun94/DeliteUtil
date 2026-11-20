@@ -140,7 +140,7 @@
             { role: "user", content: prompt },
           ],
           temperature: 0.3,
-          max_tokens: 600,
+          max_tokens: 4000,
         }),
       }
     );
@@ -148,7 +148,14 @@
       throw new Error(await read_error(response));
     }
     const data = await response.json();
-    return clean_text(data?.choices?.[0]?.message?.content);
+    const choice = data?.choices?.[0];
+    const content = choice?.message?.content;
+    if ((!content || !String(content).trim()) && choice?.finish_reason === "length") {
+      throw new Error(
+        "AIの思考が長すぎて描写を取得できませんでした。もう一度お試しください。"
+      );
+    }
+    return clean_text(content);
   }
 
   async function call_anthropic(apiKey, model, prompt) {
