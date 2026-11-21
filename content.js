@@ -5564,6 +5564,11 @@
 
   function drag_drop_zone(target) {
     if (!(target instanceof Element)) return null;
+    // 描写欄・知名欄へのドロップは公式の貼り付け処理へ任せる。
+    if (target.closest("textarea, .dln, .knm")) return null;
+    if (target.closest("[contenteditable='true']")) return null;
+    const input = target.closest("input");
+    if (input && !input.classList.contains("drg_in")) return null;
     const zone = target.closest(".fg, .bg");
     if (!zone) return null;
     if (zone.closest(".dlt-util-draw-ball")) return null;
