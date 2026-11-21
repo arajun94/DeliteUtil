@@ -10,6 +10,7 @@
     draw_form: "dltUtilDrawForm",
     draw_top: "dltUtilDrawTop",
     copy_dln: "dltUtilCopyDln",
+    brace_dln: "dltUtilBraceDln",
     hover: "dltUtilHover",
     warn_duplicate: "dltUtilWarnDuplicate",
   };
@@ -22,6 +23,7 @@
   const toggleDrawForm = document.getElementById("toggle-draw-form");
   const toggleDrawTop = document.getElementById("toggle-draw-top");
   const toggleCopyDln = document.getElementById("toggle-copy-dln");
+  const toggleBraceDln = document.getElementById("toggle-brace-dln");
   const toggleHover = document.getElementById("toggle-hover");
   const toggleWarnDuplicate = document.getElementById("toggle-warn-duplicate");
   const status = document.getElementById("status");
@@ -44,13 +46,14 @@
 
   const state = {
     enabled: true,
-    dln: false,
+    dln: true,
     nameless: true,
     link_field: true,
     are_button: true,
     draw_form: true,
-    draw_top: false,
+    draw_top: true,
     copy_dln: true,
+    brace_dln: true,
     hover: true,
     warn_duplicate: true,
   };
@@ -67,6 +70,7 @@
     draw_form: false,
     draw_top: false,
     copy_dln: false,
+    brace_dln: false,
     hover: false,
     warn_duplicate: false,
   };
@@ -88,6 +92,7 @@
     toggleDrawForm.checked = state.draw_form;
     toggleDrawTop.checked = state.draw_top;
     toggleCopyDln.checked = state.copy_dln;
+    toggleBraceDln.checked = state.brace_dln;
     toggleHover.checked = state.hover;
     toggleWarnDuplicate.checked = state.warn_duplicate;
 
@@ -99,6 +104,7 @@
         state.draw_form ||
         state.draw_top ||
         state.copy_dln ||
+        state.brace_dln ||
         state.hover ||
         state.warn_duplicate);
     status.textContent = !state.enabled ? "無効" : effective ? "有効" : "停止中";
@@ -113,6 +119,7 @@
     toggleDrawForm.disabled = disabled;
     toggleDrawTop.disabled = disabled;
     toggleCopyDln.disabled = disabled;
+    toggleBraceDln.disabled = disabled;
     toggleHover.disabled = disabled;
     toggleWarnDuplicate.disabled = disabled;
     toggleAreButton.title = areAvailable
@@ -141,6 +148,7 @@
       !state.draw_form &&
       !state.draw_top &&
       !state.copy_dln &&
+      !state.brace_dln &&
       !state.hover &&
       !state.warn_duplicate
     ) {
@@ -152,6 +160,7 @@
       if (state.draw_form) available.push("描出フォーム関連");
       if (state.draw_top) available.push("描出フォームを一番上に");
       if (state.copy_dln) available.push("描写の全コピー");
+      if (state.brace_dln) available.push("描写への {} 挿入");
       if (state.hover) available.push("ホバー置き換え");
       if (state.warn_duplicate) available.push("同名輪郭の警告");
       set_hint(
@@ -228,13 +237,14 @@
   chrome.storage.local.get(
     {
       [STORAGE_KEYS.enabled]: true,
-      [STORAGE_KEYS.dln]: false,
+      [STORAGE_KEYS.dln]: true,
       [STORAGE_KEYS.nameless]: true,
       [STORAGE_KEYS.link_field]: true,
       [STORAGE_KEYS.are_button]: true,
       [STORAGE_KEYS.draw_form]: true,
-      [STORAGE_KEYS.draw_top]: false,
+      [STORAGE_KEYS.draw_top]: true,
       [STORAGE_KEYS.copy_dln]: true,
+      [STORAGE_KEYS.brace_dln]: true,
       [STORAGE_KEYS.hover]: true,
       [STORAGE_KEYS.warn_duplicate]: true,
     },
@@ -313,6 +323,13 @@
     state.copy_dln = toggleCopyDln.checked;
     render();
     save("copy_dln", state.copy_dln);
+  });
+
+  toggleBraceDln.addEventListener("change", () => {
+    touched.brace_dln = true;
+    state.brace_dln = toggleBraceDln.checked;
+    render();
+    save("brace_dln", state.brace_dln);
   });
 
   toggleHover.addEventListener("change", () => {

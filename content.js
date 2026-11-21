@@ -12,6 +12,7 @@
   const DRAW_FORM_STORAGE_KEY = "dlt_util_draw_form";
   const DRAW_TOP_STORAGE_KEY = "dlt_util_draw_top";
   const COPY_DLN_STORAGE_KEY = "dlt_util_copy_dln";
+  const BRACE_DLN_STORAGE_KEY = "dlt_util_brace_dln";
   const HOVER_STORAGE_KEY = "dlt_util_hover";
   const WARN_DUPLICATE_STORAGE_KEY = "dlt_util_warn_duplicate";
   const DEFAULT_ENABLED = true;
@@ -37,13 +38,14 @@
   const stored_enabled = load_flag(ENABLED_STORAGE_KEY);
   let bridge_state_ready = false;
   let enabled_fallback_timer = null;
-  let enabled_dln = load_flag(DLN_STORAGE_KEY, false);
+  let enabled_dln = load_flag(DLN_STORAGE_KEY);
   let enabled_nameless = load_flag(NAMELESS_STORAGE_KEY);
   let enabled_link_field = load_flag(LINK_FIELD_STORAGE_KEY);
   let enabled_are_button = load_flag(ARE_BUTTON_STORAGE_KEY);
   let enabled_draw_form = load_flag(DRAW_FORM_STORAGE_KEY);
-  let enabled_draw_top = load_flag(DRAW_TOP_STORAGE_KEY, false);
+  let enabled_draw_top = load_flag(DRAW_TOP_STORAGE_KEY);
   let enabled_copy_dln = load_flag(COPY_DLN_STORAGE_KEY);
+  let enabled_brace_dln = load_flag(BRACE_DLN_STORAGE_KEY);
   let enabled_hover = load_flag(HOVER_STORAGE_KEY);
   let enabled_warn_duplicate = load_flag(WARN_DUPLICATE_STORAGE_KEY);
   // 起動直後の bridge メッセージでも参照できるよう、UI状態は先に初期化する。
@@ -85,6 +87,7 @@
     }
     enhance_draw_form_ui();
     sync_copy_dln_buttons();
+    sync_brace_dln_buttons();
     sync_draw_form_position();
   }, 500);
   if (typeof enabled_fallback_timer.unref === "function") {
@@ -106,18 +109,16 @@
   const draw_ball_page_cache = new Map();
   const draw_ball_panels = [];
   let draw_ball_close_timer = null;
-  let hover_preload = null;
-  const HOVER_OPEN_MIN_DELAY = 400;
   let draw_ball_child_close_timer = null;
   let draw_ball_child_close_depth = null;
   let draw_ball_mini_guard = null;
 
-  function load_flag(key, default_value = DEFAULT_ENABLED) {
+  function load_flag(key) {
     try {
       const value = localStorage.getItem(key);
-      return value === null ? default_value : value === "1";
+      return value === null ? DEFAULT_ENABLED : value === "1";
     } catch (error) {
-      return default_value;
+      return DEFAULT_ENABLED;
     }
   }
 
@@ -225,6 +226,10 @@
       enabled_copy_dln = data.copy_dln;
       persist_flag(COPY_DLN_STORAGE_KEY, enabled_copy_dln);
     }
+    if (typeof data.brace_dln === "boolean") {
+      enabled_brace_dln = data.brace_dln;
+      persist_flag(BRACE_DLN_STORAGE_KEY, enabled_brace_dln);
+    }
     if (typeof data.hover === "boolean") {
       enabled_hover = data.hover;
       persist_flag(HOVER_STORAGE_KEY, enabled_hover);
@@ -253,6 +258,7 @@
     sync_draw_form_links();
     sync_are_buttons();
     sync_copy_dln_buttons();
+    sync_brace_dln_buttons();
     sync_draw_form_position();
     strip_nameless_edit_markers();
     mark_invisible_nameless_dlns();
@@ -1105,8 +1111,6 @@
     document.addEventListener("dragleave", handle_draw_form_drag_leave, true);
     document.addEventListener("drop", handle_draw_form_drop, true);
     document.addEventListener("mouseover", handle_ball_chip_hover, true);
-    document.addEventListener("mouseout", handle_ball_hover_out, true);
-    document.addEventListener("click", cancel_hover_open, true);
     document.addEventListener("touchstart", handle_touch_start, {
       capture: true,
       passive: true,
@@ -1138,7 +1142,6 @@
     window.addEventListener("scroll", handle_draw_ball_viewport_change, true);
     window.addEventListener("resize", handle_draw_ball_viewport_change);
     document.documentElement.addEventListener("mouseleave", () => {
-      cancel_hover_open();
       if (draw_ball_panels.length) close_draw_ball();
     });
 
@@ -1146,6 +1149,7 @@
     sync_draw_form_links();
     sync_are_buttons();
     sync_copy_dln_buttons();
+    sync_brace_dln_buttons();
     sync_draw_form_position();
     mark_invisible_nameless_dlns();
 
@@ -1159,7 +1163,8 @@
         sync_draw_form_links();
         sync_are_buttons();
         sync_copy_dln_buttons();
-            sync_draw_form_position();
+        sync_brace_dln_buttons();
+        sync_draw_form_position();
         strip_nameless_edit_markers();
         mark_invisible_nameless_dlns();
         snapshot_edit_articles();
@@ -1414,287 +1419,6 @@
     return true;
   }
 
-  function cancel_hover_open() {
-    if (!hover_preload) return;
-    hover_preload.cancelled = true;
-    if (hover_preload.open_timer) {
-      clearTimeout(hover_preload.open_timer);
-      hover_preload.open_timer = null;
-    }
-    hover_preload = null;
-  }
-
-  function hover_target_depth(target) {
-    const parent = target.closest(".dlt-util-draw-ball");
-    return parent
-      ? Number(parent.dataset.dltUtilDepth || 0) + 1
-      : 0;
-  }
-
-  function start_hover_preload(target, found) {
-    if (!(target instanceof Element)) return;
-    const el = found.el || target;
-    if (!(el instanceof Element)) return;
-    const depth = hover_target_depth(el);
-    if (depth > 0 && !panel_by_depth(depth - 1)) return;
-
-    if (
-      hover_preload &&
-      hover_preload.el === el &&
-      !hover_preload.cancelled
-    ) {
-      return;
-    }
-
-    const existing = panel_by_depth(depth);
-    if (existing && existing.el === el) return;
-
-    cancel_hover_open();
-    hide_official_mini();
-    cancel_draw_ball_close();
-    cancel_draw_ball_child_close();
-
-    // 別の対象へ移ったら、同じ深さの古い吹き描きを閉じる。
-    if (
-      draw_ball_panels.some(
-        (panel) => panel.depth >= depth && panel.el !== el
-      )
-    ) {
-      if (depth > 0) {
-        schedule_draw_ball_child_close(depth - 1);
-      } else {
-        schedule_draw_ball_close();
-      }
-    }
-
-    const session = {
-      target,
-      el,
-      found,
-      depth,
-      started: Date.now(),
-      open_timer: null,
-      cancelled: false,
-    };
-    hover_preload = session;
-
-    let context_promise;
-    if (found.type === "chip") {
-      const context = resolve_ball_preview_context(el);
-      if (!context) {
-        cancel_hover_open();
-        return;
-      }
-      context_promise = Promise.resolve(context);
-    } else if (found.type === "plain" && found.plain) {
-      const plain = found.plain;
-      if (plain.item) {
-        context_promise = Promise.resolve(
-          plain_preview_context(plain, plain.item)
-        );
-      } else if (plain.name) {
-        context_promise = resolve_plain_link_kno(plain).then((kno) => {
-          if (!kno) {
-            const error = new Error("link not resolved");
-            // 「描出なし」などの状態チップ表示済みなら重ねない。
-            error.dltUtilSilent = is_status_link(plain.el);
-            throw error;
-          }
-          return plain_preview_context(plain, kno);
-        });
-      } else {
-        cancel_hover_open();
-        return;
-      }
-    } else {
-      cancel_hover_open();
-      return;
-    }
-
-    context_promise
-      .then((context) => {
-        if (session.cancelled || hover_preload !== session) return null;
-        session.context = context;
-        return load_ball_preview_markup(context).then((markup) => ({
-          context,
-          markup,
-        }));
-      })
-      .then((result) => {
-        if (!result || session.cancelled || hover_preload !== session) {
-          return;
-        }
-        open_preloaded_hover_when_ready(
-          session,
-          result.context,
-          result.markup
-        );
-      })
-      .catch((error) => {
-        if (session.cancelled || hover_preload !== session) return;
-        show_hover_failure_when_ready(session, error);
-      });
-  }
-
-  function hover_preload_remaining(session) {
-    return Math.max(
-      0,
-      HOVER_OPEN_MIN_DELAY - (Date.now() - session.started)
-    );
-  }
-
-  function hover_preload_still_valid(session) {
-    if (session.cancelled || hover_preload !== session) return false;
-    if (!enabled || !enabled_hover) return false;
-    const target = session.target;
-    const el = session.el;
-    if (!(target instanceof Element) || !target.isConnected) return false;
-    if (!(el instanceof Element) || !el.isConnected) return false;
-    return el.matches(":hover");
-  }
-
-  function open_preloaded_hover_when_ready(session, context, markup) {
-    if (!hover_preload_still_valid(session)) {
-      cancel_hover_open();
-      return;
-    }
-
-    // ホバーは少なくとも400ms待ってから表示する。
-    const remaining = hover_preload_remaining(session);
-    if (remaining > 0) {
-      session.open_timer = setTimeout(() => {
-        session.open_timer = null;
-        open_preloaded_hover_when_ready(session, context, markup);
-      }, remaining);
-      return;
-    }
-
-    hover_preload = null;
-    open_preloaded_hover(session, context, markup);
-  }
-
-  function show_hover_failure_when_ready(session, error) {
-    if (session.cancelled || hover_preload !== session) return;
-    if (error && error.dltUtilSilent) {
-      cancel_hover_open();
-      return;
-    }
-    if (!hover_preload_still_valid(session)) {
-      cancel_hover_open();
-      return;
-    }
-
-    const remaining = hover_preload_remaining(session);
-    if (remaining > 0) {
-      session.open_timer = setTimeout(() => {
-        session.open_timer = null;
-        show_hover_failure_when_ready(session, error);
-      }, remaining);
-      return;
-    }
-
-    hover_preload = null;
-    console.warn(
-      "[Dlite Util] 吹き描きを読み込めませんでした",
-      error
-    );
-    show_copy_tip(session.el, "読み込めませんでした", true, 2500);
-  }
-
-  function open_preloaded_hover(session, context, markup) {
-    const target = session.target;
-    const el = session.el;
-    const found = session.found;
-    const depth = session.depth;
-    if (!enabled || !enabled_hover) return;
-    if (!(target instanceof Element) || !target.isConnected) return;
-    if (!(el instanceof Element) || !el.isConnected) return;
-    if (!el.matches(":hover")) return;
-    if (depth > 0 && !panel_by_depth(depth - 1)) return;
-
-    if (found.type === "chip") {
-      if (!el.closest(".oln.ikon[data-kno]")) return;
-      const existing = panel_by_depth(depth);
-      if (existing && existing.el === el) return;
-      cancel_draw_ball_close();
-      cancel_draw_ball_child_close();
-      target.classList.add("lck_shw_mini", "dlt-util-hl");
-      el.classList.add("lck_shw_mini", "dlt-util-hl");
-      hide_official_mini();
-      if (
-        !open_ball_preview_with_markup(
-          el,
-          depth,
-          context,
-          markup
-        )
-      ) {
-        show_copy_tip(el, "読み込めませんでした", true, 2500);
-      }
-      return;
-    }
-
-    const plain = found.plain;
-    if (!plain) return;
-    const origin = plain.el || target;
-    if (!(origin instanceof Element) || !origin.isConnected) return;
-    const existing = panel_by_depth(depth);
-    if (existing && existing.el === origin) return;
-    cancel_draw_ball_close();
-    cancel_draw_ball_child_close();
-    target.classList.add("lck_shw_mini", "dlt-util-hl", "mini_b");
-    if (plain.el) {
-      plain.el.classList.add(
-        "lck_shw_mini",
-        "dlt-util-hl",
-        "mini_b"
-      );
-    }
-    hide_official_mini();
-    if (
-      !open_ball_preview_with_markup(
-        origin,
-        depth,
-        context,
-        markup
-      )
-    ) {
-      show_copy_tip(origin, "読み込めませんでした", true, 2500);
-    }
-  }
-
-  function handle_ball_hover_out(event) {
-    if (!hover_preload) return;
-    const to = event.relatedTarget;
-    if (to instanceof Node) {
-      if (hover_preload.el && hover_preload.el.contains(to)) return;
-      if (event.target instanceof Node && event.target.contains(to)) {
-        return;
-      }
-      // 別のホバー対象へ移ったときは、mouseover 側で置き換える。
-      if (to instanceof Element && find_hover_element(to)) return;
-    }
-    cancel_hover_open();
-  }
-
-  function preview_target_below_panel(event, panel) {
-    if (!(event instanceof MouseEvent)) return null;
-    if (typeof document.elementsFromPoint !== "function") return null;
-    const stack = document.elementsFromPoint(event.clientX, event.clientY);
-    let below_panel = false;
-    for (const el of stack) {
-      if (!(el instanceof Element)) continue;
-      if (el === panel || el.closest(".dlt-util-draw-ball")) {
-        below_panel = true;
-        continue;
-      }
-      if (!below_panel) continue;
-      const found = find_hover_element(el);
-      if (found) return found;
-    }
-    return null;
-  }
-
   function handle_ball_chip_hover(event) {
     if (!enabled || !enabled_hover) return;
     // タッチ端末では公式UIと同じくタップ／クリックで開く。
@@ -1710,14 +1434,9 @@
       }
     }
 
-    const panel = target.closest(".dlt-util-draw-ball");
-    const found = find_hover_element(target);
-    if (found) {
-      start_hover_preload(target, found);
-      return;
-    }
+    if (open_hover_for_target(target)) return;
 
-    cancel_hover_open();
+    const panel = target.closest(".dlt-util-draw-ball");
     if (panel) {
       cancel_draw_ball_close();
       cancel_draw_ball_child_close();
@@ -1725,24 +1444,6 @@
       const depth = Number(panel.dataset.dltUtilDepth || 0);
       if (draw_ball_panels.some((item) => item.depth > depth)) {
         schedule_draw_ball_child_close(depth);
-        return;
-      }
-
-      // 描写内リンクの吹き描きが別のリンクを覆っている場合、
-      // そのリンクを操作できるように吹き描きを閉じる。
-      const top_panel = panel_by_depth(0);
-      if (
-        depth === 0 &&
-        top_panel &&
-        top_panel.layer === panel &&
-        top_panel.context &&
-        top_panel.context.plain &&
-        !target.closest(
-          "a, button, input, textarea, select, label, [role='button']"
-        )
-      ) {
-        const below = preview_target_below_panel(event, panel);
-        if (below) schedule_draw_ball_close(true);
       }
       return;
     }
@@ -1801,7 +1502,6 @@
 
   function handle_touch_start(event) {
     if (!is_touch_mode() || !enabled || !enabled_hover) return;
-    cancel_hover_open();
     const target = event.target;
     if (!(target instanceof Element)) return;
 
@@ -2255,7 +1955,7 @@
     if (copy_tip_el) copy_tip_el.style.display = "none";
   }
 
-  function show_copy_tip(target, message, lock = false, duration = 1000) {
+  function show_copy_tip(target, message, lock = false) {
     if (!enabled) return;
     copy_tip_locked = lock;
     if (copy_tip_hide_timer) {
@@ -2282,7 +1982,7 @@
       copy_tip_hide_timer = setTimeout(() => {
         copy_tip_hide_timer = null;
         hide_copy_tip(true);
-      }, duration);
+      }, 1000);
     }
   }
 
@@ -2454,6 +2154,179 @@
     });
 
     document.querySelectorAll(".dlt-util-copy-dln").forEach((button) => {
+      const dln = button.closest(".dln");
+      if (!dln) {
+        button.remove();
+        return;
+      }
+      if (!dln.classList.contains("ed") && !dln.closest("#drw")) {
+        button.remove();
+      }
+    });
+  }
+
+  function ensure_brace_dln_style() {
+    if (document.getElementById("dlt-util-brace-dln-style")) return;
+    const style = document.createElement("style");
+    style.id = "dlt-util-brace-dln-style";
+    style.textContent = `
+      .dlt-util-brace-dln {
+        position: absolute;
+        top: 54px;
+        right: -18px;
+        width: 24px;
+        height: 24px;
+        padding: 0;
+        border: 0;
+        border-radius: 50%;
+        background: #8ccbbb;
+        color: #000;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-family: Consolas, Menlo, Monaco, monospace, sans-serif;
+        font-size: 11px;
+        font-weight: 700;
+        line-height: 1;
+        letter-spacing: -0.08em;
+        cursor: pointer;
+        pointer-events: auto !important;
+        z-index: 13;
+      }
+      .dlt-util-brace-dln:hover {
+        background: #90ee90;
+      }
+      .dlt-util-brace-dln:focus-visible {
+        outline: 2px solid #ffefaa;
+        outline-offset: 2px;
+      }
+    `;
+    (document.head || document.documentElement || document).appendChild(
+      style
+    );
+  }
+
+  function remove_brace_dln_style() {
+    const style = document.getElementById("dlt-util-brace-dln-style");
+    if (style) style.remove();
+  }
+
+  function remove_brace_dln_buttons() {
+    document
+      .querySelectorAll(".dlt-util-brace-dln")
+      .forEach((button) => button.remove());
+  }
+
+  function remember_dln_selection(textarea) {
+    if (!textarea || textarea._dltUtilSelectionTracked) return;
+    textarea._dltUtilSelectionTracked = true;
+    const save = () => {
+      textarea._dltUtilLastSelection = {
+        start: textarea.selectionStart,
+        end: textarea.selectionEnd,
+      };
+    };
+    for (const name of [
+      "focus",
+      "blur",
+      "keyup",
+      "mouseup",
+      "touchend",
+      "select",
+      "input",
+    ]) {
+      textarea.addEventListener(name, save);
+    }
+  }
+
+  function create_brace_dln_button() {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "dlt-util-brace-dln";
+    button.title = "描写に {} を挿入";
+    button.setAttribute("aria-label", "描写に {} を挿入");
+    button.textContent = "{}";
+    button.style.setProperty("pointer-events", "auto", "important");
+
+    button._dltUtilBraceDln = true;
+    button.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      const dln = button.closest(".dln");
+      const textarea = dln && dln.querySelector("textarea.src");
+      if (!textarea) return;
+
+      remember_dln_selection(textarea);
+      const value = textarea.value;
+      const saved = textarea._dltUtilLastSelection;
+      let start;
+      let end;
+      if (saved) {
+        start = saved.start;
+        end = saved.end;
+      } else if (document.activeElement === textarea) {
+        start = textarea.selectionStart;
+        end = textarea.selectionEnd;
+      } else {
+        start = value.length;
+        end = start;
+      }
+      if (!Number.isInteger(start) || start < 0) start = value.length;
+      if (!Number.isInteger(end) || end < start) end = start;
+      start = Math.min(start, value.length);
+      end = Math.min(end, value.length);
+
+      if (end > start) {
+        const selected = value.slice(start, end);
+        textarea.value =
+          value.slice(0, start) + "{" + selected + "}" + value.slice(end);
+        textarea.focus();
+        textarea.setSelectionRange(
+          start + 1 + selected.length,
+          start + 1 + selected.length
+        );
+      } else {
+        textarea.value =
+          value.slice(0, start) + "{}" + value.slice(end);
+        textarea.focus();
+        textarea.setSelectionRange(start + 1, start + 1);
+      }
+      textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+    return button;
+  }
+
+  function sync_brace_dln_buttons() {
+    if (!enabled || !enabled_brace_dln) {
+      remove_brace_dln_buttons();
+      remove_brace_dln_style();
+      return;
+    }
+
+    ensure_brace_dln_style();
+    const targets = document.querySelectorAll(".dln.ed, #drw .dln");
+    targets.forEach((dln) => {
+      const textarea = dln.querySelector("textarea.src");
+      if (textarea) remember_dln_selection(textarea);
+      const copy = dln.querySelector(":scope > .dlt-util-copy-dln");
+      const existing = dln.querySelector(":scope > .dlt-util-brace-dln");
+      if (existing && existing._dltUtilBraceDln) {
+        existing.style.top = copy ? "54px" : "26px";
+        return;
+      }
+      if (existing) existing.remove();
+      const button = create_brace_dln_button();
+      button.style.top = copy ? "54px" : "26px";
+      if (copy) copy.after(button);
+      else {
+        const cnc = dln.querySelector(":scope > button.cnc");
+        if (cnc) cnc.after(button);
+        else dln.appendChild(button);
+      }
+    });
+
+    document.querySelectorAll(".dlt-util-brace-dln").forEach((button) => {
       const dln = button.closest(".dln");
       if (!dln) {
         button.remove();
@@ -3160,7 +3033,12 @@
     }
   }
 
-  function create_draw_ball_layer(chip, depth, context) {
+  function open_ball_preview(chip, depth, context) {
+    if (!enabled || !enabled_hover) return;
+    context = context || resolve_ball_preview_context(chip);
+    if (!context) return;
+    if (depth > 0 && !panel_by_depth(depth - 1)) return;
+
     ensure_draw_ball_style();
     hide_official_mini();
 
@@ -3179,6 +3057,10 @@
     layer.dataset.dltUtilDrawForm = context.draw_form ? "1" : "0";
     layer.style.zIndex = String(10000 + depth);
 
+    const loading = document.createElement("div");
+    loading.className = "dlt-util-draw-ball-ldg";
+    loading.textContent = "読み込み中…";
+    layer.appendChild(loading);
     document.body.appendChild(layer);
 
     const record = { depth, el: chip, layer, context };
@@ -3186,24 +3068,8 @@
     if (chip instanceof Element) {
       chip.classList.add("mini_b", "dlt-util-hl");
     }
-    position_panel(layer, chip.getBoundingClientRect(), context.placement);
-    return record;
-  }
-
-  function open_ball_preview(chip, depth, context) {
-    if (!enabled || !enabled_hover) return;
-    context = context || resolve_ball_preview_context(chip);
-    if (!context) return;
-    if (depth > 0 && !panel_by_depth(depth - 1)) return;
-
-    const record = create_draw_ball_layer(chip, depth, context);
-
-    const loading = document.createElement("div");
-    loading.className = "dlt-util-draw-ball-ldg";
-    loading.textContent = "読み込み中…";
-    record.layer.appendChild(loading);
     position_panel(
-      record.layer,
+      layer,
       chip.getBoundingClientRect(),
       context.placement
     );
@@ -3215,49 +3081,26 @@
           close_draw_ball();
           return;
         }
-        render_ball_preview(record.layer, markup, context);
+        render_ball_preview(layer, markup, context);
         reposition_draw_ball_stack();
       })
       .catch((error) => {
         console.warn("[Dlite Util] 吹き描きを読み込めませんでした", error);
         if (!draw_ball_panels.includes(record)) return;
-        // 失敗した吹き描きは残さず、チップだけを表示する。
-        close_panels_from_depth(record.depth);
-        if (!(chip instanceof Element) || !chip.isConnected) return;
-        if (!is_touch_mode() && !chip.matches(":hover")) return;
-        show_copy_tip(chip, "読み込めませんでした", true, 2500);
+        layer.textContent = "";
+        const error_elm = document.createElement("div");
+        error_elm.className = "dlt-util-draw-ball-ldg";
+        error_elm.textContent = "輪郭を読み込めませんでした";
+        layer.appendChild(error_elm);
+        reposition_draw_ball_stack();
       });
   }
 
-  function open_ball_preview_with_markup(chip, depth, context, markup) {
-    if (!enabled || !enabled_hover) return false;
-    if (!(chip instanceof Element) || !chip.isConnected) return false;
-    context = context || resolve_ball_preview_context(chip);
-    if (!context) return false;
-    if (depth > 0 && !panel_by_depth(depth - 1)) return false;
-
-    const record = create_draw_ball_layer(chip, depth, context);
-    try {
-      render_ball_preview(record.layer, markup, context);
-    } catch (error) {
-      console.warn("[Dlite Util] 吹き描きを表示できませんでした", error);
-      close_panels_from_depth(depth);
-      return false;
-    }
-    reposition_draw_ball_stack();
-    return true;
-  }
-
-  function schedule_draw_ball_close(force = false) {
+  function schedule_draw_ball_close() {
     cancel_draw_ball_close();
     draw_ball_close_timer = setTimeout(() => {
       draw_ball_close_timer = null;
-      if (
-        !force &&
-        document.querySelector(".dlt-util-draw-ball:hover")
-      ) {
-        return;
-      }
+      if (document.querySelector(".dlt-util-draw-ball:hover")) return;
       close_draw_ball();
     }, 400);
   }
@@ -3303,6 +3146,19 @@
         return;
       }
 
+      // 描写内リンク・見出しから開いた子は、親の吹き描き上にいる間は
+      // 維持する（親パネル内の移動で即座に閉じないようにする）。
+      if (child && child.context && child.context.plain) {
+        const parent_panel = panel_by_depth(target_depth);
+        if (
+          parent_panel &&
+          parent_panel.layer &&
+          parent_panel.layer.matches(":hover")
+        ) {
+          return;
+        }
+      }
+
       close_panels_from_depth(target_depth + 1);
     }, 200);
   }
@@ -3314,16 +3170,12 @@
   }
 
   function close_draw_ball() {
-    cancel_hover_open();
     cancel_draw_ball_close();
     stop_draw_ball_mini_guard();
     close_panels_from_depth(0);
   }
 
   function handle_draw_ball_viewport_change(event) {
-    if (event && (event.type === "scroll" || event.type === "resize")) {
-      cancel_hover_open();
-    }
     if (!draw_ball_panels.length) return;
 
     // 吹き描き内部のスクロールでは位置を再計算しない。
