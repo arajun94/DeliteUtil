@@ -1108,6 +1108,10 @@
     document.addEventListener("dragover", handle_draw_form_drag_over, true);
     document.addEventListener("dragleave", handle_draw_form_drag_leave, true);
     document.addEventListener("drop", handle_draw_form_drop, true);
+    document.addEventListener("mousedown", handle_name_drag_mousedown, true);
+    document.addEventListener("mouseup", handle_name_drag_end, true);
+    document.addEventListener("dragstart", handle_name_drag_start, true);
+    document.addEventListener("dragend", handle_name_drag_end, true);
     document.addEventListener("mouseover", handle_ball_chip_hover, true);
     document.addEventListener("mouseout", handle_ball_hover_out, true);
     document.addEventListener(
@@ -5484,6 +5488,55 @@
     xhr.onloadend = wrapper;
   }
 
+  function name_drag_source(target) {
+    if (!(target instanceof Element)) return null;
+    if (!enabled || !enabled_draw_form || !enabled_link_field) return null;
+    const link = target.closest("a.oln_unk, a.oln");
+    if (!link) return null;
+    if (link.closest(".ikon, .bln.mini")) return null;
+    if (link.dataset.kno) return null;
+    const name = (link.dataset.src || link.textContent || "").trim();
+    if (!name) return null;
+    return { link, name };
+  }
+
+  function handle_name_drag_mousedown(event) {
+    if (event.button !== 0) return;
+    const source = name_drag_source(event.target);
+    if (!source) return;
+    source.link.setAttribute("draggable", "true");
+    source.link.dataset.dltUtilNameDrag = "1";
+  }
+
+  function handle_name_drag_start(event) {
+    const source = name_drag_source(event.target);
+    if (!source) return;
+    // 公式のドラッグ処理が知番の無いリンクへ空のデータを
+    // 上書きしないよう、ここで止める。
+    event.stopPropagation();
+    const ikon = `{${source.name}}`;
+    if (!event.dataTransfer) return;
+    try {
+      event.dataTransfer.setData(
+        "application/json",
+        JSON.stringify({ ikon })
+      );
+      event.dataTransfer.setData("text/plain", ikon);
+      event.dataTransfer.effectAllowed = "copyLink";
+    } catch (error) {
+      // ドラッグデータを作れなくても既定の動作を妨げない
+    }
+  }
+
+  function handle_name_drag_end(event) {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const link = target.closest("[data-dlt-util-name-drag]");
+    if (!link) return;
+    link.removeAttribute("draggable");
+    delete link.dataset.dltUtilNameDrag;
+  }
+
   function handle_draw_form_drag_over(event) {
     const zone = event.target.closest("#drw .fg, #drw .bg");
     if (!zone) return;
@@ -5510,17 +5563,72 @@
     // 拡張機能が解釈できるデータだけを処理し、未知のデータは
     // 公式のドロップ処理へそのまま渡す。
     const data = read_draw_form_drag_data(event.dataTransfer);
-    if (!data || !data.kno) return;
+    if (!data) return;
 
     event.preventDefault();
     event.stopPropagation();
     zone.classList.remove("hl");
 
     const direction = zone.classList.contains("bg") ? "bg" : "fg";
+    if (data.kno) {
+      try {
+        add_official_draw_form_chip(direction, data.kno, data.name);
+      } catch (error) {
+        notify_link_error(error);
+      }
+      return;
+    }
+
+    // 「前景・後景の欄に文字列で引き入れ」がオンのときは、
+    // 知番の無い名前も検索・作成して引き入れる。
+    if (!enabled_link_field || !data.entries) return;
+    resolve_draw_form_drop_entries(direction, data.entries, zone);
+  }
+
+  async function resolve_draw_form_drop_entries(
+    direction,
+    entries,
+    zone
+  ) {
+    if (!enabled || !enabled_draw_form || !enabled_link_field) return;
     try {
-      add_official_draw_form_chip(direction, data.kno, data.name);
+      const ego = normalize_ego(get_current_ego());
+      if (!ego) throw new Error("ログイン状態を確認できません");
+
+      const { resolved, ambiguous, failed } = await resolve_field_entries(
+        entries,
+        ego
+      );
+      if (!enabled || !enabled_draw_form || !enabled_link_field) {
+        return;
+      }
+
+      let created = false;
+      for (const item of resolved) {
+        if (has_draw_form_chip(direction, item.kno)) continue;
+        add_official_draw_form_chip(
+          direction,
+          item.kno,
+          item.name
+        );
+        created = created || item.created;
+      }
+      if (created) schedule_current_list_refresh();
+
+      if (ambiguous.length > 0) {
+        show_field_status(zone, "複数描出あり");
+      }
+      if (failed.length > 0) {
+        notify_link_error(
+          new Error(
+            failed
+              .map((entry) => `「${entry.name || entry.raw}」`)
+              .join("、") + "を取得できませんでした"
+          )
+        );
+      }
     } catch (error) {
-      notify_link_error(error);
+      if (enabled && enabled_draw_form) notify_link_error(error);
     }
   }
 
@@ -5537,6 +5645,7 @@
       try {
         const parsed = JSON.parse(raw);
         if (parsed && parsed.ikon) raw = parsed.ikon;
+        else if (parsed && parsed.name) raw = parsed.name;
       } catch (error) {
         // JSON でない場合は text/plain を試す
       }
@@ -5553,17 +5662,35 @@
     const kno_match = raw.match(
       /K#(?:[0-9A-Z]{1,4})?\/[0-9A-Z]{4}(?:-[0-9A-Z]{4})?/i
     );
-    if (!kno_match) return null;
+    if (kno_match) {
+      const kno = complete_relative_kno(
+        kno_match[0],
+        normalize_ego(get_current_ego())
+      );
+      let name = "";
+      const name_match = raw.match(
+        /[{｛]\s*([^{}｝]*?)\s+K#[0-9A-Z/\-]+/i
+      );
+      if (name_match) name = name_match[1].trim();
+      return { kno, name };
+    }
 
-    const kno = complete_relative_kno(
-      kno_match[0],
-      normalize_ego(get_current_ego())
+    // 知番の無い名前は、文字列での引き入れがオンのときだけ扱う。
+    if (!enabled_link_field) return null;
+    const text = raw.trim();
+    if (
+      !text ||
+      text.length > 200 ||
+      /[\r\n]/.test(text) ||
+      /^(?:https?:\/\/|\/)/i.test(text)
+    ) {
+      return null;
+    }
+    const entries = parse_field_links(text).filter(
+      (entry) => entry.name || entry.kno
     );
-    let name = "";
-    const name_match = raw.match(/[{｛]\s*([^{}｝]*?)\s+K#[0-9A-Z/\-]+/i);
-    if (name_match) name = name_match[1].trim();
-
-    return { kno, name };
+    if (entries.length === 0) return null;
+    return { kno: null, entries };
   }
 
   function start_official_mini_patch() {
