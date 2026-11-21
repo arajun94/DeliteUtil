@@ -111,6 +111,8 @@
   let draw_ball_child_close_timer = null;
   let draw_ball_child_close_depth = null;
   let draw_ball_mini_guard = null;
+  let last_mouse_x = null;
+  let last_mouse_y = null;
 
   function load_flag(key, default_value = DEFAULT_ENABLED) {
     try {
@@ -1106,6 +1108,14 @@
     document.addEventListener("drop", handle_draw_form_drop, true);
     document.addEventListener("mouseover", handle_ball_chip_hover, true);
     document.addEventListener("mouseout", handle_ball_hover_out, true);
+    document.addEventListener(
+      "mousemove",
+      (event) => {
+        last_mouse_x = event.clientX;
+        last_mouse_y = event.clientY;
+      },
+      { capture: true, passive: true }
+    );
     document.addEventListener("click", cancel_hover_open, true);
     document.addEventListener("touchstart", handle_touch_start, {
       capture: true,
@@ -3254,7 +3264,7 @@
       draw_ball_close_timer = null;
       if (
         !force &&
-        document.querySelector(".dlt-util-draw-ball:hover")
+        pointer_is_over_draw_ball()
       ) {
         return;
       }
@@ -3320,6 +3330,24 @@
     close_panels_from_depth(0);
   }
 
+  function pointer_is_over_draw_ball() {
+    if (last_mouse_x == null || last_mouse_y == null) {
+      return !!document.querySelector(".dlt-util-draw-ball:hover");
+    }
+    // スクロール中は elementsFromPoint が吹き描きを返さないことがあるため、
+    // 最後に確認したカーソル位置と吹き描きの矩形で判定する。
+    return draw_ball_panels.some((panel) => {
+      if (!panel.layer || !panel.layer.isConnected) return false;
+      const rect = panel.layer.getBoundingClientRect();
+      return (
+        last_mouse_x >= rect.left &&
+        last_mouse_x <= rect.right &&
+        last_mouse_y >= rect.top &&
+        last_mouse_y <= rect.bottom
+      );
+    });
+  }
+
   function handle_draw_ball_viewport_change(event) {
     if (event && (event.type === "scroll" || event.type === "resize")) {
       cancel_hover_open();
@@ -3335,6 +3363,18 @@
       ) {
         return;
       }
+    }
+
+    // 吹き描きの上でスクロールした場合は、位置を動かさない。
+    // 動かすとカーソルが吹き描きから外れて閉じてしまうため。
+    if (
+      event &&
+      event.type === "scroll" &&
+      pointer_is_over_draw_ball()
+    ) {
+      cancel_draw_ball_close();
+      cancel_draw_ball_child_close();
+      return;
     }
 
     reposition_draw_ball_stack();
