@@ -10,7 +10,6 @@
     draw_form: "dltUtilDrawForm",
     draw_top: "dltUtilDrawTop",
     copy_dln: "dltUtilCopyDln",
-    ai_generate: "dltUtilAiGenerate",
     hover: "dltUtilHover",
     warn_duplicate: "dltUtilWarnDuplicate",
   };
@@ -23,7 +22,6 @@
   const toggleDrawForm = document.getElementById("toggle-draw-form");
   const toggleDrawTop = document.getElementById("toggle-draw-top");
   const toggleCopyDln = document.getElementById("toggle-copy-dln");
-  const toggleAiGenerate = document.getElementById("toggle-ai-generate");
   const toggleHover = document.getElementById("toggle-hover");
   const toggleWarnDuplicate = document.getElementById("toggle-warn-duplicate");
   const status = document.getElementById("status");
@@ -32,11 +30,6 @@
   const settings = document.getElementById("settings");
   const shareButton = document.getElementById("share-page");
   const shareStatus = document.getElementById("share-status");
-  const aiSettings = document.getElementById("ai-settings");
-  const aiProvider = document.getElementById("ai-provider");
-  const aiModel = document.getElementById("ai-model");
-  const aiApiKey = document.getElementById("ai-api-key");
-  const aiStatus = document.getElementById("ai-status");
 
   function set_hint(message) {
     if (!hint) return;
@@ -49,15 +42,6 @@
     hint.textContent = message;
   }
 
-  const AI_STORAGE_KEYS = {
-    provider: "dltUtilAiProvider",
-    model: "dltUtilAiModel",
-    api_key: "dltUtilAiApiKey",
-  };
-
-  let ai_save_timer = null;
-  let ai_status_timer = null;
-
   const state = {
     enabled: true,
     dln: false,
@@ -67,7 +51,6 @@
     draw_form: true,
     draw_top: false,
     copy_dln: true,
-    ai_generate: false,
     hover: true,
     warn_duplicate: true,
   };
@@ -84,7 +67,6 @@
     draw_form: false,
     draw_top: false,
     copy_dln: false,
-    ai_generate: false,
     hover: false,
     warn_duplicate: false,
   };
@@ -106,7 +88,6 @@
     toggleDrawForm.checked = state.draw_form;
     toggleDrawTop.checked = state.draw_top;
     toggleCopyDln.checked = state.copy_dln;
-    toggleAiGenerate.checked = state.ai_generate;
     toggleHover.checked = state.hover;
     toggleWarnDuplicate.checked = state.warn_duplicate;
 
@@ -118,7 +99,6 @@
         state.draw_form ||
         state.draw_top ||
         state.copy_dln ||
-        state.ai_generate ||
         state.hover ||
         state.warn_duplicate);
     status.textContent = !state.enabled ? "無効" : effective ? "有効" : "停止中";
@@ -133,7 +113,6 @@
     toggleDrawForm.disabled = disabled;
     toggleDrawTop.disabled = disabled;
     toggleCopyDln.disabled = disabled;
-    toggleAiGenerate.disabled = disabled;
     toggleHover.disabled = disabled;
     toggleWarnDuplicate.disabled = disabled;
     toggleAreButton.title = areAvailable
@@ -162,7 +141,6 @@
       !state.draw_form &&
       !state.draw_top &&
       !state.copy_dln &&
-      !state.ai_generate &&
       !state.hover &&
       !state.warn_duplicate
     ) {
@@ -174,7 +152,6 @@
       if (state.draw_form) available.push("描出フォーム関連");
       if (state.draw_top) available.push("描出フォームを一番上に");
       if (state.copy_dln) available.push("描写の全コピー");
-      if (state.ai_generate) available.push("AI自動描写");
       if (state.hover) available.push("ホバー置き換え");
       if (state.warn_duplicate) available.push("同名輪郭の警告");
       set_hint(
@@ -184,103 +161,6 @@
       set_hint(null);
     }
   }
-
-  function set_ai_status(message) {
-    if (!aiStatus) return;
-    if (ai_status_timer) {
-      clearTimeout(ai_status_timer);
-      ai_status_timer = null;
-    }
-    aiStatus.hidden = !message;
-    aiStatus.textContent = message || "";
-    if (message) {
-      ai_status_timer = setTimeout(() => {
-        ai_status_timer = null;
-        aiStatus.hidden = true;
-        aiStatus.textContent = "";
-      }, 2500);
-    }
-  }
-
-  function update_ai_model_placeholder() {
-    if (!aiModel) return;
-    const placeholders = {
-      openai: "gpt-4o-mini",
-      gemini: "gemini-2.0-flash",
-      opencode: "kimi-k3",
-      "opencode-go": "deepseek-v4.1-flash",
-      anthropic: "claude-sonnet-4-5",
-    };
-    aiModel.placeholder =
-      placeholders[aiProvider?.value] || placeholders.openai;
-  }
-
-  function save_ai_settings() {
-    if (!aiProvider || !aiModel || !aiApiKey) return;
-    chrome.storage.local.set(
-      {
-        [AI_STORAGE_KEYS.provider]: aiProvider.value,
-        [AI_STORAGE_KEYS.model]: aiModel.value.trim(),
-        [AI_STORAGE_KEYS.api_key]: aiApiKey.value.trim(),
-      },
-      () => {
-        if (chrome.runtime.lastError) {
-          set_ai_status("AI設定を保存できませんでした。");
-          return;
-        }
-        set_ai_status("AI設定を保存しました。");
-      }
-    );
-  }
-
-  function schedule_ai_save() {
-    if (ai_save_timer) clearTimeout(ai_save_timer);
-    ai_save_timer = setTimeout(() => {
-      ai_save_timer = null;
-      save_ai_settings();
-    }, 400);
-  }
-
-  if (aiProvider && aiModel && aiApiKey) {
-    aiProvider.addEventListener("change", () => {
-      update_ai_model_placeholder();
-      save_ai_settings();
-    });
-    aiModel.addEventListener("input", schedule_ai_save);
-    aiModel.addEventListener("change", save_ai_settings);
-    aiApiKey.addEventListener("input", schedule_ai_save);
-    aiApiKey.addEventListener("change", save_ai_settings);
-  }
-
-  chrome.storage.local.get(
-    {
-      [AI_STORAGE_KEYS.provider]: "openai",
-      [AI_STORAGE_KEYS.model]: "",
-      [AI_STORAGE_KEYS.api_key]: "",
-    },
-    (values) => {
-      if (chrome.runtime.lastError) return;
-      if (!aiProvider || !aiModel || !aiApiKey) return;
-      const saved_provider = String(
-        values[AI_STORAGE_KEYS.provider] || "openai"
-      );
-      aiProvider.value = [
-        "openai",
-        "gemini",
-        "opencode",
-        "opencode-go",
-        "anthropic",
-      ].includes(saved_provider)
-        ? saved_provider
-        : "openai";
-      aiModel.value = String(values[AI_STORAGE_KEYS.model] || "");
-      aiApiKey.value = String(values[AI_STORAGE_KEYS.api_key] || "");
-      update_ai_model_placeholder();
-      if (!aiApiKey.value && aiSettings) {
-        aiSettings.open = true;
-      }
-    }
-  );
 
   function save(key, value) {
     chrome.storage.local.set({ [STORAGE_KEYS[key]]: value }, () => {
@@ -355,7 +235,6 @@
       [STORAGE_KEYS.draw_form]: true,
       [STORAGE_KEYS.draw_top]: false,
       [STORAGE_KEYS.copy_dln]: true,
-      [STORAGE_KEYS.ai_generate]: false,
       [STORAGE_KEYS.hover]: true,
       [STORAGE_KEYS.warn_duplicate]: true,
     },
@@ -434,13 +313,6 @@
     state.copy_dln = toggleCopyDln.checked;
     render();
     save("copy_dln", state.copy_dln);
-  });
-
-  toggleAiGenerate.addEventListener("change", () => {
-    touched.ai_generate = true;
-    state.ai_generate = toggleAiGenerate.checked;
-    render();
-    save("ai_generate", state.ai_generate);
   });
 
   toggleHover.addEventListener("change", () => {

@@ -8,7 +8,6 @@ WIN="/mnt/c/Users/arajun/AppData/Local/DliteAutomation"
 mkdir -p "$WIN/extension"
 cp "$ROOT/manifest.json" "$ROOT/content.js" "$ROOT/bridge.js" \
    "$ROOT/popup.html" "$ROOT/popup.css" "$ROOT/popup.js" \
-   "$ROOT/background.js" \
    "$WIN/extension/"
 cp "$ROOT/tools/edge/edge_automation.py" "$WIN/edge_automation.py"
 cp "$ROOT/tools/edge/create_test_shortcut.ps1" "$WIN/create_test_shortcut.ps1"
