@@ -106,10 +106,8 @@
   const draw_ball_page_cache = new Map();
   const draw_ball_panels = [];
   let draw_ball_close_timer = null;
-  let hover_open_timer = null;
-  let hover_open_target = null;
-  let hover_open_el = null;
-  const HOVER_OPEN_DELAY = 400;
+  let hover_preload = null;
+  const HOVER_OPEN_MIN_DELAY = 400;
   let draw_ball_child_close_timer = null;
   let draw_ball_child_close_depth = null;
   let draw_ball_mini_guard = null;
@@ -1417,50 +1415,224 @@
   }
 
   function cancel_hover_open() {
-    if (hover_open_timer) {
-      clearTimeout(hover_open_timer);
-      hover_open_timer = null;
+    if (!hover_preload) return;
+    hover_preload.cancelled = true;
+    if (hover_preload.open_timer) {
+      clearTimeout(hover_preload.open_timer);
+      hover_preload.open_timer = null;
     }
-    hover_open_target = null;
-    hover_open_el = null;
+    hover_preload = null;
   }
 
-  function schedule_hover_open(target, found) {
+  function start_hover_preload(target, found) {
+    if (!(target instanceof Element)) return;
     const el = found.el || target;
-    if (hover_open_timer && hover_open_el === el) return;
+    if (!(el instanceof Element)) return;
+    if (
+      hover_preload &&
+      hover_preload.el === el &&
+      !hover_preload.cancelled
+    ) {
+      return;
+    }
+
+    const existing = panel_by_depth(0);
+    if (existing && existing.el === el) return;
+
     cancel_hover_open();
-    hover_open_target = target;
-    hover_open_el = el;
     hide_official_mini();
     cancel_draw_ball_close();
     cancel_draw_ball_child_close();
-    hover_open_timer = setTimeout(() => {
-      hover_open_timer = null;
-      const open_target = hover_open_target;
-      const open_el = hover_open_el;
-      hover_open_target = null;
-      hover_open_el = null;
-      if (!enabled || !enabled_hover) return;
-      if (!(open_target instanceof Element) || !open_target.isConnected) {
+
+    const session = {
+      target,
+      el,
+      found,
+      started: Date.now(),
+      open_timer: null,
+      cancelled: false,
+    };
+    hover_preload = session;
+
+    let context_promise;
+    if (found.type === "chip") {
+      const context = resolve_ball_preview_context(el);
+      if (!context) {
+        cancel_hover_open();
         return;
       }
-      if (
-        !(open_el instanceof Element) ||
-        !open_el.isConnected ||
-        !open_el.matches(":hover")
-      ) {
+      context_promise = Promise.resolve(context);
+    } else if (found.type === "plain" && found.plain) {
+      const plain = found.plain;
+      if (plain.item) {
+        context_promise = Promise.resolve(
+          plain_preview_context(plain, plain.item)
+        );
+      } else if (plain.name) {
+        context_promise = resolve_plain_link_kno(plain).then((kno) => {
+          if (!kno) {
+            const error = new Error("link not resolved");
+            // 「描出なし」などの状態チップ表示済みなら重ねない。
+            error.dltUtilSilent = is_status_link(plain.el);
+            throw error;
+          }
+          return plain_preview_context(plain, kno);
+        });
+      } else {
+        cancel_hover_open();
         return;
       }
-      open_hover_for_target(open_target);
-    }, HOVER_OPEN_DELAY);
+    } else {
+      cancel_hover_open();
+      return;
+    }
+
+    context_promise
+      .then((context) => {
+        if (session.cancelled || hover_preload !== session) return null;
+        session.context = context;
+        return load_ball_preview_markup(context).then((markup) => ({
+          context,
+          markup,
+        }));
+      })
+      .then((result) => {
+        if (!result || session.cancelled || hover_preload !== session) {
+          return;
+        }
+        open_preloaded_hover_when_ready(
+          session,
+          result.context,
+          result.markup
+        );
+      })
+      .catch((error) => {
+        if (session.cancelled || hover_preload !== session) return;
+        show_hover_failure_when_ready(session, error);
+      });
+  }
+
+  function hover_preload_remaining(session) {
+    return Math.max(
+      0,
+      HOVER_OPEN_MIN_DELAY - (Date.now() - session.started)
+    );
+  }
+
+  function hover_preload_still_valid(session) {
+    if (session.cancelled || hover_preload !== session) return false;
+    if (!enabled || !enabled_hover) return false;
+    const target = session.target;
+    const el = session.el;
+    if (!(target instanceof Element) || !target.isConnected) return false;
+    if (!(el instanceof Element) || !el.isConnected) return false;
+    return el.matches(":hover");
+  }
+
+  function open_preloaded_hover_when_ready(session, context, markup) {
+    if (!hover_preload_still_valid(session)) {
+      cancel_hover_open();
+      return;
+    }
+
+    // ホバーは少なくとも400ms待ってから表示する。
+    const remaining = hover_preload_remaining(session);
+    if (remaining > 0) {
+      session.open_timer = setTimeout(() => {
+        session.open_timer = null;
+        open_preloaded_hover_when_ready(session, context, markup);
+      }, remaining);
+      return;
+    }
+
+    hover_preload = null;
+    open_preloaded_hover(session, context, markup);
+  }
+
+  function show_hover_failure_when_ready(session, error) {
+    if (session.cancelled || hover_preload !== session) return;
+    if (error && error.dltUtilSilent) {
+      cancel_hover_open();
+      return;
+    }
+    if (!hover_preload_still_valid(session)) {
+      cancel_hover_open();
+      return;
+    }
+
+    const remaining = hover_preload_remaining(session);
+    if (remaining > 0) {
+      session.open_timer = setTimeout(() => {
+        session.open_timer = null;
+        show_hover_failure_when_ready(session, error);
+      }, remaining);
+      return;
+    }
+
+    hover_preload = null;
+    console.warn(
+      "[Dlite Util] 吹き描きを読み込めませんでした",
+      error
+    );
+    show_copy_tip(session.el, "読み込めませんでした", true, 2500);
+  }
+
+  function open_preloaded_hover(session, context, markup) {
+    const target = session.target;
+    const el = session.el;
+    const found = session.found;
+    if (!enabled || !enabled_hover) return;
+    if (!(target instanceof Element) || !target.isConnected) return;
+    if (!(el instanceof Element) || !el.isConnected) return;
+    if (!el.matches(":hover")) return;
+
+    if (found.type === "chip") {
+      if (!el.closest(".oln.ikon[data-kno]")) return;
+      const existing = panel_by_depth(0);
+      if (existing && existing.el === el) return;
+      cancel_draw_ball_close();
+      cancel_draw_ball_child_close();
+      target.classList.add("lck_shw_mini", "dlt-util-hl");
+      el.classList.add("lck_shw_mini", "dlt-util-hl");
+      hide_official_mini();
+      if (!open_ball_preview_with_markup(el, 0, context, markup)) {
+        show_copy_tip(el, "読み込めませんでした", true, 2500);
+      }
+      return;
+    }
+
+    const plain = found.plain;
+    if (!plain) return;
+    const origin = plain.el || target;
+    if (!(origin instanceof Element) || !origin.isConnected) return;
+    const existing = panel_by_depth(0);
+    if (existing && existing.el === origin) return;
+    cancel_draw_ball_close();
+    cancel_draw_ball_child_close();
+    target.classList.add("lck_shw_mini", "dlt-util-hl", "mini_b");
+    if (plain.el) {
+      plain.el.classList.add(
+        "lck_shw_mini",
+        "dlt-util-hl",
+        "mini_b"
+      );
+    }
+    hide_official_mini();
+    if (!open_ball_preview_with_markup(origin, 0, context, markup)) {
+      show_copy_tip(origin, "読み込めませんでした", true, 2500);
+    }
   }
 
   function handle_ball_hover_out(event) {
-    if (!hover_open_timer) return;
+    if (!hover_preload) return;
     const to = event.relatedTarget;
     if (to instanceof Node) {
-      if (hover_open_el && hover_open_el.contains(to)) return;
-      if (event.target instanceof Node && event.target.contains(to)) return;
+      if (hover_preload.el && hover_preload.el.contains(to)) return;
+      if (event.target instanceof Node && event.target.contains(to)) {
+        return;
+      }
+      // 別のホバー対象へ移ったときは、mouseover 側で置き換える。
+      if (to instanceof Element && find_hover_element(to)) return;
     }
     cancel_hover_open();
   }
@@ -1488,7 +1660,7 @@
         cancel_hover_open();
         open_hover_for_target(target);
       } else {
-        schedule_hover_open(target, found);
+        start_hover_preload(target, found);
       }
       return;
     }
@@ -2918,12 +3090,7 @@
     }
   }
 
-  function open_ball_preview(chip, depth, context) {
-    if (!enabled || !enabled_hover) return;
-    context = context || resolve_ball_preview_context(chip);
-    if (!context) return;
-    if (depth > 0 && !panel_by_depth(depth - 1)) return;
-
+  function create_draw_ball_layer(chip, depth, context) {
     ensure_draw_ball_style();
     hide_official_mini();
 
@@ -2942,10 +3109,6 @@
     layer.dataset.dltUtilDrawForm = context.draw_form ? "1" : "0";
     layer.style.zIndex = String(10000 + depth);
 
-    const loading = document.createElement("div");
-    loading.className = "dlt-util-draw-ball-ldg";
-    loading.textContent = "読み込み中…";
-    layer.appendChild(loading);
     document.body.appendChild(layer);
 
     const record = { depth, el: chip, layer, context };
@@ -2953,8 +3116,24 @@
     if (chip instanceof Element) {
       chip.classList.add("mini_b", "dlt-util-hl");
     }
+    position_panel(layer, chip.getBoundingClientRect(), context.placement);
+    return record;
+  }
+
+  function open_ball_preview(chip, depth, context) {
+    if (!enabled || !enabled_hover) return;
+    context = context || resolve_ball_preview_context(chip);
+    if (!context) return;
+    if (depth > 0 && !panel_by_depth(depth - 1)) return;
+
+    const record = create_draw_ball_layer(chip, depth, context);
+
+    const loading = document.createElement("div");
+    loading.className = "dlt-util-draw-ball-ldg";
+    loading.textContent = "読み込み中…";
+    record.layer.appendChild(loading);
     position_panel(
-      layer,
+      record.layer,
       chip.getBoundingClientRect(),
       context.placement
     );
@@ -2966,19 +3145,37 @@
           close_draw_ball();
           return;
         }
-        render_ball_preview(layer, markup, context);
+        render_ball_preview(record.layer, markup, context);
         reposition_draw_ball_stack();
       })
       .catch((error) => {
         console.warn("[Dlite Util] 吹き描きを読み込めませんでした", error);
         if (!draw_ball_panels.includes(record)) return;
-        layer.textContent = "";
-        const error_elm = document.createElement("div");
-        error_elm.className = "dlt-util-draw-ball-ldg";
-        error_elm.textContent = "輪郭を読み込めませんでした";
-        layer.appendChild(error_elm);
-        reposition_draw_ball_stack();
+        // 失敗した吹き描きは残さず、チップだけを表示する。
+        close_panels_from_depth(record.depth);
+        if (!(chip instanceof Element) || !chip.isConnected) return;
+        if (!is_touch_mode() && !chip.matches(":hover")) return;
+        show_copy_tip(chip, "読み込めませんでした", true, 2500);
       });
+  }
+
+  function open_ball_preview_with_markup(chip, depth, context, markup) {
+    if (!enabled || !enabled_hover) return false;
+    if (!(chip instanceof Element) || !chip.isConnected) return false;
+    context = context || resolve_ball_preview_context(chip);
+    if (!context) return false;
+    if (depth > 0 && !panel_by_depth(depth - 1)) return false;
+
+    const record = create_draw_ball_layer(chip, depth, context);
+    try {
+      render_ball_preview(record.layer, markup, context);
+    } catch (error) {
+      console.warn("[Dlite Util] 吹き描きを表示できませんでした", error);
+      close_panels_from_depth(depth);
+      return false;
+    }
+    reposition_draw_ball_stack();
+    return true;
   }
 
   function schedule_draw_ball_close() {
