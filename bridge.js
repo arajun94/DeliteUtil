@@ -12,7 +12,6 @@
     draw_form: "dltUtilDrawForm",
     draw_top: "dltUtilDrawTop",
     copy_dln: "dltUtilCopyDln",
-    brace_dln: "dltUtilBraceDln",
     hover: "dltUtilHover",
     warn_duplicate: "dltUtilWarnDuplicate",
   };
@@ -25,21 +24,19 @@
     draw_form: "dlt_util_draw_form",
     draw_top: "dlt_util_draw_top",
     copy_dln: "dlt_util_copy_dln",
-    brace_dln: "dlt_util_brace_dln",
     hover: "dlt_util_hover",
     warn_duplicate: "dlt_util_warn_duplicate",
   };
 
   const current = {
     enabled: true,
-    dln: true,
+    dln: false,
     nameless: true,
     link_field: true,
     are_button: true,
     draw_form: true,
-    draw_top: true,
+    draw_top: false,
     copy_dln: true,
-    brace_dln: true,
     hover: true,
     warn_duplicate: true,
   };
@@ -75,7 +72,6 @@
         draw_form: current.draw_form,
         draw_top: current.draw_top,
         copy_dln: current.copy_dln,
-        brace_dln: current.brace_dln,
         hover: current.hover,
         warn_duplicate: current.warn_duplicate,
       },
@@ -83,17 +79,28 @@
     );
   }
 
+  // AI機能削除後の残存設定を片付ける。
+  try {
+    chrome.storage.local.remove([
+      "dltUtilAiApiKey",
+      "dltUtilAiModel",
+      "dltUtilAiProvider",
+      "dltUtilAiGenerate",
+    ]);
+  } catch (error) {
+    // 削除できなくても設定同期は続ける
+  }
+
   chrome.storage.local.get(
     {
       [STORAGE_KEYS.enabled]: true,
-      [STORAGE_KEYS.dln]: true,
+      [STORAGE_KEYS.dln]: false,
       [STORAGE_KEYS.nameless]: true,
       [STORAGE_KEYS.link_field]: true,
       [STORAGE_KEYS.are_button]: true,
       [STORAGE_KEYS.draw_form]: true,
-      [STORAGE_KEYS.draw_top]: true,
+      [STORAGE_KEYS.draw_top]: false,
       [STORAGE_KEYS.copy_dln]: true,
-      [STORAGE_KEYS.brace_dln]: true,
       [STORAGE_KEYS.hover]: true,
       [STORAGE_KEYS.warn_duplicate]: true,
     },
@@ -112,7 +119,6 @@
         draw_form: values[STORAGE_KEYS.draw_form] !== false,
         draw_top: values[STORAGE_KEYS.draw_top] !== false,
         copy_dln: values[STORAGE_KEYS.copy_dln] !== false,
-        brace_dln: values[STORAGE_KEYS.brace_dln] !== false,
         hover: values[STORAGE_KEYS.hover] !== false,
         warn_duplicate: values[STORAGE_KEYS.warn_duplicate] !== false,
       };
@@ -155,9 +161,9 @@
       draw_form: current.draw_form,
       draw_top: current.draw_top,
       copy_dln: current.copy_dln,
-      brace_dln: current.brace_dln,
       hover: current.hover,
       warn_duplicate: current.warn_duplicate,
     });
   });
+
 })();
