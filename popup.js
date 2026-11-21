@@ -133,7 +133,7 @@
     toggleDrawForm.disabled = disabled;
     toggleDrawTop.disabled = disabled;
     toggleCopyDln.disabled = disabled;
-    toggleAiGenerate.disabled = !state.enabled;
+    toggleAiGenerate.disabled = disabled;
     toggleHover.disabled = disabled;
     toggleWarnDuplicate.disabled = disabled;
     toggleAreButton.title = areAvailable
