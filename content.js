@@ -115,6 +115,7 @@
   let last_mouse_y = null;
   let draw_ball_scroll_hold = false;
   let draw_ball_scroll_hold_until = 0;
+  let drag_in_progress = false;
 
   function load_flag(key, default_value = DEFAULT_ENABLED) {
     try {
@@ -1110,8 +1111,11 @@
     document.addEventListener("drop", handle_draw_form_drop, true);
     document.addEventListener("mousedown", handle_name_drag_mousedown, true);
     document.addEventListener("mouseup", handle_name_drag_end, true);
+    document.addEventListener("dragstart", handle_drag_state_start, true);
     document.addEventListener("dragstart", handle_name_drag_start, true);
+    document.addEventListener("dragend", handle_drag_state_end, true);
     document.addEventListener("dragend", handle_name_drag_end, true);
+    document.addEventListener("drop", handle_drag_state_end, true);
     document.addEventListener("mouseover", handle_ball_chip_hover, true);
     document.addEventListener("mouseout", handle_ball_hover_out, true);
     document.addEventListener(
@@ -1466,6 +1470,7 @@
   }
 
   function start_hover_preload(target, found) {
+    if (drag_in_progress) return;
     if (!(target instanceof Element)) return;
     const el = found.el || target;
     if (!(el instanceof Element)) return;
@@ -1731,6 +1736,8 @@
 
   function handle_ball_chip_hover(event) {
     if (!enabled || !enabled_hover) return;
+    // ドラッグ中は吹き描きを開かない。開くとドロップ先を覆ってしまう。
+    if (drag_in_progress) return;
     // タッチ端末では公式UIと同じくタップ／クリックで開く。
     if (is_touch_mode()) return;
 
@@ -5490,7 +5497,7 @@
 
   function name_drag_source(target) {
     if (!(target instanceof Element)) return null;
-    if (!enabled || !enabled_draw_form || !enabled_link_field) return null;
+    if (!enabled || !enabled_link_field) return null;
     const link = target.closest("a.oln_unk, a.oln");
     if (!link) return null;
     if (link.closest(".ikon, .bln.mini")) return null;
@@ -5498,6 +5505,24 @@
     const name = (link.dataset.src || link.textContent || "").trim();
     if (!name) return null;
     return { link, name };
+  }
+
+  function handle_drag_state_start(event) {
+    drag_in_progress = true;
+    const target = event.target;
+    // 吹き描き内からドラッグした場合は、その吹き描きを残す。
+    if (
+      target instanceof Element &&
+      target.closest(".dlt-util-draw-ball")
+    ) {
+      return;
+    }
+    cancel_hover_open();
+    if (draw_ball_panels.length) close_draw_ball();
+  }
+
+  function handle_drag_state_end() {
+    drag_in_progress = false;
   }
 
   function handle_name_drag_mousedown(event) {
@@ -5537,18 +5562,30 @@
     delete link.dataset.dltUtilNameDrag;
   }
 
+  function drag_drop_zone(target) {
+    if (!(target instanceof Element)) return null;
+    const zone = target.closest(".fg, .bg");
+    if (!zone) return null;
+    if (zone.closest(".dlt-util-draw-ball")) return null;
+    if (!zone.closest(".bln") && !zone.closest("#drw")) return null;
+    if (!zone.querySelector("input.drg_in")) return null;
+    return zone;
+  }
+
   function handle_draw_form_drag_over(event) {
-    const zone = event.target.closest("#drw .fg, #drw .bg");
+    const zone = drag_drop_zone(event.target);
     if (!zone) return;
-    if (!enabled || !enabled_draw_form) return;
+    if (!enabled) return;
+    const in_drw = !!zone.closest("#drw");
+    if (in_drw && !enabled_draw_form) return;
     event.preventDefault();
-    event.stopPropagation();
+    if (in_drw) event.stopPropagation();
     if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
     zone.classList.add("hl");
   }
 
   function handle_draw_form_drag_leave(event) {
-    const zone = event.target.closest("#drw .fg, #drw .bg");
+    const zone = drag_drop_zone(event.target);
     if (!zone) return;
     if (!event.relatedTarget || !zone.contains(event.relatedTarget)) {
       zone.classList.remove("hl");
@@ -5556,14 +5593,19 @@
   }
 
   function handle_draw_form_drop(event) {
-    const zone = event.target.closest("#drw .fg, #drw .bg");
+    const zone = drag_drop_zone(event.target);
     if (!zone) return;
-    if (!enabled || !enabled_draw_form) return;
+    if (!enabled) return;
+    const in_drw = !!zone.closest("#drw");
+    if (in_drw && !enabled_draw_form) return;
 
     // 拡張機能が解釈できるデータだけを処理し、未知のデータは
     // 公式のドロップ処理へそのまま渡す。
     const data = read_draw_form_drag_data(event.dataTransfer);
     if (!data) return;
+    // 通常の輪郭への知番付きドロップは公式処理に任せる。
+    if (data.kno && !in_drw) return;
+    if (!data.kno && !enabled_link_field) return;
 
     event.preventDefault();
     event.stopPropagation();
@@ -5581,8 +5623,12 @@
 
     // 「前景・後景の欄に文字列で引き入れ」がオンのときは、
     // 知番の無い名前も検索・作成して引き入れる。
-    if (!enabled_link_field || !data.entries) return;
-    resolve_draw_form_drop_entries(direction, data.entries, zone);
+    if (!data.entries) return;
+    if (in_drw) {
+      resolve_draw_form_drop_entries(direction, data.entries, zone);
+    } else {
+      resolve_outline_drop_entries(direction, data.entries, zone);
+    }
   }
 
   async function resolve_draw_form_drop_entries(
@@ -5629,6 +5675,78 @@
       }
     } catch (error) {
       if (enabled && enabled_draw_form) notify_link_error(error);
+    }
+  }
+
+  async function resolve_outline_drop_entries(
+    direction,
+    entries,
+    zone
+  ) {
+    if (!enabled || !enabled_link_field) return;
+    try {
+      const ball = zone.closest(".bln");
+      const article =
+        ball && ball.querySelector("article.mg.oln[data-kno]");
+      const item = article && article.dataset.kno;
+      const ae = get_delite_ae();
+      if (!item || !ae || !ae.KNEST) {
+        throw new Error("引き入れを初期化できません");
+      }
+      const ego = normalize_ego(get_current_ego());
+      if (!ego) throw new Error("ログイン状態を確認できません");
+
+      const { resolved, ambiguous, failed } = await resolve_field_entries(
+        entries,
+        ego
+      );
+      if (!enabled || !enabled_link_field) return;
+
+      const in_bg = direction === "bg";
+      const errors = [];
+      let created = false;
+      for (const entry of resolved) {
+        const fg = in_bg ? item : entry.kno;
+        const bg = in_bg ? entry.kno : item;
+        try {
+          await new Promise((resolve, reject) => {
+            ae.KNEST.drg_in(fg, bg, (res, stt) => {
+              if (stt === 200) resolve();
+              else reject(new Error(`HTTP ${stt}`));
+            });
+          });
+          created = created || entry.created;
+        } catch (error) {
+          errors.push(error);
+        }
+      }
+
+      draw_ball_cache.clear();
+      draw_ball_page_cache.clear();
+      try {
+        sync_ball_oln(ae, item);
+        for (const entry of resolved) {
+          sync_ball_oln(ae, entry.kno);
+        }
+      } catch (error) {
+        // 同期できなくても処理は続ける
+      }
+
+      if (created) schedule_current_list_refresh();
+      if (ambiguous.length > 0) {
+        show_field_status(zone, "複数描出あり");
+      }
+      if (failed.length > 0 || errors.length > 0) {
+        notify_link_error(
+          new Error(
+            failed[0]
+              ? `輪郭「${failed[0].name || failed[0].raw}」を取得できませんでした`
+              : errors[0]
+          )
+        );
+      }
+    } catch (error) {
+      if (enabled && enabled_link_field) notify_link_error(error);
     }
   }
 
