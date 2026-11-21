@@ -113,6 +113,8 @@
   let draw_ball_mini_guard = null;
   let last_mouse_x = null;
   let last_mouse_y = null;
+  let draw_ball_scroll_hold = false;
+  let draw_ball_scroll_hold_until = 0;
 
   function load_flag(key, default_value = DEFAULT_ENABLED) {
     try {
@@ -1111,8 +1113,26 @@
     document.addEventListener(
       "mousemove",
       (event) => {
+        const moved =
+          last_mouse_x == null ||
+          last_mouse_y == null ||
+          Math.abs(event.clientX - last_mouse_x) > 2 ||
+          Math.abs(event.clientY - last_mouse_y) > 2;
         last_mouse_x = event.clientX;
         last_mouse_y = event.clientY;
+        if (
+          draw_ball_scroll_hold &&
+          moved &&
+          Date.now() >= draw_ball_scroll_hold_until
+        ) {
+          draw_ball_scroll_hold = false;
+          if (
+            draw_ball_panels.length &&
+            !pointer_is_over_draw_ball()
+          ) {
+            schedule_draw_ball_close();
+          }
+        }
       },
       { capture: true, passive: true }
     );
@@ -3165,6 +3185,7 @@
     }
 
     if (draw_ball_panels.length === 0) {
+      draw_ball_scroll_hold = false;
       stop_draw_ball_mini_guard();
       document.body.classList.remove("dlt-util-preview-open");
     }
@@ -3259,6 +3280,7 @@
   }
 
   function schedule_draw_ball_close(force = false) {
+    if (draw_ball_scroll_hold && !force) return;
     cancel_draw_ball_close();
     draw_ball_close_timer = setTimeout(() => {
       draw_ball_close_timer = null;
@@ -3281,6 +3303,7 @@
   }
 
   function schedule_draw_ball_child_close(depth) {
+    if (draw_ball_scroll_hold) return;
     cancel_draw_ball_child_close();
     draw_ball_child_close_depth = depth;
 
@@ -3365,16 +3388,17 @@
       }
     }
 
-    // 吹き描きの上でスクロールした場合は、位置を動かさない。
-    // 動かすとカーソルが吹き描きから外れて閉じてしまうため。
+    // 吹き描きの上でスクロールした場合は、リンクに追従させる。
+    // 吹き描きがカーソルから離れても、スクロール中は閉じない。
     if (
       event &&
       event.type === "scroll" &&
-      pointer_is_over_draw_ball()
+      (draw_ball_scroll_hold || pointer_is_over_draw_ball())
     ) {
+      draw_ball_scroll_hold = true;
+      draw_ball_scroll_hold_until = Date.now() + 200;
       cancel_draw_ball_close();
       cancel_draw_ball_child_close();
-      return;
     }
 
     reposition_draw_ball_stack();
