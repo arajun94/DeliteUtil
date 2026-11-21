@@ -1424,10 +1424,20 @@
     hover_preload = null;
   }
 
+  function hover_target_depth(target) {
+    const parent = target.closest(".dlt-util-draw-ball");
+    return parent
+      ? Number(parent.dataset.dltUtilDepth || 0) + 1
+      : 0;
+  }
+
   function start_hover_preload(target, found) {
     if (!(target instanceof Element)) return;
     const el = found.el || target;
     if (!(el instanceof Element)) return;
+    const depth = hover_target_depth(el);
+    if (depth > 0 && !panel_by_depth(depth - 1)) return;
+
     if (
       hover_preload &&
       hover_preload.el === el &&
@@ -1436,7 +1446,7 @@
       return;
     }
 
-    const existing = panel_by_depth(0);
+    const existing = panel_by_depth(depth);
     if (existing && existing.el === el) return;
 
     cancel_hover_open();
@@ -1444,10 +1454,24 @@
     cancel_draw_ball_close();
     cancel_draw_ball_child_close();
 
+    // 別の対象へ移ったら、同じ深さの古い吹き描きを閉じる。
+    if (
+      draw_ball_panels.some(
+        (panel) => panel.depth >= depth && panel.el !== el
+      )
+    ) {
+      if (depth > 0) {
+        schedule_draw_ball_child_close(depth - 1);
+      } else {
+        schedule_draw_ball_close();
+      }
+    }
+
     const session = {
       target,
       el,
       found,
+      depth,
       started: Date.now(),
       open_timer: null,
       cancelled: false,
@@ -1581,21 +1605,30 @@
     const target = session.target;
     const el = session.el;
     const found = session.found;
+    const depth = session.depth;
     if (!enabled || !enabled_hover) return;
     if (!(target instanceof Element) || !target.isConnected) return;
     if (!(el instanceof Element) || !el.isConnected) return;
     if (!el.matches(":hover")) return;
+    if (depth > 0 && !panel_by_depth(depth - 1)) return;
 
     if (found.type === "chip") {
       if (!el.closest(".oln.ikon[data-kno]")) return;
-      const existing = panel_by_depth(0);
+      const existing = panel_by_depth(depth);
       if (existing && existing.el === el) return;
       cancel_draw_ball_close();
       cancel_draw_ball_child_close();
       target.classList.add("lck_shw_mini", "dlt-util-hl");
       el.classList.add("lck_shw_mini", "dlt-util-hl");
       hide_official_mini();
-      if (!open_ball_preview_with_markup(el, 0, context, markup)) {
+      if (
+        !open_ball_preview_with_markup(
+          el,
+          depth,
+          context,
+          markup
+        )
+      ) {
         show_copy_tip(el, "読み込めませんでした", true, 2500);
       }
       return;
@@ -1605,7 +1638,7 @@
     if (!plain) return;
     const origin = plain.el || target;
     if (!(origin instanceof Element) || !origin.isConnected) return;
-    const existing = panel_by_depth(0);
+    const existing = panel_by_depth(depth);
     if (existing && existing.el === origin) return;
     cancel_draw_ball_close();
     cancel_draw_ball_child_close();
@@ -1618,7 +1651,14 @@
       );
     }
     hide_official_mini();
-    if (!open_ball_preview_with_markup(origin, 0, context, markup)) {
+    if (
+      !open_ball_preview_with_markup(
+        origin,
+        depth,
+        context,
+        markup
+      )
+    ) {
       show_copy_tip(origin, "読み込めませんでした", true, 2500);
     }
   }
@@ -1635,6 +1675,24 @@
       if (to instanceof Element && find_hover_element(to)) return;
     }
     cancel_hover_open();
+  }
+
+  function preview_target_below_panel(event, panel) {
+    if (!(event instanceof MouseEvent)) return null;
+    if (typeof document.elementsFromPoint !== "function") return null;
+    const stack = document.elementsFromPoint(event.clientX, event.clientY);
+    let below_panel = false;
+    for (const el of stack) {
+      if (!(el instanceof Element)) continue;
+      if (el === panel || el.closest(".dlt-util-draw-ball")) {
+        below_panel = true;
+        continue;
+      }
+      if (!below_panel) continue;
+      const found = find_hover_element(el);
+      if (found) return found;
+    }
+    return null;
   }
 
   function handle_ball_chip_hover(event) {
@@ -1655,13 +1713,7 @@
     const panel = target.closest(".dlt-util-draw-ball");
     const found = find_hover_element(target);
     if (found) {
-      if (panel) {
-        // 吹き描き内の子リンクは、公式ミニと同じくすぐに開く。
-        cancel_hover_open();
-        open_hover_for_target(target);
-      } else {
-        start_hover_preload(target, found);
-      }
+      start_hover_preload(target, found);
       return;
     }
 
@@ -1673,6 +1725,24 @@
       const depth = Number(panel.dataset.dltUtilDepth || 0);
       if (draw_ball_panels.some((item) => item.depth > depth)) {
         schedule_draw_ball_child_close(depth);
+        return;
+      }
+
+      // 描写内リンクの吹き描きが別のリンクを覆っている場合、
+      // そのリンクを操作できるように吹き描きを閉じる。
+      const top_panel = panel_by_depth(0);
+      if (
+        depth === 0 &&
+        top_panel &&
+        top_panel.layer === panel &&
+        top_panel.context &&
+        top_panel.context.plain &&
+        !target.closest(
+          "a, button, input, textarea, select, label, [role='button']"
+        )
+      ) {
+        const below = preview_target_below_panel(event, panel);
+        if (below) schedule_draw_ball_close(true);
       }
       return;
     }
@@ -3178,11 +3248,16 @@
     return true;
   }
 
-  function schedule_draw_ball_close() {
+  function schedule_draw_ball_close(force = false) {
     cancel_draw_ball_close();
     draw_ball_close_timer = setTimeout(() => {
       draw_ball_close_timer = null;
-      if (document.querySelector(".dlt-util-draw-ball:hover")) return;
+      if (
+        !force &&
+        document.querySelector(".dlt-util-draw-ball:hover")
+      ) {
+        return;
+      }
       close_draw_ball();
     }, 400);
   }
@@ -3226,19 +3301,6 @@
         child.el.matches(":hover")
       ) {
         return;
-      }
-
-      // 描写内リンク・見出しから開いた子は、親の吹き描き上にいる間は
-      // 維持する（親パネル内の移動で即座に閉じないようにする）。
-      if (child && child.context && child.context.plain) {
-        const parent_panel = panel_by_depth(target_depth);
-        if (
-          parent_panel &&
-          parent_panel.layer &&
-          parent_panel.layer.matches(":hover")
-        ) {
-          return;
-        }
       }
 
       close_panels_from_depth(target_depth + 1);
