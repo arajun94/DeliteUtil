@@ -122,6 +122,20 @@ body {
   letter-spacing: 0.02em;
 }
 
+.ai-panel {
+  margin-top: 12px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+
+.ai-panel .ai-option {
+  padding: 6px 0;
+}
+
+.ai-panel .ai-settings {
+  margin: 6px 0 0;
+}
+
 .ai-settings {
   margin: 10px 0 0;
   border: 1px solid var(--border);
