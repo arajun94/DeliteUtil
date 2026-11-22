@@ -1114,6 +1114,8 @@
     document.addEventListener("keydown", handle_link_field_event, true);
     document.addEventListener("keydown", handle_brace_tab_key, true);
     document.addEventListener("click", handle_link_field_event, true);
+    document.addEventListener("mouseover", handle_link_field_hover, true);
+    document.addEventListener("mouseover", handle_link_field_icon_hover, true);
     document.addEventListener("click", handle_draw_form_sgn_click, true);
     document.addEventListener("dragover", handle_draw_form_drag_over, true);
     document.addEventListener("dragleave", handle_draw_form_drag_leave, true);
@@ -1305,39 +1307,68 @@
     }
   }
 
+  function reveal_link_field_input(sgn) {
+    const parent = sgn ? sgn.parentElement : null;
+    const input = parent ? parent.querySelector("input.drg_in") : null;
+    if (!input) return null;
+    input.style.display = "inline-block";
+    input.classList.add("shw");
+    return input;
+  }
+
+  function handle_link_field_icon_hover(event) {
+    if (!enabled) return;
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const sgn = target.closest(".sgn_bg");
+    if (!sgn) return;
+    const ball = sgn.closest(".bln");
+    const editable =
+      !!sgn.closest("#drw") ||
+      !!sgn.closest(".dlt-util-draw-ball") ||
+      !!sgn.closest(".dln.ed") ||
+      !!(ball && ball.querySelector(".dln.ed"));
+    if (!editable) return;
+    reveal_link_field_input(sgn);
+  }
+
   function handle_draw_form_sgn_click(event) {
     if (!enabled) return;
     const target = event.target;
     if (!(target instanceof Element)) return;
 
     const panel = target.closest(".dlt-util-draw-ball");
-    const sgn = panel
-      ? target.closest(".sgn_bg")
-      : target.closest("#drw .sgn_bg");
+    const sgn = target.closest(".sgn_bg");
     if (!sgn) return;
     if (panel && !enabled_hover) return;
-    if (!panel && !enabled_draw_form) return;
+
+    const in_drw = !!sgn.closest("#drw");
+    const ball = sgn.closest(".bln");
+    const editable =
+      in_drw ||
+      !!panel ||
+      !!sgn.closest(".dln.ed") ||
+      !!(ball && ball.querySelector(".dln.ed"));
+    if (!editable) return;
+    if (in_drw && !enabled_draw_form) return;
 
     event.preventDefault();
     event.stopPropagation();
 
-    if (!panel) {
+    if (in_drw) {
       draw_form_links_cleared = false;
       draw_form_restored = false;
       restored_drw = null;
     }
 
-    const parent = sgn.parentElement;
-    const input = parent ? parent.querySelector("input.drg_in") : null;
+    const input = reveal_link_field_input(sgn);
     if (!input) return;
-    input.style.display = "inline-block";
-    input.classList.add("shw");
     try {
       input.focus({ preventScroll: true });
     } catch (error) {
       input.focus();
     }
-    if (!panel) sync_are_buttons();
+    if (in_drw) sync_are_buttons();
   }
 
   function is_touch_mode() {
@@ -4235,6 +4266,24 @@
     }
   }
 
+  function handle_link_field_hover(event) {
+    if (!enabled) return;
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const input = target.closest("input.drg_in");
+    if (!(input instanceof HTMLInputElement)) return;
+    if (input.disabled) return;
+    const related = event.relatedTarget;
+    if (related instanceof Node && input.contains(related)) return;
+    if (document.activeElement === input) return;
+    try {
+      if (getComputedStyle(input).display === "none") return;
+      input.focus({ preventScroll: true });
+    } catch (error) {
+      // フォーカスできなくても入力欄の表示は続ける
+    }
+  }
+
   function handle_link_field_event(event) {
     if (event.__dltUtilResolved) return;
     if (!enabled) return;
@@ -4513,6 +4562,16 @@
     const apply = () => {
       if (!enabled || !input.isConnected || input.disabled) return;
       if (getComputedStyle(input).display === "none") return;
+      const active = document.activeElement;
+      if (
+        active &&
+        active !== input &&
+        active !== document.body &&
+        active !== document.documentElement
+      ) {
+        // 別の欄やボタンへ移動した後は、遅延フォーカスで奪わない。
+        return;
+      }
       try {
         input.focus({ preventScroll: true });
       } catch (error) {
