@@ -14,6 +14,7 @@
   const COPY_DLN_STORAGE_KEY = "dlt_util_copy_dln";
   const HOVER_STORAGE_KEY = "dlt_util_hover";
   const WARN_DUPLICATE_STORAGE_KEY = "dlt_util_warn_duplicate";
+  const PREVENT_SELF_STORAGE_KEY = "dlt_util_prevent_self";
   const DEFAULT_ENABLED = true;
 
   // 知名にこの名前を入れると、知名・描写とも空の輪郭として描出する。
@@ -46,6 +47,7 @@
   let enabled_copy_dln = load_flag(COPY_DLN_STORAGE_KEY);
   let enabled_hover = load_flag(HOVER_STORAGE_KEY);
   let enabled_warn_duplicate = load_flag(WARN_DUPLICATE_STORAGE_KEY);
+  let enabled_prevent_self = load_flag(PREVENT_SELF_STORAGE_KEY, true);
   // 起動直後の bridge メッセージでも参照できるよう、UI状態は先に初期化する。
   let copy_tip_el = null;
   let copy_tip_hide_timer = null;
@@ -254,6 +256,10 @@
       enabled_warn_duplicate = data.warn_duplicate;
       persist_flag(WARN_DUPLICATE_STORAGE_KEY, enabled_warn_duplicate);
       if (!enabled_warn_duplicate) reset_draw_save_warning_arm();
+    }
+    if (typeof data.prevent_self === "boolean") {
+      enabled_prevent_self = data.prevent_self;
+      persist_flag(PREVENT_SELF_STORAGE_KEY, enabled_prevent_self);
     }
 
     sync_draw_form_links();
@@ -4393,6 +4399,19 @@
       .join(" ");
   }
 
+  function outline_item_kno(ball) {
+    const article =
+      ball && ball.querySelector("article.mg.oln[data-kno]");
+    return (article && article.dataset.kno) || null;
+  }
+
+  function filter_self_entries(entries, item) {
+    if (!enabled_prevent_self || !item) return entries;
+    return entries.filter(
+      (entry) => !same_outline_kno(entry.kno, item)
+    );
+  }
+
   async function resolve_field_entries(entries, ego) {
     const resolved = [];
     const ambiguous = [];
@@ -4944,7 +4963,7 @@
       const ego = normalize_ego(get_current_ego());
       if (!ego) throw new Error("ログイン状態を確認できません");
 
-      const { resolved, ambiguous, failed } = await resolve_field_entries(
+      let { resolved, ambiguous, failed } = await resolve_field_entries(
         entries,
         ego
       );
@@ -4955,6 +4974,7 @@
         input.style.opacity = "";
         return;
       }
+      resolved = filter_self_entries(resolved, item);
 
       const ae = get_delite_ae();
       if (!ae || !ae.KNEST) throw new Error("引き入れを初期化できません");
@@ -6036,11 +6056,12 @@
       const ego = normalize_ego(get_current_ego());
       if (!ego) throw new Error("ログイン状態を確認できません");
 
-      const { resolved, ambiguous, failed } = await resolve_field_entries(
+      let { resolved, ambiguous, failed } = await resolve_field_entries(
         entries,
         ego
       );
       if (!enabled) return;
+      resolved = filter_self_entries(resolved, item);
 
       const in_bg = direction === "bg";
       const errors = [];
@@ -6308,7 +6329,7 @@
       const ego = normalize_ego(get_current_ego());
       if (!ego) throw new Error("ログイン状態を確認できません");
 
-      const { resolved, ambiguous, failed } = await resolve_field_entries(
+      let { resolved, ambiguous, failed } = await resolve_field_entries(
         entries,
         ego
       );
@@ -6318,6 +6339,10 @@
         input.style.opacity = "";
         return;
       }
+      resolved = filter_self_entries(
+        resolved,
+        outline_item_kno(input.closest(".bln"))
+      );
 
       let created = false;
       if (entries.length === 1 && resolved.length === 1) {
