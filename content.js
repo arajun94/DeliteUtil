@@ -5955,15 +5955,7 @@
     // 拡張機能が解釈できるデータだけを処理し、未知のデータは
     // 公式のドロップ処理へそのまま渡す。
     const data = read_draw_form_drag_data(event.dataTransfer);
-    if (!data) return;
-    if (data.ignore) {
-      // {} で囲まれていない文字列は引き入れない。
-      event.preventDefault();
-      event.stopPropagation();
-      zone.classList.remove("hl");
-      return;
-    }
-    if (!data.entries || data.entries.length === 0) return;
+    if (!data || !data.entries || data.entries.length === 0) return;
 
     event.preventDefault();
     event.stopPropagation();
@@ -6130,17 +6122,29 @@
     );
     if (parsed.length === 0) return null;
 
-    // ドラッグ＆ドロップでは、{} で囲まれたリンクだけを引き入れる。
-    // 囲まれていない自由文は、入力欄への直接入力を除いて扱わない。
-    const braced = parsed.filter((entry) => entry.braced);
-    if (braced.length === 0) return { ignore: true };
-
     // 知番の無い名前は、文字列での引き入れがオンのときだけ扱う。
     const entries = enabled_link_field
-      ? braced
-      : braced.filter((entry) => entry.kno);
-    if (entries.length === 0) return { ignore: true };
+      ? parsed
+      : parsed.filter((entry) => entry.kno);
+    if (entries.length === 0) return null;
 
+    // 括弧付きリンクや複数リンクを含む文字列は、入力欄と同じように
+    // そのまま解析する。単なる自由文だけ長さ・改行を制限する。
+    const structured =
+      entries.length > 1 ||
+      entries.some((entry) => entry.kno) ||
+      /[{｛]/.test(raw);
+    if (!structured) {
+      const text = raw.trim();
+      if (
+        !text ||
+        text.length > 200 ||
+        /[\r\n]/.test(text) ||
+        /^(?:https?:\/\/|\/)/i.test(text)
+      ) {
+        return null;
+      }
+    }
     return { entries };
   }
 
