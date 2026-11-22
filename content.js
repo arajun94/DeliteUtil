@@ -4843,6 +4843,7 @@
       : all_entries.filter((entry) => entry.kno);
     if (entries.length === 0) return;
 
+    remember_list_refresh_anchor(input.closest("#drw"));
     input.setAttribute("aria-busy", "true");
     input.style.opacity = "0.6";
 
@@ -5088,6 +5089,93 @@
   let list_refresh_timer = null;
   let list_sync_running = false;
   let list_sync_pending = false;
+  let list_refresh_anchor_el = null;
+  let list_refresh_anchor_timer = null;
+
+  function clear_list_refresh_anchor() {
+    if (list_refresh_anchor_timer) {
+      clearTimeout(list_refresh_anchor_timer);
+      list_refresh_anchor_timer = null;
+    }
+    list_refresh_anchor_el = null;
+  }
+
+  function remember_list_refresh_anchor(el) {
+    if (!(el instanceof Element) || !el.isConnected) return;
+    if (!el.closest("#ls") && !el.closest("#drw")) return;
+    list_refresh_anchor_el = el;
+    if (list_refresh_anchor_timer) {
+      clearTimeout(list_refresh_anchor_timer);
+    }
+    list_refresh_anchor_timer = setTimeout(() => {
+      list_refresh_anchor_timer = null;
+      list_refresh_anchor_el = null;
+    }, 5000);
+    if (typeof list_refresh_anchor_timer.unref === "function") {
+      list_refresh_anchor_timer.unref();
+    }
+  }
+
+  function scroll_list_anchor_instantly(delta) {
+    if (!delta) return;
+    const html = document.documentElement;
+    const body = document.body;
+    const html_behavior = html ? html.style.scrollBehavior : "";
+    const body_behavior = body ? body.style.scrollBehavior : "";
+    try {
+      if (html) html.style.scrollBehavior = "auto";
+      if (body) body.style.scrollBehavior = "auto";
+      window.scrollBy(0, delta);
+    } finally {
+      if (html) html.style.scrollBehavior = html_behavior;
+      if (body) body.style.scrollBehavior = body_behavior;
+    }
+  }
+
+  function capture_list_scroll_anchor() {
+    if (!is_list_view()) return null;
+    let el = list_refresh_anchor_el;
+    if (
+      !(el instanceof Element) ||
+      !el.isConnected ||
+      (!el.closest("#ls") && !el.closest("#drw"))
+    ) {
+      el = null;
+    }
+    if (!el) {
+      const balls = [
+        ...document.querySelectorAll("#ls > div.pg > .bln"),
+      ];
+      el =
+        balls.find((ball) => {
+          const rect = ball.getBoundingClientRect();
+          return rect.bottom > 0 && rect.top < window.innerHeight;
+        }) || null;
+    }
+    if (!el) return null;
+    return {
+      el,
+      kno: list_ball_kno(el),
+      top: el.getBoundingClientRect().top,
+    };
+  }
+
+  function restore_list_scroll_anchor(anchor) {
+    if (!anchor) return;
+    let el =
+      anchor.el && anchor.el.isConnected ? anchor.el : null;
+    if (!el && anchor.kno) {
+      const article = document.querySelector(
+        `#ls .bln article.mg.oln[data-kno="${anchor.kno}"]`
+      );
+      el = article ? article.closest(".bln") : null;
+    }
+    if (!el) return;
+    const delta = el.getBoundingClientRect().top - anchor.top;
+    if (Math.abs(delta) >= 1) {
+      scroll_list_anchor_instantly(delta);
+    }
+  }
 
   function schedule_current_list_refresh() {
     if (!enabled) return;
@@ -5113,7 +5201,10 @@
     try {
       do {
         list_sync_pending = false;
+        const anchor = capture_list_scroll_anchor();
         await sync_current_list_from_server();
+        restore_list_scroll_anchor(anchor);
+        clear_list_refresh_anchor();
       } while (list_sync_pending && enabled);
     } finally {
       list_sync_running = false;
@@ -5864,28 +5955,13 @@
     // 拡張機能が解釈できるデータだけを処理し、未知のデータは
     // 公式のドロップ処理へそのまま渡す。
     const data = read_draw_form_drag_data(event.dataTransfer);
-    if (!data) return;
-    // 通常の輪郭への知番付きドロップは公式処理に任せる。
-    if (data.kno && !in_drw) return;
-    if (!data.kno && !enabled_link_field) return;
+    if (!data || !data.entries || data.entries.length === 0) return;
 
     event.preventDefault();
     event.stopPropagation();
     zone.classList.remove("hl");
 
     const direction = zone.classList.contains("bg") ? "bg" : "fg";
-    if (data.kno) {
-      try {
-        add_official_draw_form_chip(direction, data.kno, data.name);
-      } catch (error) {
-        notify_link_error(error);
-      }
-      return;
-    }
-
-    // 「前景・後景の欄に文字列で引き入れ」がオンのときは、
-    // 知番の無い名前も検索・作成して引き入れる。
-    if (!data.entries) return;
     if (in_drw) {
       resolve_draw_form_drop_entries(direction, data.entries, zone);
     } else {
@@ -5898,7 +5974,8 @@
     entries,
     zone
   ) {
-    if (!enabled || !enabled_draw_form || !enabled_link_field) return;
+    if (!enabled || !enabled_draw_form) return;
+    remember_list_refresh_anchor(zone.closest("#drw"));
     try {
       const ego = normalize_ego(get_current_ego());
       if (!ego) throw new Error("ログイン状態を確認できません");
@@ -5907,7 +5984,7 @@
         entries,
         ego
       );
-      if (!enabled || !enabled_draw_form || !enabled_link_field) {
+      if (!enabled || !enabled_draw_form) {
         return;
       }
 
@@ -5945,9 +6022,10 @@
     entries,
     zone
   ) {
-    if (!enabled || !enabled_link_field) return;
+    if (!enabled) return;
     try {
       const ball = zone.closest(".bln");
+      remember_list_refresh_anchor(ball);
       const article =
         ball && ball.querySelector("article.mg.oln[data-kno]");
       const item = article && article.dataset.kno;
@@ -5962,7 +6040,7 @@
         entries,
         ego
       );
-      if (!enabled || !enabled_link_field) return;
+      if (!enabled) return;
 
       const in_bg = direction === "bg";
       const errors = [];
@@ -6008,7 +6086,7 @@
         );
       }
     } catch (error) {
-      if (enabled && enabled_link_field) notify_link_error(error);
+      if (enabled) notify_link_error(error);
     }
   }
 
@@ -6039,38 +6117,35 @@
     }
     if (!raw) return null;
 
-    const kno_match = raw.match(
-      /K#(?:[0-9A-Z]{1,4})?\/[0-9A-Z]{4}(?:-[0-9A-Z]{4})?/i
-    );
-    if (kno_match) {
-      const kno = complete_relative_kno(
-        kno_match[0],
-        normalize_ego(get_current_ego())
-      );
-      let name = "";
-      const name_match = raw.match(
-        /[{｛]\s*([^{}｝]*?)\s+K#[0-9A-Z/\-]+/i
-      );
-      if (name_match) name = name_match[1].trim();
-      return { kno, name };
-    }
-
-    // 知番の無い名前は、文字列での引き入れがオンのときだけ扱う。
-    if (!enabled_link_field) return null;
-    const text = raw.trim();
-    if (
-      !text ||
-      text.length > 200 ||
-      /[\r\n]/.test(text) ||
-      /^(?:https?:\/\/|\/)/i.test(text)
-    ) {
-      return null;
-    }
-    const entries = parse_field_links(text).filter(
+    const parsed = parse_field_links(raw).filter(
       (entry) => entry.name || entry.kno
     );
+    if (parsed.length === 0) return null;
+
+    // 知番の無い名前は、文字列での引き入れがオンのときだけ扱う。
+    const entries = enabled_link_field
+      ? parsed
+      : parsed.filter((entry) => entry.kno);
     if (entries.length === 0) return null;
-    return { kno: null, entries };
+
+    // 括弧付きリンクや複数リンクを含む文字列は、入力欄と同じように
+    // そのまま解析する。単なる自由文だけ長さ・改行を制限する。
+    const structured =
+      entries.length > 1 ||
+      entries.some((entry) => entry.kno) ||
+      /[{｛]/.test(raw);
+    if (!structured) {
+      const text = raw.trim();
+      if (
+        !text ||
+        text.length > 200 ||
+        /[\r\n]/.test(text) ||
+        /^(?:https?:\/\/|\/)/i.test(text)
+      ) {
+        return null;
+      }
+    }
+    return { entries };
   }
 
   function start_official_mini_patch() {
@@ -6224,6 +6299,7 @@
     const original = input.value;
     const entries = parse_field_links(original);
     if (entries.length === 0) return;
+    remember_list_refresh_anchor(input.closest(".bln"));
 
     input.setAttribute("aria-busy", "true");
     input.style.opacity = "0.6";
