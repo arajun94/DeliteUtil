@@ -14,6 +14,7 @@
   const COPY_DLN_STORAGE_KEY = "dlt_util_copy_dln";
   const HOVER_STORAGE_KEY = "dlt_util_hover";
   const WARN_DUPLICATE_STORAGE_KEY = "dlt_util_warn_duplicate";
+  const SKIP_EXISTING_STORAGE_KEY = "dlt_util_skip_existing";
   const DEFAULT_ENABLED = true;
 
   // 知名にこの名前を入れると、知名・描写とも空の輪郭として描出する。
@@ -46,6 +47,7 @@
   let enabled_copy_dln = load_flag(COPY_DLN_STORAGE_KEY);
   let enabled_hover = load_flag(HOVER_STORAGE_KEY);
   let enabled_warn_duplicate = load_flag(WARN_DUPLICATE_STORAGE_KEY);
+  let enabled_skip_existing = load_flag(SKIP_EXISTING_STORAGE_KEY, true);
   // 起動直後の bridge メッセージでも参照できるよう、UI状態は先に初期化する。
   let copy_tip_el = null;
   let copy_tip_hide_timer = null;
@@ -254,6 +256,10 @@
       enabled_warn_duplicate = data.warn_duplicate;
       persist_flag(WARN_DUPLICATE_STORAGE_KEY, enabled_warn_duplicate);
       if (!enabled_warn_duplicate) reset_draw_save_warning_arm();
+    }
+    if (typeof data.skip_existing === "boolean") {
+      enabled_skip_existing = data.skip_existing;
+      persist_flag(SKIP_EXISTING_STORAGE_KEY, enabled_skip_existing);
     }
 
     sync_draw_form_links();
@@ -4393,6 +4399,32 @@
       .join(" ");
   }
 
+  function related_knos_in(scope) {
+    const set = new Set();
+    if (!(scope instanceof Element)) return set;
+    scope
+      .querySelectorAll(".oln.ikon[data-kno]")
+      .forEach((el) => {
+        if (el.dataset.kno) set.add(el.dataset.kno);
+      });
+    return set;
+  }
+
+  function draw_form_knos(direction) {
+    const set = new Set();
+    const drw = document.getElementById("drw");
+    if (!drw) return set;
+    const ball = drw.querySelector(".bln.fg") || drw;
+    const zone = direction === "bg" ? ball.querySelector(".bg") : ball;
+    if (!zone) return set;
+    zone
+      .querySelectorAll(":scope > .oln.ikon[data-kno]")
+      .forEach((el) => {
+        if (el.dataset.kno) set.add(el.dataset.kno);
+      });
+    return set;
+  }
+
   async function resolve_field_entries(entries, ego) {
     const resolved = [];
     const ambiguous = [];
@@ -4874,13 +4906,9 @@
 
       let created = false;
       const drw = document.getElementById("drw");
-      const linked = new Set(
-        drw
-          ? Array.from(
-              drw.querySelectorAll(".oln.ikon[data-kno]")
-            ).map((chip) => chip.dataset.kno)
-          : []
-      );
+      const linked = enabled_skip_existing
+        ? related_knos_in(drw)
+        : draw_form_knos(direction);
       for (const item of resolved) {
         if (linked.has(item.kno)) continue;
         add_official_draw_form_chip(direction, item.kno, item.name);
@@ -4944,16 +4972,22 @@
       const ego = normalize_ego(get_current_ego());
       if (!ego) throw new Error("ログイン状態を確認できません");
 
-      const { resolved, ambiguous, failed } = await resolve_field_entries(
-        entries,
-        ego
-      );
+      const result = await resolve_field_entries(entries, ego);
+      const ambiguous = result.ambiguous;
+      const failed = result.failed;
+      let resolved = result.resolved;
 
       if (!enabled || !enabled_hover || !enabled_link_field) {
         input.value = original;
         input.removeAttribute("aria-busy");
         input.style.opacity = "";
         return;
+      }
+      if (enabled_skip_existing) {
+        const related = related_knos_in(ball);
+        resolved = resolved.filter(
+          (entry) => !related.has(entry.kno)
+        );
       }
 
       const ae = get_delite_ae();
@@ -5980,17 +6014,22 @@
       const ego = normalize_ego(get_current_ego());
       if (!ego) throw new Error("ログイン状態を確認できません");
 
-      const { resolved, ambiguous, failed } = await resolve_field_entries(
-        entries,
-        ego
-      );
+      const result = await resolve_field_entries(entries, ego);
+      const ambiguous = result.ambiguous;
+      const failed = result.failed;
+      let resolved = result.resolved;
       if (!enabled || !enabled_draw_form) {
         return;
       }
+      const related = enabled_skip_existing
+        ? related_knos_in(document.getElementById("drw"))
+        : draw_form_knos(direction);
+      resolved = resolved.filter(
+        (item) => !related.has(item.kno)
+      );
 
       let created = false;
       for (const item of resolved) {
-        if (has_draw_form_chip(direction, item.kno)) continue;
         add_official_draw_form_chip(
           direction,
           item.kno,
@@ -6036,11 +6075,17 @@
       const ego = normalize_ego(get_current_ego());
       if (!ego) throw new Error("ログイン状態を確認できません");
 
-      const { resolved, ambiguous, failed } = await resolve_field_entries(
-        entries,
-        ego
-      );
+      const result = await resolve_field_entries(entries, ego);
+      const ambiguous = result.ambiguous;
+      const failed = result.failed;
+      let resolved = result.resolved;
       if (!enabled) return;
+      if (enabled_skip_existing) {
+        const related = related_knos_in(ball);
+        resolved = resolved.filter(
+          (entry) => !related.has(entry.kno)
+        );
+      }
 
       const in_bg = direction === "bg";
       const errors = [];
@@ -6308,15 +6353,21 @@
       const ego = normalize_ego(get_current_ego());
       if (!ego) throw new Error("ログイン状態を確認できません");
 
-      const { resolved, ambiguous, failed } = await resolve_field_entries(
-        entries,
-        ego
-      );
+      const result = await resolve_field_entries(entries, ego);
+      const ambiguous = result.ambiguous;
+      const failed = result.failed;
+      let resolved = result.resolved;
       if (!enabled || !enabled_link_field) {
         input.value = original;
         input.removeAttribute("aria-busy");
         input.style.opacity = "";
         return;
+      }
+      if (enabled_skip_existing) {
+        const related = related_knos_in(input.closest(".bln"));
+        resolved = resolved.filter(
+          (item) => !related.has(item.kno)
+        );
       }
 
       let created = false;

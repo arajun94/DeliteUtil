@@ -14,6 +14,7 @@
     copy_dln: "dltUtilCopyDln",
     hover: "dltUtilHover",
     warn_duplicate: "dltUtilWarnDuplicate",
+    skip_existing: "dltUtilSkipExisting",
   };
   const LOCAL_STORAGE_KEYS = {
     enabled: "dlt_util_enabled",
@@ -26,6 +27,7 @@
     copy_dln: "dlt_util_copy_dln",
     hover: "dlt_util_hover",
     warn_duplicate: "dlt_util_warn_duplicate",
+    skip_existing: "dlt_util_skip_existing",
   };
 
   const current = {
@@ -39,6 +41,7 @@
     copy_dln: true,
     hover: true,
     warn_duplicate: true,
+    skip_existing: true,
   };
 
   let storage_ready = false;
@@ -74,6 +77,7 @@
         copy_dln: current.copy_dln,
         hover: current.hover,
         warn_duplicate: current.warn_duplicate,
+        skip_existing: current.skip_existing,
       },
       "*"
     );
@@ -103,6 +107,7 @@
       [STORAGE_KEYS.copy_dln]: true,
       [STORAGE_KEYS.hover]: true,
       [STORAGE_KEYS.warn_duplicate]: true,
+      [STORAGE_KEYS.skip_existing]: true,
     },
     (values) => {
       if (chrome.runtime.lastError) {
@@ -121,6 +126,7 @@
         copy_dln: values[STORAGE_KEYS.copy_dln] !== false,
         hover: values[STORAGE_KEYS.hover] !== false,
         warn_duplicate: values[STORAGE_KEYS.warn_duplicate] !== false,
+        skip_existing: values[STORAGE_KEYS.skip_existing] !== false,
       };
       apply(Object.assign(initial, pending_patch || {}));
       pending_patch = null;
@@ -163,6 +169,7 @@
       copy_dln: current.copy_dln,
       hover: current.hover,
       warn_duplicate: current.warn_duplicate,
+      skip_existing: current.skip_existing,
     });
   });
 
