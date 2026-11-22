@@ -5296,6 +5296,138 @@
     }
   }
 
+  let list_anchor_hold = null;
+
+  function stop_list_anchor_hold() {
+    const hold = list_anchor_hold;
+    if (!hold) return;
+    list_anchor_hold = null;
+    hold.active = false;
+    if (hold.timer) clearInterval(hold.timer);
+    if (hold.observer) hold.observer.disconnect();
+    if (hold.mutation) hold.mutation.disconnect();
+    for (const [type, handler, capture] of hold.listeners || []) {
+      try {
+        window.removeEventListener(type, handler, capture);
+      } catch (error) {
+        // 解除できなくても処理を続ける
+      }
+    }
+  }
+
+  // 一覧同期直後は、広告の読み込みや画像の高さ変化で位置がずれる。
+  // 8秒間は基準の輪郭の画面位置を監視して、ずれた分を即座に戻す。
+  function start_list_anchor_hold(anchor) {
+    stop_list_anchor_hold();
+    if (!anchor || !(anchor.el instanceof Element)) return;
+
+    const hold = {
+      anchor,
+      active: true,
+      timer: null,
+      observer: null,
+      mutation: null,
+      listeners: [],
+      adjusting_until: 0,
+      end_at: performance.now() + 8000,
+    };
+    list_anchor_hold = hold;
+
+    const resolve_anchor = () => {
+      if (anchor.el && anchor.el.isConnected) return anchor.el;
+      if (!anchor.kno) return null;
+      const article = document.querySelector(
+        `#ls .bln article.mg.oln[data-kno="${anchor.kno}"]`
+      );
+      return article ? article.closest(".bln") : null;
+    };
+
+    const apply = () => {
+      if (!hold.active) return;
+      if (performance.now() >= hold.end_at) {
+        stop_list_anchor_hold();
+        return;
+      }
+      const el = resolve_anchor();
+      if (!el) {
+        stop_list_anchor_hold();
+        return;
+      }
+      const delta = el.getBoundingClientRect().top - anchor.top;
+      if (Math.abs(delta) >= 1) {
+        hold.adjusting_until = performance.now() + 120;
+        scroll_list_anchor_instantly(delta);
+      }
+    };
+
+    const on_scroll = () => {
+      if (!hold.active) return;
+      if (performance.now() > hold.adjusting_until) {
+        stop_list_anchor_hold();
+      }
+    };
+    const on_interact = () => stop_list_anchor_hold();
+
+    const listeners = [
+      ["scroll", on_scroll, true],
+      ["wheel", on_interact, { capture: true, passive: true }],
+      ["touchstart", on_interact, { capture: true, passive: true }],
+      ["keydown", on_interact, true],
+      ["mousedown", on_interact, true],
+    ];
+    for (const [type, handler, capture] of listeners) {
+      window.addEventListener(type, handler, capture);
+      hold.listeners.push([
+        type,
+        handler,
+        capture && typeof capture === "object"
+          ? { capture: true, passive: capture.passive }
+          : capture,
+      ]);
+    }
+
+    const observe_targets = () => {
+      if (!hold.observer) return;
+      const targets = [
+        document.body,
+        document.documentElement,
+        document.getElementById("ls"),
+        ...document.querySelectorAll(
+          "#ls > div.pg, #ls .ad, #ls ins.adsbygoogle"
+        ),
+      ];
+      for (const target of targets) {
+        if (!(target instanceof Element)) continue;
+        try {
+          hold.observer.observe(target);
+        } catch (error) {
+          // 監視できなくてもタイマーで補正する
+        }
+      }
+    };
+
+    if (typeof ResizeObserver === "function") {
+      hold.observer = new ResizeObserver(() => apply());
+      observe_targets();
+    }
+    if (typeof MutationObserver === "function") {
+      const root = document.getElementById("ls") || document.body;
+      if (root) {
+        hold.mutation = new MutationObserver(() => {
+          observe_targets();
+          apply();
+        });
+        hold.mutation.observe(root, {
+          childList: true,
+          subtree: true,
+        });
+      }
+    }
+
+    hold.timer = setInterval(apply, 80);
+    apply();
+  }
+
   function schedule_current_list_refresh() {
     if (!enabled) return;
     if (list_refresh_timer) clearTimeout(list_refresh_timer);
@@ -5323,6 +5455,7 @@
         const anchor = capture_list_scroll_anchor();
         await sync_current_list_from_server();
         restore_list_scroll_anchor(anchor);
+        start_list_anchor_hold(anchor);
         clear_list_refresh_anchor();
       } while (list_sync_pending && enabled);
     } finally {
