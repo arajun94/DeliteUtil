@@ -1322,13 +1322,6 @@
     if (!(target instanceof Element)) return;
     const sgn = target.closest(".sgn_bg");
     if (!sgn) return;
-    const ball = sgn.closest(".bln");
-    const editable =
-      !!sgn.closest("#drw") ||
-      !!sgn.closest(".dlt-util-draw-ball") ||
-      !!sgn.closest(".dln.ed") ||
-      !!(ball && ball.querySelector(".dln.ed"));
-    if (!editable) return;
     reveal_link_field_input(sgn);
   }
 
@@ -1343,14 +1336,10 @@
     if (panel && !enabled_hover) return;
 
     const in_drw = !!sgn.closest("#drw");
-    const ball = sgn.closest(".bln");
-    const editable =
-      in_drw ||
-      !!panel ||
-      !!sgn.closest(".dln.ed") ||
-      !!(ball && ball.querySelector(".dln.ed"));
-    if (!editable) return;
     if (in_drw && !enabled_draw_form) return;
+
+    const input = reveal_link_field_input(sgn);
+    if (!input) return;
 
     event.preventDefault();
     event.stopPropagation();
@@ -1361,8 +1350,6 @@
       restored_drw = null;
     }
 
-    const input = reveal_link_field_input(sgn);
-    if (!input) return;
     try {
       input.focus({ preventScroll: true });
     } catch (error) {
