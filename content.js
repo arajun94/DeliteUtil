@@ -5237,6 +5237,9 @@
 
   function scroll_list_anchor_instantly(delta) {
     if (!delta) return;
+    if (list_anchor_hold) {
+      list_anchor_hold.adjusting_until = performance.now() + 120;
+    }
     const html = document.documentElement;
     const body = document.body;
     const html_behavior = html ? html.style.scrollBehavior : "";
@@ -5303,7 +5306,7 @@
     if (!hold) return;
     list_anchor_hold = null;
     hold.active = false;
-    if (hold.timer) clearInterval(hold.timer);
+    if (hold.raf) cancelAnimationFrame(hold.raf);
     if (hold.observer) hold.observer.disconnect();
     if (hold.mutation) hold.mutation.disconnect();
     for (const [type, handler, capture] of hold.listeners || []) {
@@ -5324,7 +5327,7 @@
     const hold = {
       anchor,
       active: true,
-      timer: null,
+      raf: null,
       observer: null,
       mutation: null,
       listeners: [],
@@ -5424,7 +5427,14 @@
       }
     }
 
-    hold.timer = setInterval(apply, 80);
+    const tick = () => {
+      if (!hold.active) return;
+      apply();
+      if (hold.active) {
+        hold.raf = requestAnimationFrame(tick);
+      }
+    };
+    hold.raf = requestAnimationFrame(tick);
     apply();
   }
 
@@ -5453,7 +5463,8 @@
       do {
         list_sync_pending = false;
         const anchor = capture_list_scroll_anchor();
-        await sync_current_list_from_server();
+        start_list_anchor_hold(anchor);
+        await sync_current_list_from_server(anchor);
         restore_list_scroll_anchor(anchor);
         start_list_anchor_hold(anchor);
         clear_list_refresh_anchor();
@@ -5529,7 +5540,7 @@
 
   // サーバーの一覧フラグメント（&ls）と現在の一覧を突き合わせ、
   // 増えた輪郭を追加し、減った輪郭を取り除く。
-  async function sync_current_list_from_server() {
+  async function sync_current_list_from_server(anchor) {
     if (!enabled) return;
     if (!is_list_view()) return;
 
@@ -5583,11 +5594,14 @@
       if (doc.querySelector(".msg")) {
         if (i > 0) remove_list_page(ae, pg);
         else clear_list_page(ae, pg);
+        restore_list_scroll_anchor(anchor);
         continue;
       }
 
       reconcile_list_page(ae, pg, doc);
       update_list_pager(ae, pg, doc);
+      // 次のページの取得で描画が挟まる前に、位置を合わせておく。
+      restore_list_scroll_anchor(anchor);
     }
   }
 
