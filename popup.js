@@ -13,6 +13,7 @@
     hover: "dltUtilHover",
     warn_duplicate: "dltUtilWarnDuplicate",
     prevent_self: "dltUtilPreventSelf",
+    field_hover_focus: "dltUtilFieldHoverFocus",
   };
 
   const toggle = document.getElementById("toggle");
@@ -25,6 +26,9 @@
   const toggleCopyDln = document.getElementById("toggle-copy-dln");
   const toggleHover = document.getElementById("toggle-hover");
   const toggleWarnDuplicate = document.getElementById("toggle-warn-duplicate");
+  const toggleFieldHoverFocus = document.getElementById(
+    "toggle-field-hover-focus"
+  );
   const togglePreventSelf = document.getElementById("toggle-prevent-self");
   const status = document.getElementById("status");
   const options = document.getElementById("options");
@@ -56,6 +60,7 @@
     hover: true,
     warn_duplicate: true,
     prevent_self: true,
+    field_hover_focus: true,
   };
 
   // 初期読み込み中にユーザーが操作した項目は、その操作を優先する
@@ -73,6 +78,7 @@
     hover: false,
     warn_duplicate: false,
     prevent_self: false,
+    field_hover_focus: false,
   };
 
   function normalizeAreButton() {
@@ -94,6 +100,7 @@
     toggleCopyDln.checked = state.copy_dln;
     toggleHover.checked = state.hover;
     toggleWarnDuplicate.checked = state.warn_duplicate;
+    toggleFieldHoverFocus.checked = state.field_hover_focus;
     togglePreventSelf.checked = state.prevent_self;
 
     const effective =
@@ -120,6 +127,7 @@
     toggleCopyDln.disabled = disabled;
     toggleHover.disabled = disabled;
     toggleWarnDuplicate.disabled = disabled;
+    toggleFieldHoverFocus.disabled = disabled;
     togglePreventSelf.disabled = disabled;
     toggleAreButton.title = areAvailable
       ? ""
@@ -244,6 +252,7 @@
       [STORAGE_KEYS.hover]: true,
       [STORAGE_KEYS.warn_duplicate]: true,
       [STORAGE_KEYS.prevent_self]: true,
+      [STORAGE_KEYS.field_hover_focus]: true,
     },
     (values) => {
       if (chrome.runtime.lastError) {
@@ -334,6 +343,13 @@
     state.warn_duplicate = toggleWarnDuplicate.checked;
     render();
     save("warn_duplicate", state.warn_duplicate);
+  });
+
+  toggleFieldHoverFocus.addEventListener("change", () => {
+    touched.field_hover_focus = true;
+    state.field_hover_focus = toggleFieldHoverFocus.checked;
+    render();
+    save("field_hover_focus", state.field_hover_focus);
   });
 
   togglePreventSelf.addEventListener("change", () => {

@@ -14,6 +14,7 @@
   const COPY_DLN_STORAGE_KEY = "dlt_util_copy_dln";
   const HOVER_STORAGE_KEY = "dlt_util_hover";
   const WARN_DUPLICATE_STORAGE_KEY = "dlt_util_warn_duplicate";
+  const FIELD_HOVER_FOCUS_STORAGE_KEY = "dlt_util_field_hover_focus";
   const PREVENT_SELF_STORAGE_KEY = "dlt_util_prevent_self";
   const DEFAULT_ENABLED = true;
 
@@ -47,6 +48,10 @@
   let enabled_copy_dln = load_flag(COPY_DLN_STORAGE_KEY);
   let enabled_hover = load_flag(HOVER_STORAGE_KEY);
   let enabled_warn_duplicate = load_flag(WARN_DUPLICATE_STORAGE_KEY);
+  let enabled_field_hover_focus = load_flag(
+    FIELD_HOVER_FOCUS_STORAGE_KEY,
+    true
+  );
   let enabled_prevent_self = load_flag(PREVENT_SELF_STORAGE_KEY, true);
   // 起動直後の bridge メッセージでも参照できるよう、UI状態は先に初期化する。
   let copy_tip_el = null;
@@ -256,6 +261,13 @@
       enabled_warn_duplicate = data.warn_duplicate;
       persist_flag(WARN_DUPLICATE_STORAGE_KEY, enabled_warn_duplicate);
       if (!enabled_warn_duplicate) reset_draw_save_warning_arm();
+    }
+    if (typeof data.field_hover_focus === "boolean") {
+      enabled_field_hover_focus = data.field_hover_focus;
+      persist_flag(
+        FIELD_HOVER_FOCUS_STORAGE_KEY,
+        enabled_field_hover_focus
+      );
     }
     if (typeof data.prevent_self === "boolean") {
       enabled_prevent_self = data.prevent_self;
@@ -1115,6 +1127,16 @@
     document.addEventListener("keydown", handle_brace_tab_key, true);
     document.addEventListener("click", handle_link_field_event, true);
     document.addEventListener("click", handle_draw_form_sgn_click, true);
+    document.addEventListener(
+      "mouseover",
+      handle_field_hover_focus_in,
+      true
+    );
+    document.addEventListener(
+      "mouseout",
+      handle_field_hover_focus_out,
+      true
+    );
     document.addEventListener("dragover", handle_draw_form_drag_over, true);
     document.addEventListener("dragleave", handle_draw_form_drag_leave, true);
     document.addEventListener("drop", handle_draw_form_drop, true);
@@ -4232,6 +4254,68 @@
       ae.bln.ch_btn_lkl(ae(button), !is_out);
     } catch (error) {
       notify_link_error(error);
+    }
+  }
+
+  function handle_field_hover_focus_in(event) {
+    if (!enabled || !enabled_field_hover_focus) return;
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const input = target.closest("input.drg_in");
+    if (!(input instanceof HTMLInputElement)) return;
+    if (input.disabled) return;
+    if (getComputedStyle(input).display === "none") return;
+    if (document.activeElement === input) return;
+    try {
+      input.focus({ preventScroll: true });
+    } catch (error) {
+      // フォーカスできなくても入力欄の表示は続ける
+    }
+  }
+
+  function handle_field_hover_focus_out(event) {
+    if (!enabled || !enabled_field_hover_focus) return;
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const related = event.relatedTarget;
+
+    const input = target.closest("input.drg_in");
+    if (input instanceof HTMLInputElement) {
+      const parent = input.parentElement;
+      const icon = parent
+        ? parent.querySelector(".sgn_bg")
+        : null;
+      if (
+        related instanceof Node &&
+        (input.contains(related) ||
+          (icon && icon.contains(related)))
+      ) {
+        return;
+      }
+      if (document.activeElement === input) {
+        input.blur();
+      }
+      return;
+    }
+
+    // リンクアイコン経由でフォーカスされた欄も、アイコンから
+    // 離れた時点で黄色い枠を解除する。
+    const sgn = target.closest(".sgn_bg");
+    if (!sgn) return;
+    const parent = sgn.parentElement;
+    const field_input = parent
+      ? parent.querySelector("input.drg_in")
+      : null;
+    if (!(field_input instanceof HTMLInputElement)) return;
+    if (
+      related instanceof Node &&
+      (sgn.contains(related) ||
+        field_input.contains(related))
+    ) {
+      return;
+    }
+    if (document.activeElement === field_input) {
+      field_input.blur();
     }
   }
 
