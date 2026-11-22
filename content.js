@@ -1306,23 +1306,38 @@
   }
 
   function handle_draw_form_sgn_click(event) {
-    if (!enabled || !enabled_draw_form) return;
-    const sgn = event.target.closest("#drw .sgn_bg");
+    if (!enabled) return;
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+
+    const panel = target.closest(".dlt-util-draw-ball");
+    const sgn = panel
+      ? target.closest(".sgn_bg")
+      : target.closest("#drw .sgn_bg");
     if (!sgn) return;
+    if (panel && !enabled_hover) return;
+    if (!panel && !enabled_draw_form) return;
+
     event.preventDefault();
     event.stopPropagation();
 
-    draw_form_links_cleared = false;
-    draw_form_restored = false;
-    restored_drw = null;
+    if (!panel) {
+      draw_form_links_cleared = false;
+      draw_form_restored = false;
+      restored_drw = null;
+    }
 
     const parent = sgn.parentElement;
     const input = parent ? parent.querySelector("input.drg_in") : null;
     if (!input) return;
     input.style.display = "inline-block";
     input.classList.add("shw");
-    input.focus();
-    sync_are_buttons();
+    try {
+      input.focus({ preventScroll: true });
+    } catch (error) {
+      input.focus();
+    }
+    if (!panel) sync_are_buttons();
   }
 
   function is_touch_mode() {
