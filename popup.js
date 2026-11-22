@@ -12,7 +12,6 @@
     copy_dln: "dltUtilCopyDln",
     hover: "dltUtilHover",
     warn_duplicate: "dltUtilWarnDuplicate",
-    skip_existing: "dltUtilSkipExisting",
   };
 
   const toggle = document.getElementById("toggle");
@@ -25,7 +24,6 @@
   const toggleCopyDln = document.getElementById("toggle-copy-dln");
   const toggleHover = document.getElementById("toggle-hover");
   const toggleWarnDuplicate = document.getElementById("toggle-warn-duplicate");
-  const toggleSkipExisting = document.getElementById("toggle-skip-existing");
   const status = document.getElementById("status");
   const options = document.getElementById("options");
   const hint = document.getElementById("hint");
@@ -55,7 +53,6 @@
     copy_dln: true,
     hover: true,
     warn_duplicate: true,
-    skip_existing: true,
   };
 
   // 初期読み込み中にユーザーが操作した項目は、その操作を優先する
@@ -72,7 +69,6 @@
     copy_dln: false,
     hover: false,
     warn_duplicate: false,
-    skip_existing: false,
   };
 
   function normalizeAreButton() {
@@ -94,7 +90,6 @@
     toggleCopyDln.checked = state.copy_dln;
     toggleHover.checked = state.hover;
     toggleWarnDuplicate.checked = state.warn_duplicate;
-    toggleSkipExisting.checked = state.skip_existing;
 
     const effective =
       state.enabled &&
@@ -120,7 +115,6 @@
     toggleCopyDln.disabled = disabled;
     toggleHover.disabled = disabled;
     toggleWarnDuplicate.disabled = disabled;
-    toggleSkipExisting.disabled = disabled;
     toggleAreButton.title = areAvailable
       ? ""
       : "「前景・後景の欄」と「無名無描写」をオンにすると有効化できます";
@@ -243,7 +237,6 @@
       [STORAGE_KEYS.copy_dln]: true,
       [STORAGE_KEYS.hover]: true,
       [STORAGE_KEYS.warn_duplicate]: true,
-      [STORAGE_KEYS.skip_existing]: true,
     },
     (values) => {
       if (chrome.runtime.lastError) {
@@ -334,13 +327,6 @@
     state.warn_duplicate = toggleWarnDuplicate.checked;
     render();
     save("warn_duplicate", state.warn_duplicate);
-  });
-
-  toggleSkipExisting.addEventListener("change", () => {
-    touched.skip_existing = true;
-    state.skip_existing = toggleSkipExisting.checked;
-    render();
-    save("skip_existing", state.skip_existing);
   });
 
   chrome.storage.onChanged.addListener((changes, areaName) => {
