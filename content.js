@@ -85,6 +85,7 @@
     }
     enhance_draw_form_ui();
     sync_copy_dln_buttons();
+    sync_brace_dln_buttons();
     sync_draw_form_position();
   }, 500);
   if (typeof enabled_fallback_timer.unref === "function") {
@@ -258,6 +259,7 @@
     sync_draw_form_links();
     sync_are_buttons();
     sync_copy_dln_buttons();
+    sync_brace_dln_buttons();
     sync_draw_form_position();
     strip_nameless_edit_markers();
     mark_invisible_nameless_dlns();
@@ -1104,6 +1106,7 @@
     link_field_ui_started = true;
 
     document.addEventListener("keydown", handle_link_field_event, true);
+    document.addEventListener("keydown", handle_brace_tab_key, true);
     document.addEventListener("click", handle_link_field_event, true);
     document.addEventListener("click", handle_draw_form_sgn_click, true);
     document.addEventListener("dragover", handle_draw_form_drag_over, true);
@@ -1184,6 +1187,7 @@
     sync_draw_form_links();
     sync_are_buttons();
     sync_copy_dln_buttons();
+    sync_brace_dln_buttons();
     sync_draw_form_position();
     mark_invisible_nameless_dlns();
 
@@ -1197,6 +1201,7 @@
         sync_draw_form_links();
         sync_are_buttons();
         sync_copy_dln_buttons();
+        sync_brace_dln_buttons();
             sync_draw_form_position();
         strip_nameless_edit_markers();
         mark_invisible_nameless_dlns();
@@ -2506,6 +2511,247 @@
     });
   }
 
+  function ensure_brace_dln_style() {
+    if (document.getElementById("dlt-util-brace-dln-style")) return;
+    const style = document.createElement("style");
+    style.id = "dlt-util-brace-dln-style";
+    style.textContent = `
+      .dlt-util-brace-dln {
+        position: absolute;
+        top: 54px;
+        right: -18px;
+        width: 24px;
+        height: 24px;
+        padding: 0;
+        border: 0;
+        border-radius: 50%;
+        background: #8ccbbb;
+        color: #000;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-family: Consolas, Menlo, Monaco, monospace, sans-serif;
+        font-size: 11px;
+        font-weight: 700;
+        line-height: 1;
+        letter-spacing: -0.08em;
+        cursor: pointer;
+        pointer-events: auto !important;
+        z-index: 13;
+      }
+      .dlt-util-brace-dln:hover {
+        background: #90ee90;
+      }
+      .dlt-util-brace-dln:focus-visible {
+        outline: 2px solid #ffefaa;
+        outline-offset: 2px;
+      }
+    `;
+    (document.head || document.documentElement || document).appendChild(
+      style
+    );
+  }
+
+  function remove_brace_dln_style() {
+    const style = document.getElementById("dlt-util-brace-dln-style");
+    if (style) style.remove();
+  }
+
+  function remove_brace_dln_buttons() {
+    document
+      .querySelectorAll(".dlt-util-brace-dln")
+      .forEach((button) => button.remove());
+  }
+
+  function remember_dln_selection(textarea) {
+    if (!textarea || textarea._dltUtilSelectionTracked) return;
+    textarea._dltUtilSelectionTracked = true;
+    const save = () => {
+      textarea._dltUtilLastSelection = {
+        start: textarea.selectionStart,
+        end: textarea.selectionEnd,
+      };
+    };
+    for (const name of [
+      "focus",
+      "blur",
+      "keyup",
+      "mouseup",
+      "touchend",
+      "select",
+      "input",
+    ]) {
+      textarea.addEventListener(name, save);
+    }
+  }
+
+  function toggle_brace_selection(textarea) {
+    if (!textarea) return;
+    const value = textarea.value;
+    const saved = textarea._dltUtilLastSelection;
+    let start;
+    let end;
+    if (document.activeElement === textarea) {
+      start = textarea.selectionStart;
+      end = textarea.selectionEnd;
+    } else if (saved) {
+      start = saved.start;
+      end = saved.end;
+    } else {
+      start = value.length;
+      end = start;
+    }
+    if (!Number.isInteger(start) || start < 0) start = value.length;
+    if (!Number.isInteger(end) || end < start) end = start;
+    start = Math.min(start, value.length);
+    end = Math.min(end, value.length);
+
+    const scroll_top = textarea.scrollTop;
+    if (end > start) {
+      const selected = value.slice(start, end);
+      const first = selected.charAt(0);
+      const last = selected.charAt(selected.length - 1);
+      const wrapped =
+        (first === "{" || first === "｛") &&
+        (last === "}" || last === "｝");
+      if (wrapped) {
+        const inner = selected.slice(1, -1);
+        textarea.value =
+          value.slice(0, start) + inner + value.slice(end);
+        textarea.focus();
+        textarea.setSelectionRange(start, start + inner.length);
+        textarea._dltUtilLastSelection = {
+          start,
+          end: start + inner.length,
+        };
+      } else {
+        textarea.value =
+          value.slice(0, start) +
+          "{" +
+          selected +
+          "}" +
+          value.slice(end);
+        textarea.focus();
+        textarea.setSelectionRange(
+          start,
+          start + selected.length + 2
+        );
+        textarea._dltUtilLastSelection = {
+          start,
+          end: start + selected.length + 2,
+        };
+      }
+    } else {
+      textarea.value =
+        value.slice(0, start) + "{}" + value.slice(end);
+      textarea.focus();
+      textarea.setSelectionRange(start + 1, start + 1);
+      textarea._dltUtilLastSelection = {
+        start: start + 1,
+        end: start + 1,
+      };
+    }
+    textarea.scrollTop = scroll_top;
+    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+
+  function create_brace_dln_button() {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "dlt-util-brace-dln";
+    button.title = "選択範囲を {} で囲む／解除（Tab）";
+    button.setAttribute(
+      "aria-label",
+      "選択範囲を {} で囲む／解除"
+    );
+    button.textContent = "{}";
+    button.style.setProperty("pointer-events", "auto", "important");
+
+    button._dltUtilBraceDln = true;
+    button.addEventListener("mousedown", (event) => {
+      // 描写欄の選択状態を保ったままクリックする。
+      event.preventDefault();
+    });
+    button.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      const dln = button.closest(".dln");
+      const textarea = dln && dln.querySelector("textarea.src");
+      if (!textarea) return;
+      remember_dln_selection(textarea);
+      toggle_brace_selection(textarea);
+    });
+
+    return button;
+  }
+
+  function sync_brace_dln_buttons() {
+    if (!enabled) {
+      remove_brace_dln_buttons();
+      remove_brace_dln_style();
+      return;
+    }
+
+    ensure_brace_dln_style();
+    const targets = document.querySelectorAll(".dln.ed, #drw .dln");
+    targets.forEach((dln) => {
+      const textarea = dln.querySelector("textarea.src");
+      if (textarea) remember_dln_selection(textarea);
+      const copy = dln.querySelector(":scope > .dlt-util-copy-dln");
+      const existing = dln.querySelector(":scope > .dlt-util-brace-dln");
+      const top = copy ? "54px" : "26px";
+      if (existing && existing._dltUtilBraceDln) {
+        existing.style.top = top;
+        return;
+      }
+      if (existing) existing.remove();
+      const button = create_brace_dln_button();
+      button.style.top = top;
+      if (copy) {
+        copy.after(button);
+      } else {
+        const cnc = dln.querySelector(":scope > button.cnc");
+        if (cnc) cnc.after(button);
+        else dln.appendChild(button);
+      }
+    });
+
+    document.querySelectorAll(".dlt-util-brace-dln").forEach((button) => {
+      const dln = button.closest(".dln");
+      if (!dln) {
+        button.remove();
+        return;
+      }
+      if (!dln.classList.contains("ed") && !dln.closest("#drw")) {
+        button.remove();
+      }
+    });
+  }
+
+  function handle_brace_tab_key(event) {
+    if (!enabled) return;
+    if (
+      event.key !== "Tab" ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey
+    ) {
+      return;
+    }
+    const textarea = event.target;
+    if (!(textarea instanceof HTMLTextAreaElement)) return;
+    if (!textarea.matches("textarea.src") || !textarea.closest(".dln")) {
+      return;
+    }
+    if (textarea.readOnly || textarea.disabled) return;
+    if (textarea.selectionStart === textarea.selectionEnd) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.stopImmediatePropagation();
+    toggle_brace_selection(textarea);
+  }
+
   function ensure_draw_ball_style() {
     if (document.getElementById("dlt-util-draw-ball-style")) return;
     const style = document.createElement("style");
@@ -3295,6 +3541,17 @@
     cancel_draw_ball_close();
     draw_ball_close_timer = setTimeout(() => {
       draw_ball_close_timer = null;
+      // 次のホバーの読み込み中なら、古い吹き描きだけを閉じる。
+      // ここで close_draw_ball すると、新しいホバーの待機も
+      // 取り消されて表示されなくなる。
+      if (
+        !force &&
+        hover_preload &&
+        !hover_preload.cancelled
+      ) {
+        close_panels_from_depth(hover_preload.depth);
+        return;
+      }
       if (
         !force &&
         pointer_is_over_draw_ball()
