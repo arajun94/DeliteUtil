@@ -21,6 +21,7 @@
     are_button: "dltUtilAreButton",
     nameless: "dltUtilNameless",
     hover: "dltUtilHover",
+    field_hover_focus: "dltUtilFieldHoverFocus",
     prevent_self: "dltUtilPreventSelf",
     page_public: "dltUtilPagePublic",
   };
@@ -30,6 +31,7 @@
     [SETTING_KEYS.are_button]: true,
     [SETTING_KEYS.nameless]: true,
     [SETTING_KEYS.hover]: true,
+    [SETTING_KEYS.field_hover_focus]: true,
     [SETTING_KEYS.prevent_self]: true,
     [SETTING_KEYS.page_public]: false,
   };
@@ -40,6 +42,7 @@
     are_button: true,
     nameless: true,
     hover: true,
+    field_hover_focus: true,
     prevent_self: true,
     page_public: false,
   };
@@ -71,6 +74,8 @@
     previewKno: null,
     previewMouseX: null,
     previewCache: new Map(),
+    copyTipEl: null,
+    copyTipTimer: null,
   };
 
   // ---------------------------------------------------------------------
@@ -126,6 +131,8 @@
     settings.are_button = data[SETTING_KEYS.are_button] !== false;
     settings.nameless = data[SETTING_KEYS.nameless] !== false;
     settings.hover = data[SETTING_KEYS.hover] !== false;
+    settings.field_hover_focus =
+      data[SETTING_KEYS.field_hover_focus] !== false;
     settings.prevent_self = data[SETTING_KEYS.prevent_self] !== false;
     settings.page_public = data[SETTING_KEYS.page_public] === true;
   }
@@ -1167,6 +1174,51 @@
     .po-bar.po-busy .drg_in {
       opacity: 0.6;
     }
+    .po-are-btn {
+      position: absolute;
+      z-index: 6;
+      box-sizing: border-box;
+      width: 38px;
+      height: 26px;
+      padding: 0 7px;
+      border: 0;
+      border-radius: 13px 0 13px 0;
+      background: var(--bg-col-bln-mg, #fff);
+      color: var(--col, #333);
+      font-family: Verdana, Arial, "ヒラギノ角ゴ Pro W3",
+        "Hiragino Kaku Gothic ProN", "Meiryo", sans-serif;
+      font-size: 11px;
+      font-weight: 400;
+      line-height: 24px;
+      text-align: center;
+      white-space: nowrap;
+      cursor: pointer;
+      opacity: 0.92;
+    }
+    .po-are-btn:hover {
+      background: var(--bg-col-seld, #ffefaa);
+      color: #000;
+    }
+    .po-are-btn:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+    .po-copy-tip.is-error {
+      background-color: var(--bg-col-err);
+    }
+    .po-copy-tip {
+      position: fixed;
+      z-index: 7;
+      padding: 2px 6px;
+      border: 1px solid var(--bdr-col-mini);
+      border-radius: 4px;
+      background-color: var(--bg-col-tip);
+      color: #000;
+      font-size: 11px;
+      line-height: 1.4;
+      white-space: nowrap;
+      pointer-events: none;
+    }
     .po-status {
       position: fixed;
       left: 50%;
@@ -1284,6 +1336,239 @@
     return `${DLT_ORIGIN}/?${view}=${knoToPath(state.pageKno)}`;
   }
 
+  async function copy_text_to_clipboard(text) {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch (error) {
+      // 下の execCommand を試す
+    }
+    let textarea = null;
+    try {
+      textarea = document.createElement("textarea");
+      textarea.value = text;
+      textarea.setAttribute("readonly", "");
+      textarea.style.position = "fixed";
+      textarea.style.top = "0";
+      textarea.style.left = "0";
+      textarea.style.width = "10em";
+      textarea.style.height = "2em";
+      textarea.style.opacity = "0.01";
+      textarea.style.zIndex = "100000";
+      textarea.style.fontSize = "16px";
+      (document.body || document.documentElement).appendChild(textarea);
+      textarea.focus({ preventScroll: true });
+      textarea.select();
+      textarea.setSelectionRange(0, text.length);
+      const ok = document.execCommand("copy");
+      textarea.remove();
+      return ok;
+    } catch (error) {
+      if (textarea) textarea.remove();
+      return false;
+    }
+  }
+
+  function show_copy_tip(target, message, isError = false) {
+    if (!state.shadow) return;
+    if (!state.copyTipEl) {
+      const tip = document.createElement("div");
+      tip.className = "po-copy-tip";
+      tip.hidden = true;
+      state.shadow.appendChild(tip);
+      state.copyTipEl = tip;
+    }
+    const tip = state.copyTipEl;
+    tip.textContent = message || "";
+    tip.hidden = false;
+    tip.classList.toggle("is-error", !!isError);
+    const rect = target.getBoundingClientRect();
+    const width = tip.offsetWidth || 80;
+    const height = tip.offsetHeight || 20;
+    const left = Math.max(
+      4,
+      Math.min(rect.left, window.innerWidth - width - 4)
+    );
+    let top = rect.bottom + 4;
+    if (top + height > window.innerHeight - 4) {
+      top = rect.top - height - 4;
+    }
+    tip.style.left = `${Math.round(left)}px`;
+    tip.style.top = `${Math.round(Math.max(4, top))}px`;
+    if (state.copyTipTimer) clearTimeout(state.copyTipTimer);
+    state.copyTipTimer = setTimeout(() => {
+      state.copyTipTimer = null;
+      if (state.copyTipEl) state.copyTipEl.hidden = true;
+    }, 1200);
+  }
+
+  function bind_knob_copy(knob, item, name) {
+    knob.title = "クリックで輪符をコピー";
+    knob.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const label = String(name || item.name || "あれ").trim() || "あれ";
+      const text = `{${label} ${item.kno}}`;
+      copy_text_to_clipboard(text).then((ok) => {
+        show_copy_tip(
+          knob,
+          ok ? "コピー完了" : "コピーできませんでした",
+          !ok
+        );
+      });
+    });
+  }
+
+  function update_are_button(direction) {
+    const els = state.els && state.els[direction];
+    if (!els || !els.areButton) return;
+    const button = els.areButton;
+    const available =
+      state.visible &&
+      settings.enabled &&
+      settings.link_field &&
+      settings.are_button &&
+      settings.nameless &&
+      state.fieldOpen[direction] &&
+      !state.busy;
+    button.hidden = !available;
+    if (!available) return;
+    const input = els.input;
+    const parent = input.parentElement;
+    if (!parent) return;
+    const inputRect = input.getBoundingClientRect();
+    const parentRect = parent.getBoundingClientRect();
+    const parentStyle = getComputedStyle(parent);
+    const borderLeft = parseFloat(parentStyle.borderLeftWidth) || 0;
+    const borderTop = parseFloat(parentStyle.borderTopWidth) || 0;
+    const width = button.offsetWidth || 38;
+    const height = button.offsetHeight || 26;
+    const gap = Math.max(0, (inputRect.height - height) / 2);
+    button.style.left = `${Math.round(
+      Math.max(
+        0,
+        inputRect.right - parentRect.left - borderLeft - width - gap
+      )
+    )}px`;
+    button.style.top = `${Math.round(
+      inputRect.top - parentRect.top - borderTop + gap
+    )}px`;
+    button.disabled = state.busy;
+  }
+
+  function extract_drop_knos(text) {
+    const value = String(text || "");
+    const ego = state.session && state.session.ego;
+    const out = [];
+    const seen = new Set();
+    const add = (raw) => {
+      const kno = normalizeKno(raw, ego);
+      if (!kno || seen.has(kno)) return;
+      seen.add(kno);
+      out.push(kno);
+    };
+    for (const match of value.matchAll(
+      /K#(?:[0-9A-Z]{1,4})?\/[0-9A-Z]{4}(?:-[0-9A-Z]{4})?/gi
+    )) {
+      add(match[0]);
+    }
+    for (const match of value.matchAll(
+      /KNo\.([0-9A-Z]{1,4}\/[0-9A-Z]{4}(?:-[0-9A-Z]{4})?)/gi
+    )) {
+      add(`K#${match[1]}`);
+    }
+    return out;
+  }
+
+  function drop_text(dataTransfer) {
+    if (!dataTransfer) return "";
+    let text = "";
+    try {
+      text =
+        dataTransfer.getData("text/plain") ||
+        dataTransfer.getData("text/uri-list") ||
+        "";
+    } catch (error) {
+      text = "";
+    }
+    try {
+      const html = dataTransfer.getData("text/html");
+      if (html) {
+        const doc = new DOMParser().parseFromString(html, "text/html");
+        const anchors = Array.from(doc.querySelectorAll("a[href]"));
+        const extra = anchors.length
+          ? anchors
+              .map(
+                (anchor) =>
+                  `${anchor.textContent || ""}\n${
+                    anchor.getAttribute("href") || ""
+                  }`
+              )
+              .join("\n")
+          : (doc.body && doc.body.textContent) || "";
+        if (extra) text = `${text}\n${extra}`;
+      }
+    } catch (error) {
+      // text/plain だけを使う
+    }
+    return text.trim();
+  }
+
+  async function add_knos(direction, knos) {
+    if (state.busy || !settings.enabled) return;
+    const list = Array.from(new Set(knos || [])).filter(Boolean);
+    if (!list.length) return;
+    set_busy(true);
+    try {
+      const pageKno = await ensurePageOutline();
+      const ego = state.session && state.session.ego;
+      let count = 0;
+      for (const raw of list) {
+        const kno = normalizeKno(raw, ego);
+        if (!kno) continue;
+        await linkRelation(direction, kno, pageKno);
+        count += 1;
+      }
+      set_busy(false);
+      open_field(direction, true);
+      set_status_direction(
+        direction,
+        `${direction_label(direction)}に引き入れました: ${count}件`
+      );
+    } catch (error) {
+      set_busy(false);
+      open_field(direction, true);
+      set_status_direction(
+        direction,
+        error && error.message ? error.message : String(error),
+        true
+      );
+    }
+  }
+
+  async function handle_drop(direction, dataTransfer) {
+    if (state.busy || !settings.enabled) return;
+    const text = drop_text(dataTransfer);
+    if (!text) return;
+    const knos = extract_drop_knos(text);
+    if (knos.length > 0) {
+      await add_knos(direction, knos);
+      return;
+    }
+    const name = text
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .find(
+        (line) =>
+          line && !line.startsWith("#") && !/^https?:\/\//i.test(line)
+      );
+    if (name) {
+      await add_relation(direction, name);
+    }
+  }
+
   function create_official_chip(item, direction) {
     const chip = document.createElement("span");
     chip.className = "oln ikon III";
@@ -1293,6 +1578,7 @@
     const left = document.createElement("span");
     left.className = "knob l";
     left.textContent = "{";
+    bind_knob_copy(left, item);
     chip.appendChild(left);
 
     if (
@@ -1322,6 +1608,7 @@
     const right = document.createElement("span");
     right.className = "knob r";
     right.textContent = "}";
+    bind_knob_copy(right, item);
     chip.appendChild(right);
 
     chip.addEventListener("mouseenter", (event) => {
@@ -1401,6 +1688,9 @@
       "keypress",
       "contextmenu",
       "submit",
+      "dragenter",
+      "dragover",
+      "drop",
     ]) {
       host.addEventListener(type, (event) => event.stopPropagation());
     }
@@ -1423,8 +1713,50 @@
       sgn,
       input,
       cnt,
+      areButton: null,
       composing: false,
     };
+
+    const areButton = document.createElement("button");
+    areButton.type = "button";
+    areButton.className = "po-are-btn";
+    areButton.textContent = "あれ";
+    areButton.setAttribute(
+      "aria-label",
+      `${direction_label(direction)}に無名無描写輪郭を引き入れる`
+    );
+    areButton.hidden = true;
+    areButton.addEventListener("mousedown", (event) => {
+      // クリックで入力欄からフォーカスが外れないようにする。
+      event.preventDefault();
+    });
+    areButton.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      add_nameless(direction);
+    });
+    const inputParent = input.parentElement;
+    if (inputParent) {
+      // 影のルートへ接続する前は computed style が当てにならないため、
+      // 「あれ」ボタンの基準になるよう常に relative を指定する。
+      inputParent.style.position = "relative";
+      inputParent.appendChild(areButton);
+    }
+    els.areButton = areButton;
+    if (typeof ResizeObserver !== "undefined") {
+      const observer = new ResizeObserver(() => {
+        update_are_button(direction);
+      });
+      observer.observe(input);
+    }
+    areButton.addEventListener("mouseleave", (event) => {
+      if (!settings.field_hover_focus || state.busy) return;
+      const related = event.relatedTarget;
+      if (related instanceof Node && input.contains(related)) return;
+      if (state.shadow && state.shadow.activeElement === input) {
+        input.blur();
+      }
+    });
 
     sgn.addEventListener("mouseenter", () => {
       if (!HOVER_CAPABLE || state.busy) return;
@@ -1436,6 +1768,7 @@
       if (state.busy || !settings.enabled) return;
       if (
         event.shiftKey &&
+        settings.link_field &&
         settings.are_button &&
         settings.nameless
       ) {
@@ -1453,10 +1786,39 @@
       if (!state.fieldOpen[direction]) {
         open_field(direction, false);
       }
+      if (!settings.field_hover_focus) return;
       try {
         input.focus({ preventScroll: true });
       } catch (error) {
         input.focus();
+      }
+    });
+    input.addEventListener("mouseleave", (event) => {
+      if (!settings.field_hover_focus || state.busy) return;
+      const related = event.relatedTarget;
+      if (
+        related instanceof Node &&
+        (input.contains(related) ||
+          (els.areButton && els.areButton.contains(related)))
+      ) {
+        return;
+      }
+      if (state.shadow && state.shadow.activeElement === input) {
+        input.blur();
+      }
+    });
+    sgn.addEventListener("mouseleave", (event) => {
+      if (!settings.field_hover_focus || state.busy) return;
+      const related = event.relatedTarget;
+      if (
+        related instanceof Node &&
+        (input.contains(related) ||
+          (els.areButton && els.areButton.contains(related)))
+      ) {
+        return;
+      }
+      if (state.shadow && state.shadow.activeElement === input) {
+        input.blur();
       }
     });
     input.addEventListener("focus", () => {
@@ -1491,6 +1853,28 @@
       }
     });
 
+    for (const target of [container, input]) {
+      target.addEventListener("dragover", (event) => {
+        if (!settings.enabled || state.busy) return;
+        event.preventDefault();
+        if (event.dataTransfer) {
+          event.dataTransfer.dropEffect = "copy";
+        }
+      });
+      target.addEventListener("drop", (event) => {
+        if (!settings.enabled || state.busy) return;
+        event.preventDefault();
+        event.stopPropagation();
+        handle_drop(direction, event.dataTransfer).catch((error) => {
+          set_status_direction(
+            direction,
+            error && error.message ? error.message : String(error),
+            true
+          );
+        });
+      });
+    }
+
     return els;
   }
 
@@ -1500,6 +1884,9 @@
     state.fieldOpen[direction] = true;
     els.input.style.display = "inline-block";
     els.input.classList.add("shw");
+    update_are_button(direction);
+    setTimeout(() => update_are_button(direction), 0);
+    setTimeout(() => update_are_button(direction), 140);
     if (focus) {
       const apply_focus = () => {
         if (
@@ -1529,6 +1916,7 @@
     els.input.classList.remove("shw");
     els.input.style.display = "none";
     els.input.blur();
+    update_are_button(direction);
   }
 
   function set_busy(busy) {
@@ -1638,6 +2026,7 @@
       els.input.classList.remove("shw");
     }
     els.bar.classList.toggle("po-busy", state.busy);
+    update_are_button(direction);
   }
 
   async function add_relation(direction, raw) {
@@ -1653,8 +2042,8 @@
       const target = await resolveTarget(value);
       await linkRelation(direction, target.kno, pageKno);
       els.input.value = "";
-      close_field(direction, false);
       set_busy(false);
+      open_field(direction, true);
       set_status_direction(
         direction,
         `${direction_label(direction)}に引き入れました: ${
@@ -1674,19 +2063,23 @@
 
   async function add_nameless(direction) {
     if (state.busy || !settings.enabled) return;
-    if (!settings.are_button || !settings.nameless) return;
+    if (!settings.link_field || !settings.are_button || !settings.nameless) {
+      return;
+    }
     set_busy(true);
     try {
       const pageKno = await ensurePageOutline();
       const target = await createNamelessTarget();
       await linkRelation(direction, target.kno, pageKno);
       set_busy(false);
+      open_field(direction, true);
       set_status_direction(
         direction,
         `${direction_label(direction)}に引き入れました: ${target.kno}`
       );
     } catch (error) {
       set_busy(false);
+      open_field(direction, true);
       set_status_direction(
         direction,
         error && error.message ? error.message : String(error),
@@ -1833,6 +2226,7 @@
     h1.appendChild(left);
 
     const name = (info && info.name) || item.name || "あれ";
+    bind_knob_copy(left, item, name);
     const knm = document.createElement("span");
     knm.className = "knm";
     knm.dataset.src = name;
@@ -1875,6 +2269,7 @@
     knobR.textContent = "}";
     const cbd = icon_span("cbd", "icn_ cbd sz16");
     knobR.appendChild(cbd);
+    bind_knob_copy(knobR, item, name);
     right.appendChild(knobR);
     h1.appendChild(right);
     return h1;
@@ -2071,6 +2466,13 @@
       state.host.style.display = "none";
     }
     hide_mini();
+    if (state.copyTipTimer) {
+      clearTimeout(state.copyTipTimer);
+      state.copyTipTimer = null;
+    }
+    if (state.copyTipEl) {
+      state.copyTipEl.hidden = true;
+    }
     if (state.statusTimer) {
       clearTimeout(state.statusTimer);
       state.statusTimer = null;
