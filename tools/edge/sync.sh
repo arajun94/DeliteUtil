@@ -7,6 +7,7 @@ WIN="/mnt/c/Users/arajun/AppData/Local/DliteAutomation"
 
 mkdir -p "$WIN/extension"
 cp "$ROOT/manifest.json" "$ROOT/content.js" "$ROOT/bridge.js" \
+   "$ROOT/background.js" "$ROOT/page_outline.js" \
    "$ROOT/popup.html" "$ROOT/popup.css" "$ROOT/popup.js" \
    "$WIN/extension/"
 cp "$ROOT/tools/edge/edge_automation.py" "$WIN/edge_automation.py"

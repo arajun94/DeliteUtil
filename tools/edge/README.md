@@ -94,6 +94,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\Users\arajun\AppData\
 
 - テスト用プロファイルでは `edge://extensions` の「開発者モード」をオンにしてください。オフのままだとアンパック拡張が無効になり、content script が動作しません。
 - 拡張機能を変更したら、毎回 `bash tools/edge/sync.sh` で Windows 側へコピーし、Edge を再起動してください。アンパック拡張は自動リロードされません。
+- `background.js` を変更した場合、Edge を再起動しても古いサービスワーカーが残ることがあります。その場合は `edge://extensions` で拡張機能を再読み込みするか、テスト用プロファイルの `Default/Service Worker` を退避してから再起動してください。
 - 専用プロファイルにはデライトのログイン Cookie が保存されます。ローカルPC外には共有しないでください。
 - このディレクトリは拡張機能本体には含まれません（`manifest.json` から参照されません）。
 - Playwright の `channel="msedge"` は Windows のシステム Edge を起動します。WSL 側の Chromium ではありません。

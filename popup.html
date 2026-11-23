@@ -22,6 +22,18 @@
         Webページをシェア
       </button>
       <p id="share-status" class="share-status" aria-live="polite" hidden></p>
+      <div id="page-outline-options" class="page-outline-options" hidden>
+        <label class="inline-check">
+          <input id="page-public" type="checkbox">
+          <span>ページ輪郭を公開する</span>
+        </label>
+        <p class="share-note">
+          オフのときは未公開で作成します。新しく作成する前景・後景も同じ公開設定になります。ページ輪郭ではデライトの「前景・後景の欄」「あれ」「ホバー」設定を使用します。
+        </p>
+        <button id="share-form" class="link-button" type="button">
+          従来の描出フォームで開く
+        </button>
+      </div>
     </section>
 
     <section id="settings" class="card" aria-disabled="false">
@@ -183,6 +195,8 @@
           </label>
         </div>
       </div>
+
+      <p id="hint" class="hint" hidden></p>
 
     </section>
 

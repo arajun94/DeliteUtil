@@ -36,6 +36,12 @@
   const settings = document.getElementById("settings");
   const shareButton = document.getElementById("share-page");
   const shareStatus = document.getElementById("share-status");
+  const pageOutlineOptions = document.getElementById(
+    "page-outline-options"
+  );
+  const pagePublic = document.getElementById("page-public");
+  const shareFormButton = document.getElementById("share-form");
+  const PAGE_PUBLIC_KEY = "dltUtilPagePublic";
 
   function set_hint(message) {
     if (!hint) return;
@@ -146,7 +152,11 @@
       );
     }
 
-    if (disabled) {
+    if (settings_inactive) {
+      set_hint(
+        "設定はデライトのページでのみ変更できます。ページ輪郭では保存済みの設定を使用します。"
+      );
+    } else if (disabled) {
       set_hint("全体がオフの間は、個別の設定は反映されません。");
     } else if (
       !state.dln &&
@@ -185,10 +195,11 @@
     });
   }
 
-  function set_share_status(message) {
+  function set_share_status(message, kind = "error") {
     if (!shareStatus) return;
     shareStatus.hidden = !message;
     shareStatus.textContent = message || "";
+    shareStatus.classList.toggle("is-info", kind === "info");
   }
 
   function build_share_url(title, url) {
@@ -196,6 +207,101 @@
     return `https://dlt.kitetu.com/?kw=${encodeURIComponent(
       label
     )}&dln=${encodeURIComponent(url)}#drw`;
+  }
+
+  function send_to_tab(tabId, message) {
+    return new Promise((resolve, reject) => {
+      try {
+        chrome.tabs.sendMessage(tabId, message, (response) => {
+          const error = chrome.runtime.lastError;
+          if (error) reject(new Error(error.message));
+          else resolve(response);
+        });
+      } catch (error) {
+        reject(error);
+      }
+    });
+  }
+
+  function inject_page_outline(tabId) {
+    return new Promise((resolve, reject) => {
+      try {
+        chrome.scripting.executeScript(
+          {
+            target: { tabId },
+            files: ["page_outline.js"],
+          },
+          (results) => {
+            const error = chrome.runtime.lastError;
+            if (error) reject(new Error(error.message));
+            else resolve(results);
+          }
+        );
+      } catch (error) {
+        reject(error);
+      }
+    });
+  }
+
+  function update_overlay_state(response) {
+    if (!shareButton) return;
+    if (response && response.visible) {
+      shareButton.textContent = "ページ輪郭を非表示";
+      const kno = response.pageKno
+        ? `ページ輪郭: ${response.pageKno}`
+        : "ページ輪郭: 未描出";
+      set_share_status(
+        response.busy ? `${kno}（処理中…）` : kno,
+        "info"
+      );
+    } else {
+      shareButton.textContent = "ページ輪郭を表示";
+      set_share_status(null);
+    }
+  }
+
+  function open_share_form(tab) {
+    chrome.tabs.create({ url: build_share_url(tab.title, tab.url) }, () => {
+      if (chrome.runtime.lastError) {
+        if (shareButton) shareButton.disabled = false;
+        set_share_status("シェア画面を開けませんでした。");
+        return;
+      }
+      window.close();
+    });
+  }
+
+  async function toggle_page_outline(tab) {
+    set_share_status(null);
+    shareButton.disabled = true;
+    try {
+      let response;
+      try {
+        response = await send_to_tab(tab.id, {
+          type: "dlt-page-outline:toggle",
+        });
+      } catch (error) {
+        await inject_page_outline(tab.id);
+        response = await send_to_tab(tab.id, {
+          type: "dlt-page-outline:toggle",
+        });
+      }
+      if (!response) {
+        throw new Error("ページ輪郭の応答がありません");
+      }
+      if (response.error) {
+        throw new Error(response.error);
+      }
+      update_overlay_state(response);
+    } catch (error) {
+      set_share_status(
+        error && error.message
+          ? `ページ輪郭を表示できませんでした: ${error.message}`
+          : "ページ輪郭を表示できませんでした。"
+      );
+    } finally {
+      shareButton.disabled = false;
+    }
   }
 
   if (shareButton) {
@@ -214,28 +320,87 @@
           );
           return;
         }
-        chrome.tabs.create({ url: build_share_url(tab.title, tab.url) }, () => {
-          if (chrome.runtime.lastError) {
-            shareButton.disabled = false;
-            set_share_status("シェア画面を開けませんでした。");
-            return;
-          }
-          window.close();
-        });
+        if (
+          /^https:\/\/dlt\.kitetu\.com(?:\/|$)/i.test(tab.url || "")
+        ) {
+          open_share_form(tab);
+          return;
+        }
+        toggle_page_outline(tab);
       });
     });
   }
 
-  function update_settings_scope() {
+  if (shareFormButton) {
+    shareFormButton.addEventListener("click", () => {
+      set_share_status(null);
+      chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+        const error = chrome.runtime.lastError;
+        const tab = tabs && tabs[0];
+        if (error || !tab || !/^https?:/i.test(tab.url || "")) {
+          set_share_status(
+            error
+              ? "現在のページを取得できませんでした。"
+              : "このページはシェアできません。"
+          );
+          return;
+        }
+        open_share_form(tab);
+      });
+    });
+  }
+
+  function refresh_active_tab() {
     chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
       const error = chrome.runtime.lastError;
-      const tab = tabs && tabs[0];
-      const url = (!error && tab && tab.url) || "";
-      const is_delite = /^https:\/\/dlt\.kitetu\.com(?:\/|$)/i.test(url);
-      const next = !is_delite;
-      if (settings_inactive === next) return;
-      settings_inactive = next;
-      render();
+      const tab = (!error && tabs && tabs[0]) || null;
+      const url = (tab && tab.url) || "";
+      const is_delite = /^https:\/\/dlt\.kitetu\.com(?:\/|$)/i.test(
+        url
+      );
+      const is_http = /^https?:/i.test(url);
+
+      const next_inactive = !is_delite;
+      if (settings_inactive !== next_inactive) {
+        settings_inactive = next_inactive;
+        render();
+      }
+
+      if (!shareButton) return;
+
+      if (!is_http) {
+        shareButton.disabled = true;
+        shareButton.textContent = "Webページをシェア";
+        if (pageOutlineOptions) pageOutlineOptions.hidden = true;
+        set_share_status("このページはシェアできません。");
+        return;
+      }
+
+      if (is_delite) {
+        shareButton.disabled = false;
+        shareButton.textContent = "Webページをシェア";
+        if (pageOutlineOptions) pageOutlineOptions.hidden = true;
+        set_share_status(null);
+        return;
+      }
+
+      shareButton.disabled = false;
+      shareButton.textContent = "ページ輪郭を表示";
+      if (pageOutlineOptions) pageOutlineOptions.hidden = false;
+
+      send_to_tab(tab.id, { type: "dlt-page-outline:state" })
+        .then((response) => {
+          if (response && response.error) {
+            throw new Error(response.error);
+          }
+          if (response) update_overlay_state(response);
+        })
+        .catch(() => {
+          set_share_status(
+            "ボタンを押すとページ輪郭を表示できます。",
+            "info"
+          );
+        });
     });
   }
 
@@ -375,7 +540,22 @@
     }
   });
 
+  if (pagePublic) {
+    chrome.storage.local.get(
+      { [PAGE_PUBLIC_KEY]: false },
+      (values) => {
+        if (chrome.runtime.lastError) return;
+        pagePublic.checked = values[PAGE_PUBLIC_KEY] === true;
+      }
+    );
+    pagePublic.addEventListener("change", () => {
+      chrome.storage.local.set({
+        [PAGE_PUBLIC_KEY]: pagePublic.checked,
+      });
+    });
+  }
+
   // 非同期の読み込みを待たずに既定値を表示しておく
   render();
-  update_settings_scope();
+  refresh_active_tab();
 })();

@@ -164,8 +164,69 @@ body {
   line-height: 1.5;
 }
 
+.share-status.is-info {
+  color: var(--muted);
+}
+
 .share-status[hidden] {
   display: none;
+}
+
+.page-outline-options {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.page-outline-options[hidden] {
+  display: none;
+}
+
+.inline-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--fg);
+  font-size: 11px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.inline-check input {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--accent-strong);
+  flex: none;
+}
+
+.share-note {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.55;
+}
+
+.link-button {
+  margin: 7px 0 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--link);
+  font-family: var(--font);
+  font-size: 10.5px;
+  line-height: 1.5;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.link-button:hover {
+  color: var(--accent-strong);
+}
+
+.link-button:focus-visible {
+  outline: 2px solid var(--sel);
+  outline-offset: 2px;
 }
 
 .card {
