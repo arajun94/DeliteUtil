@@ -1327,26 +1327,22 @@
   }
 
   function handle_draw_form_sgn_click(event) {
-    if (!enabled) return;
+    if (!enabled || !enabled_draw_form) return;
     const target = event.target;
     if (!(target instanceof Element)) return;
 
-    const panel = target.closest(".dlt-util-draw-ball");
-    const sgn = panel
-      ? target.closest(".sgn_bg")
-      : target.closest("#drw .sgn_bg");
+    // 描出フォームでは、リンクアイコンを押すと欄を開いて入力する。
+    // ホバー内のリンクアイコンは公式のリンク（?fg= / ?bg=）へ
+    // そのまま遷移させる。欄はアイコンへのホバーで公式UIが開く。
+    const sgn = target.closest("#drw .sgn_bg");
     if (!sgn) return;
-    if (panel && !enabled_hover) return;
-    if (!panel && !enabled_draw_form) return;
 
     event.preventDefault();
     event.stopPropagation();
 
-    if (!panel) {
-      draw_form_links_cleared = false;
-      draw_form_restored = false;
-      restored_drw = null;
-    }
+    draw_form_links_cleared = false;
+    draw_form_restored = false;
+    restored_drw = null;
 
     const parent = sgn.parentElement;
     const input = parent ? parent.querySelector("input.drg_in") : null;
@@ -1358,7 +1354,7 @@
     } catch (error) {
       input.focus();
     }
-    if (!panel) sync_are_buttons();
+    sync_are_buttons();
   }
 
   function is_touch_mode() {
