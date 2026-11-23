@@ -10,6 +10,9 @@
 
   const DLT_ORIGIN = "https://dlt.kitetu.com";
   const HOST_ID = "dlt-util-page-outline";
+  const HOST_FONT_FAMILY =
+    'Verdana, Arial, "ヒラギノ角ゴ Pro W3", ' +
+    '"Hiragino Kaku Gothic ProN", "Meiryo", sans-serif';
   if (document.getElementById(HOST_ID)) return;
   const KNO_RE =
     /K#(?:[0-9A-Z]{1,4})?\/[0-9A-Z]{4}(?:-[0-9A-Z]{4})?/i;
@@ -230,7 +233,13 @@
   function prepare_official_css(raw) {
     return String(raw || "")
       .replace(/:root\s*\{/g, ":host {")
-      .replace(/body\.drk\s*\{/g, ':host([data-dlite-theme="dark"]) {');
+      .replace(/body\.drk\s*\{/g, ':host([data-dlite-theme="dark"]) {')
+      // rem はサイト側の html の font-size に左右されるため、
+      // デライト既定の 16px を基準に px へ固定する。
+      .replace(
+        /(-?(?:\d+\.?\d*|\.\d+))rem\b/g,
+        (match, value) => `${Number(value) * 16}px`
+      );
   }
 
   function collect_css_links(doc) {
@@ -1124,8 +1133,7 @@
       all: initial;
       background: transparent !important;
       color: var(--col);
-      font-family: Verdana, Arial, "ヒラギノ角ゴ Pro W3",
-        "Hiragino Kaku Gothic ProN", "Meiryo", sans-serif;
+      font-family: ${HOST_FONT_FAMILY};
       font-size: 16px;
       position: fixed;
       inset: 0;
@@ -1174,22 +1182,34 @@
     .po-bar.po-busy .drg_in {
       opacity: 0.6;
     }
+    /* 入力欄の高さでバーが伸びないように、バー内では小さく収める。 */
+    .po-bar .drg_in {
+      height: 24px !important;
+      line-height: 22px !important;
+      padding: 0 8px !important;
+      vertical-align: top !important;
+    }
+    .po-bar.po-fg > .bln {
+      min-height: 38.4px;
+    }
+    .po-bar.po-bg > .bln > .bg {
+      min-height: 42.2px;
+    }
     .po-are-btn {
       position: absolute;
       z-index: 6;
       box-sizing: border-box;
       width: 38px;
-      height: 26px;
+      height: 24px;
       padding: 0 7px;
       border: 0;
       border-radius: 13px 0 13px 0;
       background: var(--bg-col-bln-mg, #fff);
       color: var(--col, #333);
-      font-family: Verdana, Arial, "ヒラギノ角ゴ Pro W3",
-        "Hiragino Kaku Gothic ProN", "Meiryo", sans-serif;
+      font-family: ${HOST_FONT_FAMILY};
       font-size: 11px;
       font-weight: 400;
-      line-height: 24px;
+      line-height: 22px;
       text-align: center;
       white-space: nowrap;
       cursor: pointer;
@@ -1630,6 +1650,13 @@
     host.style.zIndex = "2147483646";
     host.style.pointerEvents = "none";
     host.style.display = "none";
+    // サイト側の div / * へのフォント指定より優先し、見た目を固定する。
+    host.style.setProperty("font-family", HOST_FONT_FAMILY, "important");
+    host.style.setProperty("font-size", "16px", "important");
+    host.style.setProperty("line-height", "normal", "important");
+    host.style.setProperty("font-weight", "normal", "important");
+    host.style.setProperty("font-style", "normal", "important");
+    host.style.setProperty("letter-spacing", "normal", "important");
     const shadow = host.attachShadow({ mode: "open" });
 
     const css = `${state.officialCss || ""}\n${MINI_CSS}\n${OVERLAY_CSS}`;
