@@ -78,7 +78,6 @@
   let draw_warning_arm_timer = null;
   let field_status_unlock_timer = null;
   const search_create_locks = new Map();
-  let nameless_outline_promise = null;
   let are_resize_observer = null;
   let delite_ae_cache = null;
   enabled_fallback_timer = setTimeout(() => {
@@ -4620,7 +4619,8 @@
     return unk && dln === "";
   }
 
-  async function find_nameless_outline(ego) {
+  async function find_nameless_knos(ego) {
+    const found = new Set();
     for (const query of ["%26%20", "%20"]) {
       try {
         const xhr = await xhrGET(
@@ -4638,16 +4638,28 @@
           if (!raw_kno) continue;
           const kno = complete_relative_kno(raw_kno, ego);
           if (normalize_ego(kno.split("/")[0]) !== ego) continue;
-          if (is_nameless_article(article)) return kno;
+          if (is_nameless_article(article)) found.add(kno);
         }
       } catch (error) {
         // 次の検索方法へ
       }
     }
+    return found;
+  }
+
+  async function find_nameless_outline(ego, exclude) {
+    const knos = await find_nameless_knos(ego);
+    for (const kno of knos) {
+      if (exclude && exclude.has(kno)) continue;
+      return kno;
+    }
     return null;
   }
 
   async function create_nameless_outline(ego) {
+    // 既存の無名輪郭を再利用せず、必ず新しい輪郭を作る。
+    // 応答から知番を特定できない場合に備え、作成前の一覧を控えておく。
+    const baseline = await find_nameless_knos(ego);
     const body = new URLSearchParams({
       ego,
       knm: "",
@@ -4662,7 +4674,8 @@
     try {
       const data = JSON.parse(xhr.responseText);
       if (data && data.kno) {
-        return complete_relative_kno(data.kno, ego);
+        const kno = complete_relative_kno(data.kno, ego);
+        if (!baseline.has(kno)) return kno;
       }
     } catch (error) {
       // HTML 応答として解析する
@@ -4678,6 +4691,7 @@
       const kno = complete_relative_kno(el.dataset.kno || "", ego);
       return (
         normalize_ego(kno.split("/")[0]) === ego &&
+        !baseline.has(kno) &&
         is_nameless_article(el)
       );
     });
@@ -4685,28 +4699,24 @@
       return complete_relative_kno(article.dataset.kno, ego);
     }
 
-    const matched = (xhr.responseText || "").match(KNO_EXTRACT_PATTERN);
-    if (matched) return complete_relative_kno(matched[0], ego);
+    const matches = (xhr.responseText || "").match(
+      new RegExp(KNO_EXTRACT_PATTERN.source, "gi")
+    );
+    if (matches) {
+      for (const raw_kno of matches) {
+        const kno = complete_relative_kno(raw_kno, ego);
+        if (!baseline.has(kno)) return kno;
+      }
+    }
 
     await delay(700);
-    const found = await find_nameless_outline(ego);
+    const found = await find_nameless_outline(ego, baseline);
     if (found) return found;
     throw new Error("無名無描出輪郭を作成できませんでした");
   }
 
   function get_nameless_outline(ego) {
-    if (nameless_outline_promise) return nameless_outline_promise;
-    const task = (async () => {
-      const existing = await find_nameless_outline(ego);
-      if (existing) return existing;
-      return create_nameless_outline(ego);
-    })();
-    nameless_outline_promise = task;
-    const clear = () => {
-      if (nameless_outline_promise === task) nameless_outline_promise = null;
-    };
-    task.then(clear, clear);
-    return task;
+    return create_nameless_outline(ego);
   }
 
   function ensure_are_button_style() {
