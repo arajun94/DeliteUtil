@@ -61,14 +61,15 @@
     pagePromise: null,
     fg: [],
     bg: [],
-    barStatus: { fg: "", bg: "" },
-    barStatusError: { fg: false, bg: false },
     fieldOpen: { fg: false, bg: false },
+    officialCss: null,
+    iconSprite: null,
+    assetsPromise: null,
+    statusTimer: null,
     previewTimer: null,
     previewHideTimer: null,
-    previewEl: null,
     previewKno: null,
-    toastTimer: null,
+    previewMouseX: null,
     previewCache: new Map(),
   };
 
@@ -133,7 +134,7 @@
     const values = await storageGet(SETTING_DEFAULTS);
     readSettings(values);
     if (!settings.enabled && state.visible) {
-      hideOverlay();
+      hide_overlay();
     } else if (state.visible) {
       render();
     }
@@ -219,11 +220,36 @@
     return settings.page_public ? "0" : "14";
   }
 
-  async function getSession() {
-    if (state.session) return state.session;
-    if (state.session_promise) return state.session_promise;
+  function prepare_official_css(raw) {
+    return String(raw || "")
+      .replace(/:root\s*\{/g, ":host {")
+      .replace(/body\.drk\s*\{/g, ':host([data-dlite-theme="dark"]) {');
+  }
 
-    state.session_promise = (async () => {
+  function collect_css_links(doc) {
+    const links = [];
+    const seen = new Set();
+    for (const link of doc.querySelectorAll("link[href]")) {
+      const href = link.getAttribute("href") || "";
+      if (!/\.css(?:[?#]|$)/i.test(href)) continue;
+      try {
+        const url = new URL(href, DLT_ORIGIN).href;
+        if (new URL(url).origin !== DLT_ORIGIN) continue;
+        if (seen.has(url)) continue;
+        seen.add(url);
+        links.push(url);
+      } catch (error) {
+        // 不正な URL は無視する
+      }
+    }
+    return links;
+  }
+
+  async function load_official_assets() {
+    if (state.officialCss && state.iconSprite) return;
+    if (state.assetsPromise) return state.assetsPromise;
+
+    state.assetsPromise = (async () => {
       const response = await dltFetch(
         `/?kw=%26&_=${TIMESTAMP()}`,
         { headers: { Accept: "text/html" } }
@@ -232,12 +258,12 @@
         response.text || "",
         "text/html"
       );
-      const bodyClass =
-        (doc.body && doc.body.className) || "";
+      const bodyClass = (doc.body && doc.body.className) || "";
       const theme = /(?:^|\s)drk(?:\s|$)/.test(bodyClass)
         ? "dark"
         : "light";
       applyDeliteTheme(theme);
+
       const egoEl =
         doc.querySelector("#ego") || doc.querySelector("address.ego");
       const raw =
@@ -245,10 +271,57 @@
         (egoEl && egoEl.textContent) ||
         "";
       const ego = normalizeEgo(raw);
-      if (!ego) {
+      state.session = ego ? { ego, theme } : null;
+
+      const parts = Array.from(doc.querySelectorAll("style"))
+        .map((style) => style.textContent || "")
+        .filter(Boolean);
+      for (const url of collect_css_links(doc)) {
+        try {
+          const cssResponse = await dltFetch(url, {
+            headers: { Accept: "text/css" },
+          });
+          if (cssResponse.status >= 200 && cssResponse.status < 300) {
+            parts.push(cssResponse.text || "");
+          }
+        } catch (error) {
+          // 取得できない CSS は無視する
+        }
+      }
+
+      let sprite = "";
+      try {
+        const spriteResponse = await dltFetch(
+          `/icn.svgz?_=${TIMESTAMP()}`,
+          { headers: { Accept: "image/svg+xml" } }
+        );
+        if (spriteResponse.status >= 200 && spriteResponse.status < 300) {
+          sprite = spriteResponse.text || "";
+        }
+      } catch (error) {
+        // アイコンが取れなくてもレイアウトは続ける
+      }
+
+      state.officialCss = prepare_official_css(parts.join("\n"));
+      state.iconSprite = sprite;
+    })();
+
+    try {
+      return await state.assetsPromise;
+    } finally {
+      state.assetsPromise = null;
+    }
+  }
+
+  async function getSession() {
+    if (state.session) return state.session;
+    if (state.session_promise) return state.session_promise;
+
+    state.session_promise = (async () => {
+      await load_official_assets();
+      if (!state.session) {
         throw new Error("デライトにログインしてください");
       }
-      state.session = { ego, theme };
       return state.session;
     })();
 
@@ -535,6 +608,7 @@
     state.pageName = item.name || currentPageName();
     state.pageUrl = currentPageUrl();
     state.pageStatus = "";
+    setPageStatus("");
     render();
   }
 
@@ -631,7 +705,7 @@
         if (found.length > 0) {
           setPage(found[0]);
           await refreshRelations();
-          showToast(`ページ輪郭を作成しました: ${found[0].kno}`);
+          set_status(`ページ輪郭を作成しました: ${found[0].kno}`, false, 3000);
           return state.pageKno;
         }
       }
@@ -914,649 +988,356 @@
     await refreshRelations();
   }
 
-  async function unlinkRelation(direction, targetKno) {
-    if (!state.pageKno || state.busy) return;
-    if (
-      settings.prevent_self &&
-      targetKno === state.pageKno
-    ) {
-      return;
-    }
-    const fg = direction === "fg" ? targetKno : state.pageKno;
-    const bg = direction === "fg" ? state.pageKno : targetKno;
-    setBusy(true);
-    try {
-      const body = new URLSearchParams({ drg_out: bg });
-      const response = await dltFetch(`/${knoToPath(fg)}`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/x-www-form-urlencoded",
-        },
-        body: body.toString(),
-      });
-      if (response.status < 200 || response.status >= 300) {
-        throw new Error(
-          `引き外しできませんでした (HTTP ${response.status})`
-        );
-      }
-      await refreshRelations();
-      showToast(`${directionLabel(direction)}から引き外しました`);
-    } catch (error) {
-      setBarStatus(
-        direction,
-        error && error.message ? error.message : String(error),
-        true
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function addRelation(direction, raw) {
-    if (state.busy || !settings.enabled) return;
-    const value = String(raw || "").trim();
-    if (!value) return;
-
-    setBusy(true);
-    setBarStatus(direction, "");
-    try {
-      // 前景・後景を引き入れる前に、ページ輪郭をまず描出する。
-      const pageKno = await ensurePageOutline();
-      setBarStatus(direction, "輪郭を解決中…");
-      const target = await resolveTarget(value);
-      setBarStatus(direction, "引き入れ中…");
-      await linkRelation(direction, target.kno, pageKno);
-      const input = state.els && state.els[direction].input;
-      if (input) input.value = "";
-      closeField(direction);
-      setBarStatus(direction, "");
-      showToast(
-        `${directionLabel(direction)}に引き入れました: ${
-          target.name || target.kno
-        }`
-      );
-    } catch (error) {
-      const message =
-        error && error.message ? error.message : String(error);
-      setBarStatus(direction, message, true);
-      showToast(message, true);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function addNameless(direction) {
-    if (state.busy || !settings.enabled) return;
-    if (!settings.are_button || !settings.nameless) return;
-    setBusy(true);
-    setBarStatus(direction, "");
-    try {
-      const pageKno = await ensurePageOutline();
-      setBarStatus(direction, "無名無描写輪郭を作成中…");
-      const target = await createNamelessTarget();
-      setBarStatus(direction, "引き入れ中…");
-      await linkRelation(direction, target.kno, pageKno);
-      setBarStatus(direction, "");
-      showToast(
-        `${directionLabel(direction)}に引き入れました: ${target.kno}`
-      );
-    } catch (error) {
-      const message =
-        error && error.message ? error.message : String(error);
-      setBarStatus(direction, message, true);
-      showToast(message, true);
-    } finally {
-      setBusy(false);
-    }
-  }
-
   // ---------------------------------------------------------------------
   // UI
 
-  const CSS = `
+  // ---------------------------------------------------------------------
+  // Official Delite markup/CSS for the foreground/background rows and mini.
+
+  const MINI_CSS = `
+    .mini,
+    .bln.fg.mini .bg {
+      display: block;
+      width: 64px;
+      height: 32px;
+      position: absolute;
+      background-color: var(--bg-col-mini-fbg);
+      border: solid 1px var(--bdr-col-mini);
+      padding: 4px 0 0;
+      text-align: center;
+    }
+    .mini > button,
+    .bln.fg.mini .bg > button {
+      margin-right: 4px;
+      --icn-col: #0b8;
+    }
+    .mini > button[disabled],
+    .bln.fg.mini .bg > button[disabled] {
+      filter: grayscale(1);
+      opacity: 0.5;
+    }
+    .mini > button:hover,
+    .bln.fg.mini .bg > button:hover {
+      --icn-col: gold;
+      --icn-col-clp: #0b8;
+    }
+    .mini {
+      animation: fdi 0.1s linear;
+      font-size: 0.9em;
+      border-radius: 16px 4px 16px 2px;
+      z-index: 9998;
+      height: 40px;
+      width: 80px;
+      padding-top: 6px;
+    }
+    .mini.fdo {
+      animation: fdo 0.2s linear !important;
+    }
+    .mini > button {
+      margin-right: 8px;
+      --icn-sz: 20px;
+    }
+    .mini > a.sgn_bg {
+      float: none;
+      margin: 0;
+      padding: 3px 2px;
+      --icn-sz: 20px;
+    }
+    .mini .mg .ikon {
+      margin-left: 0;
+      margin-right: 0;
+      margin-bottom: 1em;
+    }
+    .mini .mg .ikon .knm::after {
+      display: none;
+    }
+    .mini .mg .ikon .kno {
+      margin-right: 0;
+    }
+    .mini .mg .dln {
+      max-height: 10em;
+      margin-top: 0.5em;
+      padding-left: 0.5em;
+      padding-right: 0.5em;
+      padding-bottom: 0.5em;
+    }
+    .mini .mg {
+      text-align: left;
+      position: absolute;
+      background-color: var(--bg-col-mini);
+      width: 280px;
+      height: auto;
+      left: -1px;
+      top: 40px;
+      padding: 0;
+      border: 1px solid var(--bdr-col-mini);
+      border-radius: 2px 4px;
+      box-shadow: 2px 2px 5px 2px var(--shdw-col-mini);
+      z-index: 999;
+      animation: none;
+    }
+    .mini .mg .dln {
+      position: sticky;
+      overflow: auto;
+    }
+    .mini .mg button.cnc {
+      position: absolute;
+      width: 24px;
+      height: 24px;
+      top: -18px;
+      right: -12px;
+      background-color: var(--bg-col-mini-fbg);
+      border-radius: 50%;
+      font-weight: bold;
+      box-shadow: 1px 1px 1px 2px var(--shdw-col-mini);
+    }
+    .mini .mg button.cnc .icn_ {
+      vertical-align: -1px;
+      --icn-sz: 12px;
+      --icn-strk-wdt: 5;
+      --icn-col: var(--col);
+    }
+    .mini .mg button.cnc:hover {
+      background-color: var(--bg-col-seld);
+    }
+    .mini .mg button.cnc:hover .icn_ {
+      --icn-col: black;
+      --icn-strk-wdt: 6;
+    }
+    .mini .bg {
+      right: 0;
+      bottom: -34px;
+      box-shadow: 2px 2px 5px 2px var(--shdw-col-mini);
+      border-radius: 16px 2px 16px 4px;
+    }
+  `;
+
+  const OVERLAY_CSS = `
     :host {
       all: initial;
-      --po-font: Verdana, Arial, "ヒラギノ角ゴ Pro W3",
+      background: transparent !important;
+      color: var(--col);
+      font-family: Verdana, Arial, "ヒラギノ角ゴ Pro W3",
         "Hiragino Kaku Gothic ProN", "Meiryo", sans-serif;
-      --po-mono: Consolas, Menlo, Monaco, monospace, sans-serif;
-      --po-bg: #f5f5f5;
-      --po-panel: #ffffff;
-      --po-fg: #000000;
-      --po-muted: #808080;
-      --po-border: #d3d3d3;
-      --po-link: #14a;
-      --po-icon: #36d;
-      --po-accent: #0b8;
-      --po-input-bg: #ffffff;
-      --po-brace: gray;
-      --po-remove: #a92d36;
-      --po-submit-bg: #d8f5e9;
-      --po-submit-fg: #064c3a;
-      --po-submit-border: #9fdcc7;
-      --po-shadow: rgba(0, 0, 0, 0.16);
-    }
-    :host([data-dlite-theme="dark"]) {
-      --po-bg: #2a2a2a;
-      --po-panel: #3a3a3a;
-      --po-fg: #ffffff;
-      --po-muted: #bbbbbb;
-      --po-border: #555555;
-      --po-link: #acf;
-      --po-icon: #acf;
-      --po-accent: #0c8;
-      --po-input-bg: #2a2a2a;
-      --po-brace: dimgray;
-      --po-remove: #ffb3b3;
-      --po-submit-bg: #245c4a;
-      --po-submit-fg: #eafff8;
-      --po-submit-border: #3c7a66;
-      --po-shadow: rgba(0, 0, 0, 0.4);
-    }
-    @media (prefers-color-scheme: dark) {
-      :host(:not([data-dlite-theme="light"])) {
-        --po-bg: #2a2a2a;
-        --po-panel: #3a3a3a;
-        --po-fg: #ffffff;
-        --po-muted: #bbbbbb;
-        --po-border: #555555;
-        --po-link: #acf;
-        --po-icon: #acf;
-        --po-accent: #0c8;
-        --po-input-bg: #2a2a2a;
-        --po-brace: dimgray;
-        --po-remove: #ffb3b3;
-        --po-submit-bg: #245c4a;
-        --po-submit-fg: #eafff8;
-        --po-submit-border: #3c7a66;
-        --po-shadow: rgba(0, 0, 0, 0.4);
-      }
-    }
-    *, *::before, *::after {
-      box-sizing: border-box;
-    }
-    [hidden] {
-      display: none !important;
-    }
-    .frame {
+      font-size: 16px;
       position: fixed;
       inset: 0;
-      border: 1px solid var(--po-border);
+      z-index: 2147483646;
       pointer-events: none;
-      z-index: 0;
+      display: block;
+      overflow: visible !important;
     }
-    .bar {
+    .po-bar {
       position: fixed;
       left: 0;
       right: 0;
       z-index: 2;
       pointer-events: auto;
-      color: var(--po-fg);
-      background: var(--po-bg);
-      border-color: var(--po-border);
-      font-family: var(--po-font);
-      font-size: 13px;
-      line-height: 1.5;
-      -webkit-font-smoothing: antialiased;
     }
-    .bar.fg {
+    .po-bar.po-fg {
       top: 0;
-      border-bottom: 1px solid var(--po-border);
     }
-    .bar.bg {
+    .po-bar.po-bg {
       bottom: 0;
-      border-top: 1px solid var(--po-border);
-      padding-bottom: env(safe-area-inset-bottom, 0px);
+      pointer-events: none;
     }
-    .bar.dragover {
-      box-shadow: inset 0 0 0 2px var(--po-accent);
+    .po-bar > .bln {
+      margin: 0 !important;
+      width: 100% !important;
     }
-    .bar-main {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      min-height: 32px;
-      padding: 4px 10px;
-      overflow-x: auto;
-      overflow-y: hidden;
-      scrollbar-width: thin;
+    .po-bar.po-fg > .bln {
+      padding-bottom: 0 !important;
     }
-    .bar-main::-webkit-scrollbar,
-    .chips::-webkit-scrollbar {
-      height: 4px;
+    .po-bar.po-bg > .bln {
+      background: transparent !important;
+      padding: 0 2% !important;
+      border-radius: 0 !important;
+      pointer-events: none;
     }
-    .bar-main::-webkit-scrollbar-thumb,
-    .chips::-webkit-scrollbar-thumb {
-      background: var(--po-border);
-      border-radius: 999px;
-    }
-    .page-badge {
-      display: flex;
-      align-items: baseline;
-      gap: 3px;
-      flex: none;
-      max-width: 40vw;
-      min-width: 0;
-      padding-right: 2px;
-    }
-    .page-brace {
-      flex: none;
-      color: var(--po-muted);
-      font-family: var(--po-mono);
-      font-size: 1.35em;
-      font-weight: bold;
-      line-height: 1;
-    }
-    .page-title {
-      max-width: 24vw;
-      overflow: hidden;
-      white-space: nowrap;
-      text-overflow: ellipsis;
-      color: var(--po-fg);
-      font-size: 1.05em;
-      font-weight: bold;
-      letter-spacing: 0.02em;
-    }
-    .page-kno {
-      color: var(--po-link);
-      text-decoration: none;
-      font-family: var(--po-mono);
-      font-size: 0.8em;
-      white-space: nowrap;
-    }
-    .page-kno:hover {
-      text-decoration: underline;
-    }
-    .page-status {
-      color: var(--po-muted);
-      font-size: 0.8em;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    .zone {
-      display: flex;
-      align-items: center;
-      gap: 5px;
-      flex: 1;
-      min-width: 0;
-    }
-    .zone-label {
-      flex: none;
-      color: var(--po-muted);
-      font-size: 0.8em;
-      font-weight: normal;
-      letter-spacing: 0.04em;
-    }
-    .count {
-      flex: none;
-      color: var(--po-muted);
-      font-family: var(--po-mono);
-      font-size: 0.8em;
-    }
-    .count::before {
-      content: "(";
-    }
-    .count::after {
-      content: ")";
-    }
-    .chips {
-      display: flex;
-      align-items: center;
-      gap: 3px;
-      flex: 1;
-      min-width: 0;
-      overflow-x: auto;
-      overflow-y: hidden;
-      padding: 1px 0;
-      scrollbar-width: thin;
-    }
-    .chip {
-      display: inline-flex;
-      align-items: center;
-      gap: 0;
-      flex: none;
-      max-width: 240px;
-      padding: 0 1px;
-      border: 0;
-      border-radius: 0;
-      background: transparent;
-      color: var(--po-fg);
-      font-size: 1em;
-      line-height: 1.6;
-      white-space: nowrap;
-    }
-    .bar.fg .chip {
-      font-size: 1.02em;
-    }
-    .bar.bg .chip {
-      font-size: 0.94em;
-    }
-    .chip:hover {
-      background: transparent;
-    }
-    .chip-link {
-      max-width: 200px;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      color: var(--po-fg);
-      text-decoration: none;
-    }
-    .chip-link:hover {
-      text-decoration: underline;
-    }
-    .brace {
-      color: var(--po-brace);
-      font-family: var(--po-mono);
-      font-size: 0.9em;
-      font-weight: bold;
-      margin: 0 2px;
-    }
-    .chip-remove {
-      display: none;
-      align-items: center;
-      justify-content: center;
-      width: 14px;
-      height: 14px;
-      margin-left: 1px;
-      padding: 0;
-      border: 0;
-      border-radius: 50%;
-      background: transparent;
-      color: var(--po-muted);
-      font-size: 12px;
-      line-height: 1;
-      cursor: pointer;
-    }
-    .chip:hover .chip-remove,
-    .chip:focus-within .chip-remove {
-      display: inline-flex;
-    }
-    .chip-remove:hover {
-      color: var(--po-remove);
-      background: transparent;
-    }
-    .icon-btn {
-      width: 24px;
-      height: 24px;
-      padding: 4px;
-      border: 0;
-      border-radius: 8px;
-      background: transparent;
-      color: var(--po-icon);
-      cursor: pointer;
-      flex: none;
-    }
-    .icon-btn:hover {
-      color: var(--po-fg);
-      background: transparent;
-    }
-    .icon-btn svg {
-      width: 16px;
-      height: 16px;
-      display: block;
-    }
-    .are-btn {
-      height: 22px;
-      padding: 0 4px;
-      border: 0;
-      border-radius: 0;
-      background: transparent;
-      color: var(--po-muted);
-      font-family: var(--po-font);
-      font-size: 0.8em;
-      cursor: pointer;
-      flex: none;
-    }
-    .are-btn:hover {
-      color: var(--po-accent);
-      text-decoration: underline;
-    }
-    .icon-btn:disabled,
-    .are-btn:disabled {
-      opacity: 0.4;
-      cursor: default;
-    }
-    .field {
-      display: flex;
-      align-items: center;
-      gap: 0;
-      padding: 5px 10px 8px;
-      border-top: 1px solid var(--po-border);
-    }
-    .field-input {
-      flex: 1;
-      min-width: 0;
-      height: 30px;
-      padding: 4px 10px;
-      border: 1px solid var(--po-border);
-      border-right: 0;
-      border-radius: 16px 0 0 16px;
-      background: var(--po-input-bg);
-      color: var(--po-fg);
-      font-family: var(--po-font);
-      font-size: 0.95em;
-      outline: none;
-    }
-    .field-input::placeholder {
-      color: var(--po-muted);
-    }
-    .field-input:focus {
-      border-color: var(--po-accent);
-      box-shadow: none;
-    }
-    .submit-btn {
-      height: 30px;
-      padding: 0 11px;
-      border: 1px solid var(--po-submit-border);
-      border-left: 0;
-      border-radius: 0 16px 16px 0;
-      background: var(--po-submit-bg);
-      color: var(--po-submit-fg);
-      font-family: var(--po-font);
-      font-size: 0.9em;
-      font-weight: bold;
-      cursor: pointer;
-    }
-    .submit-btn:hover {
-      filter: brightness(0.97);
-    }
-    .submit-btn:disabled,
-    .cancel-btn:disabled {
-      opacity: 0.45;
-      cursor: default;
-    }
-    .cancel-btn {
-      width: 26px;
-      height: 26px;
-      margin-left: 5px;
-      padding: 0;
-      border: 0;
-      border-radius: 50%;
-      background: transparent;
-      color: var(--po-muted);
-      font-size: 15px;
-      line-height: 1;
-      cursor: pointer;
-    }
-    .cancel-btn:hover {
-      color: var(--po-fg);
-      background: transparent;
-    }
-    .bar-status {
-      padding: 0 12px 5px;
-      color: var(--po-accent);
-      font-size: 0.8em;
-      line-height: 1.5;
-    }
-    .bar-status.is-error {
-      color: var(--po-remove);
-    }
-    .preview {
-      position: fixed;
-      z-index: 4;
-      width: min(380px, calc(100vw - 24px));
-      max-height: 280px;
-      overflow-y: auto;
-      padding: 10px 12px;
-      border: 1px solid var(--po-border);
-      border-radius: 2px;
-      background: var(--po-panel);
-      color: var(--po-fg);
-      box-shadow: 0 3px 12px var(--po-shadow);
-      font-family: var(--po-font);
-      font-size: 11px;
-      line-height: 1.6;
+    .po-bar.po-bg > .bln > .bg {
       pointer-events: auto;
     }
-    .preview-title {
-      margin: 0 0 3px;
-      color: var(--po-fg);
-      font-size: 1.1em;
-      font-weight: bold;
-      line-height: 1.4;
-      text-decoration: none;
+    .po-bar .sgn_bg {
+      cursor: pointer;
     }
-    .preview-title:hover {
-      text-decoration: underline;
+    .po-bar.po-busy .sgn_bg {
+      pointer-events: none;
+      opacity: 0.45;
     }
-    .preview-kno {
-      color: var(--po-muted);
-      font-family: var(--po-mono);
-      font-size: 0.8em;
+    .po-bar.po-busy .drg_in {
+      opacity: 0.6;
     }
-    .preview-meta {
-      margin-top: 3px;
-      color: var(--po-muted);
-      font-family: var(--po-mono);
-      font-size: 0.8em;
-    }
-    .preview-desc {
-      margin-top: 7px;
-      padding-top: 7px;
-      border-top: 1px solid var(--po-border);
-      color: var(--po-fg);
-      white-space: pre-wrap;
-      overflow-wrap: anywhere;
-    }
-    .preview-empty {
-      color: var(--po-muted);
-    }
-    .toast {
+    .po-status {
       position: fixed;
       left: 50%;
-      bottom: 52px;
+      top: 50%;
+      transform: translate(-50%, -50%);
       z-index: 5;
-      max-width: min(520px, calc(100vw - 28px));
-      padding: 7px 12px;
-      border: 1px solid var(--po-border);
-      border-radius: 2px;
-      background: var(--po-panel);
-      color: var(--po-fg);
-      box-shadow: 0 3px 12px var(--po-shadow);
-      font-family: var(--po-font);
-      font-size: 11px;
-      line-height: 1.5;
+      max-width: min(520px, calc(100vw - 32px));
+      padding: 0.6em 1em;
+      border: 1px solid var(--bdr-col-mini);
+      border-radius: 8px;
+      background-color: var(--bg-col-mini);
+      color: var(--col);
+      box-shadow: 2px 2px 5px 2px var(--shdw-col-mini);
+      font-size: 14px;
+      line-height: 1.6;
       text-align: center;
       pointer-events: none;
-      transform: translateX(-50%);
     }
-    .toast.is-error {
-      border-color: var(--po-remove);
-      color: var(--po-remove);
+    .po-status.is-error {
+      border-color: var(--bg-col-err);
+      background-color: var(--bg-col-err);
     }
-    @media (max-width: 620px) {
-      .page-badge {
-        max-width: 46vw;
-      }
-      .page-title {
-        max-width: 22vw;
-      }
-      .zone-label {
-        font-size: 0.75em;
-      }
-      .chip {
-        max-width: 170px;
-      }
-      .chip-link {
-        max-width: 135px;
-      }
+    .po-mini-wrap {
+      position: fixed;
+      z-index: 4;
+      width: 0;
+      height: 0;
+      pointer-events: none;
     }
-    @media (hover: none) {
-      .chip-remove {
-        display: inline-flex;
-      }
+    .po-mini-wrap > .bln.fg.mini {
+      pointer-events: auto;
+      margin: 0 !important;
+    }
+    .po-sprite {
+      position: absolute;
+      width: 0;
+      height: 0;
+      overflow: hidden;
+    }
+    .po-bar span.oln.ikon {
+      border-radius: 8px;
+    }
+    .po-bar span.icn_,
+    .po-mini-wrap span.icn_,
+    .po-mini-wrap button.icn_ {
+      display: inline-block;
+      position: relative;
+      width: var(--icn-wdt, var(--icn-sz));
+      height: var(--icn-hgt, var(--icn-sz));
+      line-height: 0;
+      --icn-sz: 16px;
+    }
+    .po-bar span.icn_ > svg,
+    .po-mini-wrap span.icn_ > svg,
+    .po-mini-wrap button.icn_ > svg {
+      width: 100%;
+      height: 100%;
+      display: block;
     }
   `;
 
   const BARS_TEMPLATE = `
-    <div class="frame" aria-hidden="true"></div>
-    <section class="bar fg" data-direction="fg" aria-label="前景">
-      <div class="bar-main">
-        <div class="page-badge">
-          <span class="page-brace">{</span>
-          <span class="page-title"></span>
-          <a class="page-kno" target="_blank" rel="noopener" hidden></a>
-          <span class="page-status">未描出</span>
-          <span class="page-brace">}</span>
-        </div>
-        <div class="zone">
-          <span class="zone-label">前景</span>
-          <span class="count">0</span>
-          <div class="chips"></div>
-          <button class="are-btn" type="button" title="無名無描写輪郭を前景に引き入れる" hidden>あれ</button>
-          <button class="icon-btn add" type="button" title="前景を引き入れる" aria-label="前景を引き入れる">
-            <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M12.5 19.5l-1 1a4.5 4.5 0 0 1-6.4-6.4l3-3a4.5 4.5 0 0 1 6.4 0"/>
-              <path d="M19.5 12.5l1-1a4.5 4.5 0 0 1 6.4 6.4l-3 3a4.5 4.5 0 0 1-6.4 0"/>
-              <path d="M12 20l8-8"/>
-            </svg>
-          </button>
+    <div class="po-bar po-fg">
+      <div class="bln l top II fg" id="po-fg-bln">
+        <a class="sgn_bg icn_ lkl_r" id="po-fg-sgn" href="#" aria-label="前景を引き入れる"></a>
+        <input class="drg_in" id="po-fg-input" type="text" size="20" placeholder="引き入れられたい輪郭" autocomplete="off" spellcheck="false">
+        <span class="cnt" id="po-fg-cnt">(0)</span>
+      </div>
+    </div>
+    <div class="po-bar po-bg">
+      <div class="bln l top II fg" id="po-bg-bln">
+        <div class="bg" id="po-bg-zone">
+          <a class="sgn_bg icn_ lkl_r" id="po-bg-sgn" href="#" aria-label="後景を引き入れたい"></a>
+          <input class="drg_in" id="po-bg-input" type="text" size="20" placeholder="引き入れたい輪郭" autocomplete="off" spellcheck="false">
+          <span class="cnt" id="po-bg-cnt">(0)</span>
         </div>
       </div>
-      <form class="field" hidden>
-        <input class="field-input" type="text" placeholder="名前 / K#..." autocomplete="off" spellcheck="false">
-        <button class="submit-btn" type="submit">引き入れる</button>
-        <button class="cancel-btn" type="button" title="閉じる">×</button>
-      </form>
-      <div class="bar-status" hidden></div>
-    </section>
-    <section class="bar bg" data-direction="bg" aria-label="後景">
-      <div class="bar-main">
-        <div class="zone">
-          <span class="zone-label">後景</span>
-          <span class="count">0</span>
-          <div class="chips"></div>
-          <button class="are-btn" type="button" title="無名無描写輪郭を後景に引き入れる" hidden>あれ</button>
-          <button class="icon-btn add" type="button" title="後景を引き入れる" aria-label="後景を引き入れる">
-            <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M12.5 19.5l-1 1a4.5 4.5 0 0 1-6.4-6.4l3-3a4.5 4.5 0 0 1 6.4 0"/>
-              <path d="M19.5 12.5l1-1a4.5 4.5 0 0 1 6.4 6.4l-3 3a4.5 4.5 0 0 1-6.4 0"/>
-              <path d="M12 20l8-8"/>
-            </svg>
-          </button>
-        </div>
-      </div>
-      <form class="field" hidden>
-        <input class="field-input" type="text" placeholder="名前 / K#..." autocomplete="off" spellcheck="false">
-        <button class="submit-btn" type="submit">引き入れる</button>
-        <button class="cancel-btn" type="button" title="閉じる">×</button>
-      </form>
-      <div class="bar-status" hidden></div>
-    </section>
-    <div class="preview" hidden></div>
-    <div class="toast" hidden></div>
+    </div>
+    <div class="po-status" hidden></div>
   `;
 
-  function directionLabel(direction) {
+  const HOVER_CAPABLE = window.matchMedia(
+    "(hover: hover) and (pointer: fine)"
+  ).matches;
+
+  function icon_svg(id) {
+    const svg = document.createElementNS(
+      "http://www.w3.org/2000/svg",
+      "svg"
+    );
+    svg.setAttribute("viewBox", "0 0 32 32");
+    const use = document.createElementNS(
+      "http://www.w3.org/2000/svg",
+      "use"
+    );
+    use.setAttribute("href", `#${id}`);
+    svg.appendChild(use);
+    return svg;
+  }
+
+  function icon_span(id, classes) {
+    const span = document.createElement("span");
+    span.className = classes || "icn_";
+    span.appendChild(icon_svg(id));
+    return span;
+  }
+
+  function direction_label(direction) {
     return direction === "fg" ? "前景" : "後景";
   }
 
-  function createOverlay() {
+  function link_icon_href(direction) {
+    if (!state.pageKno) return "#";
+    const view = direction === "fg" ? "bg" : "fg";
+    return `${DLT_ORIGIN}/?${view}=${knoToPath(state.pageKno)}`;
+  }
+
+  function create_official_chip(item, direction) {
+    const chip = document.createElement("span");
+    chip.className = "oln ikon III";
+    chip.dataset.kno = item.kno;
+    chip.dataset.name = item.name || "";
+
+    const left = document.createElement("span");
+    left.className = "knob l";
+    left.textContent = "{";
+    chip.appendChild(left);
+
+    if (
+      state.session &&
+      knoOwner(item.kno) !== state.session.ego
+    ) {
+      const img = document.createElement("img");
+      img.className = "icon";
+      img.width = 16;
+      img.height = 16;
+      img.decoding = "async";
+      img.src = `${DLT_ORIGIN}/${knoToPath(
+        knoOwner(item.kno)
+      )}?icon&${TIMESTAMP()}`;
+      chip.appendChild(img);
+    }
+
+    const link = document.createElement("a");
+    link.className = "knm";
+    link.dataset.src = item.name || "";
+    link.href = `${DLT_ORIGIN}/?fg=${knoToPath(item.kno)}`;
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.textContent = item.name || "あれ";
+    chip.appendChild(link);
+
+    const right = document.createElement("span");
+    right.className = "knob r";
+    right.textContent = "}";
+    chip.appendChild(right);
+
+    chip.addEventListener("mouseenter", (event) => {
+      schedule_mini(chip, item, direction, event.clientX);
+    });
+    chip.addEventListener("mouseleave", () => {
+      schedule_mini_hide();
+    });
+    return chip;
+  }
+
+  function create_overlay() {
     if (state.host) return;
     const host = document.createElement("div");
     host.id = HOST_ID;
     host.hidden = true;
-    host.style.all = "initial";
     host.style.position = "fixed";
     host.style.inset = "0";
     host.style.zIndex = "2147483646";
@@ -1564,13 +1345,14 @@
     host.style.display = "none";
     const shadow = host.attachShadow({ mode: "open" });
 
+    const css = `${state.officialCss || ""}\n${MINI_CSS}\n${OVERLAY_CSS}`;
     try {
       const sheet = new CSSStyleSheet();
-      sheet.replaceSync(CSS);
+      sheet.replaceSync(css);
       shadow.adoptedStyleSheets = [sheet];
     } catch (error) {
       const style = document.createElement("style");
-      style.textContent = CSS;
+      style.textContent = css;
       shadow.appendChild(style);
     }
 
@@ -1578,14 +1360,35 @@
     wrapper.innerHTML = BARS_TEMPLATE;
     while (wrapper.firstChild) shadow.appendChild(wrapper.firstChild);
 
-    document.documentElement.appendChild(host);
-    state.host = host;
-    state.shadow = shadow;
-    if (state.session && state.session.theme) {
-      applyDeliteTheme(state.session.theme);
-    }
+    const sprite = document.createElement("div");
+    sprite.className = "po-sprite";
+    sprite.innerHTML = state.iconSprite || "";
+    shadow.appendChild(sprite);
 
-    // サイト側のグローバルなクリック・キー操作へイベントを漏らさない。
+    const fgSgn = shadow.querySelector("#po-fg-sgn");
+    const bgSgn = shadow.querySelector("#po-bg-sgn");
+    fgSgn.appendChild(icon_svg("lkl_r"));
+    bgSgn.appendChild(icon_svg("lkl_r"));
+
+    state.els = {
+      fg: setup_bar(
+        "fg",
+        shadow.querySelector("#po-fg-bln"),
+        fgSgn,
+        shadow.querySelector("#po-fg-input"),
+        shadow.querySelector("#po-fg-cnt")
+      ),
+      bg: setup_bar(
+        "bg",
+        shadow.querySelector("#po-bg-zone"),
+        bgSgn,
+        shadow.querySelector("#po-bg-input"),
+        shadow.querySelector("#po-bg-cnt")
+      ),
+      status: shadow.querySelector(".po-status"),
+      mini: null,
+    };
+
     for (const type of [
       "click",
       "dblclick",
@@ -1602,301 +1405,350 @@
       host.addEventListener(type, (event) => event.stopPropagation());
     }
 
-    const els = {
-      fg: setupBar("fg"),
-      bg: setupBar("bg"),
-      pageTitle: shadow.querySelector(".page-title"),
-      pageKno: shadow.querySelector(".page-kno"),
-      pageStatus: shadow.querySelector(".page-status"),
-      preview: shadow.querySelector(".preview"),
-      toast: shadow.querySelector(".toast"),
-    };
-    state.els = els;
-    state.previewEl = els.preview;
-
-    els.pageKno.addEventListener("mouseenter", () => {
-      if (!state.pageKno) return;
-      schedulePreview(
-        els.pageKno,
-        { kno: state.pageKno, name: state.pageName || currentPageName() },
-        "fg"
-      );
-    });
-    els.pageKno.addEventListener("mouseleave", () => {
-      schedulePreviewHide();
-    });
-
+    document.documentElement.appendChild(host);
+    state.host = host;
+    state.shadow = shadow;
+    if (state.session && state.session.theme) {
+      applyDeliteTheme(state.session.theme);
+    }
     render();
   }
 
-  function setupBar(direction) {
-    const shadow = state.shadow;
-    const bar = shadow.querySelector(`.bar.${direction}`);
+  function setup_bar(direction, container, sgn, input, cnt) {
+    const bar = container.closest(".po-bar") || container;
     const els = {
+      direction,
       bar,
-      chips: bar.querySelector(".chips"),
-      count: bar.querySelector(".count"),
-      add: bar.querySelector(".add"),
-      are: bar.querySelector(".are-btn"),
-      field: bar.querySelector(".field"),
-      input: bar.querySelector(".field-input"),
-      submit: bar.querySelector(".submit-btn"),
-      cancel: bar.querySelector(".cancel-btn"),
-      status: bar.querySelector(".bar-status"),
+      container,
+      sgn,
+      input,
+      cnt,
+      composing: false,
     };
-    els.composing = false;
 
-    els.add.addEventListener("click", () => {
+    sgn.addEventListener("mouseenter", () => {
+      if (!HOVER_CAPABLE || state.busy) return;
+      open_field(direction, false);
+    });
+    sgn.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (state.busy || !settings.enabled) return;
+      if (
+        event.shiftKey &&
+        settings.are_button &&
+        settings.nameless
+      ) {
+        add_nameless(direction);
+        return;
+      }
+      open_field(direction, true);
+    });
+    sgn.addEventListener("dragstart", (event) => {
+      event.preventDefault();
+    });
+
+    input.addEventListener("mouseenter", () => {
       if (state.busy) return;
-      const next = !state.fieldOpen[direction];
-      state.fieldOpen[direction] = next;
-      render();
-      if (next) {
-        els.input.focus();
-      } else {
-        els.input.blur();
+      if (!state.fieldOpen[direction]) {
+        open_field(direction, false);
+      }
+      try {
+        input.focus({ preventScroll: true });
+      } catch (error) {
+        input.focus();
       }
     });
-
-    els.are.addEventListener("click", () => {
-      addNameless(direction);
+    input.addEventListener("focus", () => {
+      if (!state.fieldOpen[direction]) {
+        open_field(direction, false);
+      }
     });
-
-    els.field.addEventListener("submit", (event) => {
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        close_field(direction);
+        return;
+      }
+      if (event.key !== "Enter" || event.isComposing || els.composing) {
+        event.stopPropagation();
+        return;
+      }
       event.preventDefault();
-      if (els.composing) return;
-      addRelation(direction, els.input.value);
+      event.stopPropagation();
+      add_relation(direction, input.value);
     });
-
-    els.cancel.addEventListener("click", () => {
-      closeField(direction);
-      render();
-    });
-
-    els.input.addEventListener("compositionstart", () => {
+    input.addEventListener("compositionstart", () => {
       els.composing = true;
     });
-    els.input.addEventListener("compositionend", () => {
+    input.addEventListener("compositionend", () => {
       els.composing = false;
     });
-    els.input.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") {
-        event.stopPropagation();
-        closeField(direction);
-        render();
-      }
-    });
-
-    els.bar.addEventListener("dragover", (event) => {
-      if (state.busy || !settings.enabled) return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
-      els.bar.classList.add("dragover");
-    });
-    els.bar.addEventListener("dragleave", (event) => {
-      if (
-        !event.relatedTarget ||
-        !(event.relatedTarget instanceof Node) ||
-        !els.bar.contains(event.relatedTarget)
-      ) {
-        els.bar.classList.remove("dragover");
-      }
-    });
-    els.bar.addEventListener("drop", (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      els.bar.classList.remove("dragover");
-      if (state.busy || !settings.enabled) return;
-      let text = "";
-      try {
-        text =
-          event.dataTransfer.getData("text/plain") ||
-          event.dataTransfer.getData("text/uri-list");
-      } catch (error) {
-        text = "";
-      }
-      if (text.trim()) {
-        addRelation(direction, text);
+    input.addEventListener("blur", () => {
+      if (!input.value.trim()) {
+        close_field(direction, false);
       }
     });
 
     return els;
   }
 
-  function closeField(direction) {
-    state.fieldOpen[direction] = false;
+  function open_field(direction, focus) {
     const els = state.els && state.els[direction];
-    if (els) {
-      els.input.value = "";
-      els.input.blur();
+    if (!els) return;
+    state.fieldOpen[direction] = true;
+    els.input.style.display = "inline-block";
+    els.input.classList.add("shw");
+    if (focus) {
+      const apply_focus = () => {
+        if (
+          !state.visible ||
+          !state.fieldOpen[direction] ||
+          els.input.disabled
+        ) {
+          return;
+        }
+        try {
+          els.input.focus({ preventScroll: true });
+        } catch (error) {
+          els.input.focus();
+        }
+      };
+      apply_focus();
+      setTimeout(apply_focus, 0);
+      setTimeout(apply_focus, 60);
     }
   }
 
-  function setBusy(busy) {
+  function close_field(direction, clear = true) {
+    const els = state.els && state.els[direction];
+    state.fieldOpen[direction] = false;
+    if (!els) return;
+    if (clear) els.input.value = "";
+    els.input.classList.remove("shw");
+    els.input.style.display = "none";
+    els.input.blur();
+  }
+
+  function set_busy(busy) {
     state.busy = !!busy;
     render();
   }
 
   function setPageStatus(message) {
-    state.pageStatus = message || "";
-    renderPageBadge();
+    set_page_status(message);
   }
 
-  function setBarStatus(direction, message, isError = false) {
-    state.barStatus[direction] = message || "";
-    state.barStatusError[direction] = !!isError;
-    renderBarStatus(direction);
+  function set_page_status(message) {
+    let text = message || "";
+    let error = false;
+    if (
+      /ログイン|できません|失敗|エラー|取得|複数|見つかり/.test(text)
+    ) {
+      error = true;
+    }
+    let visible =
+      text &&
+      text !== "未描出" &&
+      !text.startsWith("ページ輪郭を検索中") &&
+      !text.startsWith("ページ輪郭を作成中");
+    if (
+      text.startsWith("ページ輪郭を検索中") ||
+      text.startsWith("ページ輪郭を作成中")
+    ) {
+      visible = true;
+    }
+    if (!visible) {
+      set_status("", false, 0);
+      return;
+    }
+    set_status(text, error, error ? 6000 : 0);
+  }
+
+  function set_status(message, isError = false, hold = 0) {
+    const el = state.els && state.els.status;
+    if (!el) return;
+    if (state.statusTimer) {
+      clearTimeout(state.statusTimer);
+      state.statusTimer = null;
+    }
+    el.hidden = !message;
+    el.textContent = message || "";
+    el.classList.toggle("is-error", !!isError);
+    if (message && hold > 0) {
+      state.statusTimer = setTimeout(() => {
+        state.statusTimer = null;
+        if (el) {
+          el.hidden = true;
+          el.textContent = "";
+        }
+      }, hold);
+    }
+  }
+
+  function set_status_direction(direction, message, isError = false) {
+    set_status(message, isError, isError ? 6000 : 3000);
   }
 
   function render() {
     if (!state.visible || !state.els) return;
-    renderPageBadge();
-    renderBar("fg");
-    renderBar("bg");
+    render_bar("fg");
+    render_bar("bg");
     if (state.previewKno) {
       const exists =
         state.previewKno === state.pageKno ||
         state.fg.some((item) => item.kno === state.previewKno) ||
         state.bg.some((item) => item.kno === state.previewKno);
-      if (!exists) hidePreview();
+      if (!exists) hide_mini();
     }
   }
 
-  function renderPageBadge() {
-    const els = state.els;
-    if (!els) return;
-    els.pageTitle.textContent = currentPageTitle() || location.hostname || "";
-    els.pageTitle.title = currentPageTitle() || currentPageUrl();
-    if (state.pageKno) {
-      els.pageKno.hidden = false;
-      els.pageKno.textContent = state.pageKno;
-      els.pageKno.href = `${DLT_ORIGIN}/${knoToPath(state.pageKno)}`;
-      els.pageStatus.textContent = "";
-      els.pageStatus.hidden = true;
-    } else {
-      els.pageKno.hidden = true;
-      els.pageKno.removeAttribute("href");
-      els.pageStatus.hidden = false;
-      els.pageStatus.textContent = state.pageStatus || "未描出";
-    }
-  }
-
-  function renderBar(direction) {
+  function render_bar(direction) {
     const els = state.els && state.els[direction];
     if (!els) return;
     const items = direction === "fg" ? state.fg : state.bg;
-    els.count.textContent = String(items.length);
-    els.chips.textContent = "";
+
+    els.container
+      .querySelectorAll(":scope > .oln.ikon")
+      .forEach((el) => el.remove());
+    const fragment = document.createDocumentFragment();
     for (const item of items) {
-      els.chips.appendChild(createChip(item, direction));
+      fragment.appendChild(create_official_chip(item, direction));
     }
-    const areAvailable =
-      settings.enabled &&
-      settings.link_field &&
-      settings.nameless &&
-      settings.are_button;
-    els.are.hidden = !areAvailable;
-    els.are.disabled = state.busy;
-    els.add.disabled = state.busy;
-    els.submit.disabled = state.busy;
-    els.cancel.disabled = state.busy;
+    if (direction === "fg") {
+      els.container.insertBefore(fragment, els.sgn);
+    } else {
+      els.cnt.after(fragment);
+    }
+
+    els.cnt.textContent = `(${items.length})`;
+    els.input.placeholder =
+      direction === "fg"
+        ? "引き入れられたい輪郭"
+        : "引き入れたい輪郭";
     els.input.disabled = state.busy;
-    els.input.placeholder = settings.link_field
-      ? direction === "fg"
-        ? "引き入れられたい輪郭 / K#..."
-        : "引き入れたい輪郭 / K#..."
-      : "K#...";
-    els.field.hidden = !state.fieldOpen[direction];
-    renderBarStatus(direction);
+    els.sgn.setAttribute("href", link_icon_href(direction));
+
+    if (state.fieldOpen[direction]) {
+      els.input.style.display = "inline-block";
+      els.input.classList.add("shw");
+    } else {
+      els.input.style.display = "none";
+      els.input.classList.remove("shw");
+    }
+    els.bar.classList.toggle("po-busy", state.busy);
   }
 
-  function renderBarStatus(direction) {
+  async function add_relation(direction, raw) {
+    if (state.busy || !settings.enabled) return;
     const els = state.els && state.els[direction];
     if (!els) return;
-    const message = state.barStatus[direction] || "";
-    els.status.hidden = !message;
-    els.status.textContent = message;
-    els.status.classList.toggle(
-      "is-error",
-      !!state.barStatusError[direction]
-    );
+    const value = String(raw || els.input.value || "").trim();
+    if (!value) return;
+
+    set_busy(true);
+    try {
+      const pageKno = await ensurePageOutline();
+      const target = await resolveTarget(value);
+      await linkRelation(direction, target.kno, pageKno);
+      els.input.value = "";
+      close_field(direction, false);
+      set_busy(false);
+      set_status_direction(
+        direction,
+        `${direction_label(direction)}に引き入れました: ${
+          target.name || target.kno
+        }`
+      );
+    } catch (error) {
+      set_busy(false);
+      open_field(direction, true);
+      set_status_direction(
+        direction,
+        error && error.message ? error.message : String(error),
+        true
+      );
+    }
   }
 
-  function createChip(item, direction) {
-    const chip = document.createElement("span");
-    chip.className = "chip";
-    chip.dataset.kno = item.kno;
-    chip.dataset.name = item.name || "";
-
-    const left = document.createElement("span");
-    left.className = "brace";
-    left.textContent = "{";
-    const link = document.createElement("a");
-    link.className = "chip-link";
-    link.href = `${DLT_ORIGIN}/${knoToPath(item.kno)}`;
-    link.target = "_blank";
-    link.rel = "noopener";
-    link.textContent = item.name || "あれ";
-    link.title = `${item.name || "あれ"} ${item.kno}`;
-    const right = document.createElement("span");
-    right.className = "brace";
-    right.textContent = "}";
-    const remove = document.createElement("button");
-    remove.type = "button";
-    remove.className = "chip-remove";
-    remove.textContent = "×";
-    remove.title = `${directionLabel(direction)}から引き外す`;
-    remove.setAttribute(
-      "aria-label",
-      `${item.name || item.kno} を${directionLabel(direction)}から引き外す`
-    );
-    remove.addEventListener("click", (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      unlinkRelation(direction, item.kno);
-    });
-    chip.append(left, link, right, remove);
-
-    chip.addEventListener("mouseenter", () => {
-      schedulePreview(chip, item, direction);
-    });
-    chip.addEventListener("mouseleave", () => {
-      schedulePreviewHide();
-    });
-    return chip;
+  async function add_nameless(direction) {
+    if (state.busy || !settings.enabled) return;
+    if (!settings.are_button || !settings.nameless) return;
+    set_busy(true);
+    try {
+      const pageKno = await ensurePageOutline();
+      const target = await createNamelessTarget();
+      await linkRelation(direction, target.kno, pageKno);
+      set_busy(false);
+      set_status_direction(
+        direction,
+        `${direction_label(direction)}に引き入れました: ${target.kno}`
+      );
+    } catch (error) {
+      set_busy(false);
+      set_status_direction(
+        direction,
+        error && error.message ? error.message : String(error),
+        true
+      );
+    }
   }
 
-  function showToast(message, isError = false) {
-    const els = state.els;
-    if (!els || !els.toast) return;
-    els.toast.hidden = false;
-    els.toast.textContent = message || "";
-    els.toast.classList.toggle("is-error", !!isError);
-    if (state.toastTimer) clearTimeout(state.toastTimer);
-    state.toastTimer = setTimeout(() => {
-      state.toastTimer = null;
-      if (els.toast) els.toast.hidden = true;
-    }, isError ? 6000 : 4000);
+  async function unlink_relation(direction, targetKno) {
+    if (state.busy || !state.pageKno) return;
+    set_busy(true);
+    try {
+      const fg = direction === "fg" ? targetKno : state.pageKno;
+      const bg = direction === "fg" ? state.pageKno : targetKno;
+      const body = new URLSearchParams({ drg_out: bg });
+      const response = await dltFetch(`/${knoToPath(fg)}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body: body.toString(),
+      });
+      if (response.status < 200 || response.status >= 300) {
+        throw new Error(
+          `引き外しできませんでした (HTTP ${response.status})`
+        );
+      }
+      await refreshRelations();
+      set_busy(false);
+      hide_mini();
+      set_status_direction(
+        direction,
+        `${direction_label(direction)}から引き外しました`
+      );
+    } catch (error) {
+      set_busy(false);
+      set_status_direction(
+        direction,
+        error && error.message ? error.message : String(error),
+        true
+      );
+    }
   }
 
   // ---------------------------------------------------------------------
-  // ホバー表示
+  // Official mini hover.
 
-  function schedulePreview(target, item, direction) {
+  function schedule_mini(target, item, direction, mouseX) {
     if (!state.visible || !settings.hover || !item || !item.kno) return;
     if (state.previewTimer) clearTimeout(state.previewTimer);
     if (state.previewHideTimer) {
       clearTimeout(state.previewHideTimer);
       state.previewHideTimer = null;
     }
+    state.previewMouseX = Number.isFinite(mouseX) ? mouseX : null;
     state.previewTimer = setTimeout(() => {
       state.previewTimer = null;
-      showPreview(target, item, direction);
+      show_mini(target, item, direction);
     }, 260);
   }
 
-  function schedulePreviewHide() {
+  function schedule_mini_hide() {
     if (state.previewTimer) {
       clearTimeout(state.previewTimer);
       state.previewTimer = null;
@@ -1904,11 +1756,11 @@
     if (state.previewHideTimer) clearTimeout(state.previewHideTimer);
     state.previewHideTimer = setTimeout(() => {
       state.previewHideTimer = null;
-      hidePreview();
+      hide_mini();
     }, 220);
   }
 
-  function hidePreview() {
+  function hide_mini() {
     if (state.previewTimer) {
       clearTimeout(state.previewTimer);
       state.previewTimer = null;
@@ -1917,150 +1769,293 @@
       clearTimeout(state.previewHideTimer);
       state.previewHideTimer = null;
     }
-    if (state.els && state.els.preview) {
-      state.els.preview.hidden = true;
-      state.els.preview.textContent = "";
+    if (state.els && state.els.mini) {
+      state.els.mini.remove();
+      state.els.mini = null;
     }
     state.previewKno = null;
   }
 
-  function previewPosition(target, direction) {
-    const preview = state.els.preview;
-    const rect = target.getBoundingClientRect();
-    const margin = 8;
-    const width = Math.min(380, window.innerWidth - 24);
-    let left = rect.left + rect.width / 2 - width / 2;
-    left = Math.max(12, Math.min(left, window.innerWidth - width - 12));
-    preview.style.left = `${Math.round(left)}px`;
-    preview.style.width = `${width}px`;
-    if (direction === "fg") {
-      preview.style.top = `${Math.round(rect.bottom + margin)}px`;
-      preview.style.bottom = "auto";
-    } else {
-      preview.style.top = "auto";
-      preview.style.bottom = `${Math.round(
-        window.innerHeight - rect.top + margin
-      )}px`;
-    }
-  }
-
-  async function showPreview(target, item, direction) {
-    const els = state.els;
-    if (!state.visible || !els || !els.preview) return;
-    if (state.previewKno === item.kno && !els.preview.hidden) return;
-    state.previewKno = item.kno;
-    previewPosition(target, direction);
-    els.preview.hidden = false;
-    els.preview.textContent = "";
-    els.preview.append(createPreviewContent(item, null, null));
-    els.preview.onmouseenter = () => {
-      if (state.previewHideTimer) {
-        clearTimeout(state.previewHideTimer);
-        state.previewHideTimer = null;
-      }
-    };
-    els.preview.onmouseleave = () => {
-      schedulePreviewHide();
-    };
-
-    try {
-      const data = await previewData(item.kno);
-      if (state.previewKno !== item.kno) return;
-      els.preview.textContent = "";
-      els.preview.append(
-        createPreviewContent(item, data.info, data.relations)
-      );
-    } catch (error) {
-      if (state.previewKno !== item.kno) return;
-      els.preview.textContent = "";
-      const failed = createPreviewContent(item, null, null);
-      els.preview.append(failed);
-      const empty = els.preview.querySelector(".preview-desc");
-      if (empty) {
-        empty.textContent = "（取得できませんでした）";
-        empty.classList.add("preview-empty");
-      }
-    }
-  }
-
-  async function previewData(kno) {
+  async function fetch_mini_info(kno) {
     const cached = state.previewCache.get(kno);
-    if (cached && Date.now() - cached.ts < 30000) return cached;
-
-    const [infoResult, fgResult, bgResult] = await Promise.allSettled([
-      fetchOutlineInfo(kno),
-      fetchRelations(kno, "fg"),
-      fetchRelations(kno, "bg"),
-    ]);
-    const info =
-      infoResult.status === "fulfilled" ? infoResult.value : null;
-    const fg =
-      fgResult.status === "fulfilled" ? fgResult.value : null;
-    const bg =
-      bgResult.status === "fulfilled" ? bgResult.value : null;
-    const data = {
-      ts: Date.now(),
-      info,
-      relations: {
-        fg: fg ? Number(fg.cnt) || 0 : null,
-        bg: bg ? Number(bg.cnt) || 0 : null,
-      },
-    };
-    state.previewCache.set(kno, data);
+    if (cached && Date.now() - cached.ts < 30000) return cached.info;
+    let info = null;
+    try {
+      info = await fetchOutlineInfo(kno);
+    } catch (error) {
+      info = null;
+    }
+    state.previewCache.set(kno, { ts: Date.now(), info });
     if (state.previewCache.size > 60) {
       const first = state.previewCache.keys().next().value;
       state.previewCache.delete(first);
     }
-    return data;
+    return info;
   }
 
-  function createPreviewContent(item, info, relations) {
-    const fragment = document.createDocumentFragment();
-    const title = document.createElement("a");
-    title.className = "preview-title";
-    title.href = `${DLT_ORIGIN}/${knoToPath(item.kno)}`;
-    title.target = "_blank";
-    title.rel = "noopener";
-    title.textContent = (info && info.name) || item.name || "あれ";
-    fragment.appendChild(title);
+  function absolutize_html(html) {
+    const template = document.createElement("template");
+    template.innerHTML = String(html || "");
+    template.content
+      .querySelectorAll("script, iframe, object, embed")
+      .forEach((el) => el.remove());
+    template.content.querySelectorAll("a[href]").forEach((a) => {
+      const href = a.getAttribute("href");
+      if (href && !/^(?:https?:|mailto:|#)/i.test(href)) {
+        try {
+          a.setAttribute("href", new URL(href, DLT_ORIGIN).href);
+        } catch (error) {
+          // そのまま
+        }
+      }
+      a.setAttribute("target", "_blank");
+      a.setAttribute("rel", "noopener");
+    });
+    template.content.querySelectorAll("img[src]").forEach((img) => {
+      const src = img.getAttribute("src");
+      if (src && !/^(?:https?:|data:)/i.test(src)) {
+        try {
+          img.setAttribute("src", new URL(src, DLT_ORIGIN).href);
+        } catch (error) {
+          // そのまま
+        }
+      }
+    });
+    return template.innerHTML;
+  }
 
-    const kno = document.createElement("div");
-    kno.className = "preview-kno";
-    kno.textContent = item.kno;
-    fragment.appendChild(kno);
+  function mini_title(item, info) {
+    const h1 = document.createElement("h1");
+    h1.className = "ikon";
+    const left = document.createElement("span");
+    left.className = "knob l";
+    left.textContent = "{";
+    h1.appendChild(left);
 
-    const meta = document.createElement("div");
-    meta.className = "preview-meta";
-    const fgCount = relations && relations.fg != null ? relations.fg : "—";
-    const bgCount = relations && relations.bg != null ? relations.bg : "—";
-    meta.textContent = `前景 ${fgCount} / 後景 ${bgCount}`;
-    fragment.appendChild(meta);
+    const name = (info && info.name) || item.name || "あれ";
+    const knm = document.createElement("span");
+    knm.className = "knm";
+    knm.dataset.src = name;
+    const nameLink = document.createElement("a");
+    nameLink.href = `${DLT_ORIGIN}/?kw=${encodeURIComponent(name)}`;
+    nameLink.target = "_blank";
+    nameLink.rel = "noopener";
+    nameLink.textContent = name;
+    knm.appendChild(nameLink);
+    h1.appendChild(knm);
 
-    const desc = document.createElement("div");
-    desc.className = "preview-desc";
-    if (info && info.dln) {
-      desc.textContent = info.dln.slice(0, 1200);
-    } else if (info) {
-      desc.textContent = "（描写なし）";
-      desc.classList.add("preview-empty");
+    const spc = document.createElement("span");
+    spc.className = "spc";
+    spc.textContent = " ";
+    h1.appendChild(spc);
+
+    const right = document.createElement("span");
+    right.className = "r";
+    const kno = document.createElement("span");
+    kno.className = "kno";
+    const sgn = document.createElement("span");
+    sgn.className = "sgn";
+    sgn.textContent = "K#";
+    kno.appendChild(sgn);
+    const knoLink = document.createElement("a");
+    knoLink.href = `${DLT_ORIGIN}/${knoToPath(item.kno)}`;
+    knoLink.target = "_blank";
+    knoLink.rel = "noopener";
+    const same_ego =
+      state.session && knoOwner(item.kno) === state.session.ego;
+    knoLink.textContent = same_ego
+      ? item.kno.replace(/^K#[^/]+/, "")
+      : item.kno.replace(/^K#/, "");
+    const mxmz = icon_span("mxmz", "icn_ mxmz sz16");
+    knoLink.appendChild(mxmz);
+    kno.appendChild(knoLink);
+    right.appendChild(kno);
+    const knobR = document.createElement("span");
+    knobR.className = "knob r";
+    knobR.textContent = "}";
+    const cbd = icon_span("cbd", "icn_ cbd sz16");
+    knobR.appendChild(cbd);
+    right.appendChild(knobR);
+    h1.appendChild(right);
+    return h1;
+  }
+
+  function mini_button(isOut, position, item, wrap) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = `${
+      isOut ? "out icn_ btn_mns" : "in icn_ btn_pls"
+    }`;
+    button.appendChild(icon_svg(isOut ? "btn_mns" : "btn_pls"));
+    button.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      toggle_mini_relation(position, isOut, item, wrap);
+    });
+    return button;
+  }
+
+  function mini_link(id, href) {
+    const link = document.createElement("a");
+    link.className = "sgn_bg icn_ lkl_r";
+    link.href = href;
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.appendChild(icon_svg(id));
+    return link;
+  }
+
+  async function toggle_mini_relation(position, isOut, item, wrap) {
+    if (state.busy || !state.pageKno) return;
+    hide_mini();
+    const direction = position === "top" ? "bg" : "fg";
+    if (isOut) {
+      await unlink_relation(direction, item.kno);
     } else {
-      desc.textContent = "読み込み中…";
-      desc.classList.add("preview-empty");
+      if (state.busy) return;
+      set_busy(true);
+      try {
+        await linkRelation(direction, item.kno, state.pageKno);
+        set_busy(false);
+        set_status_direction(
+          direction,
+          `${direction_label(direction)}に引き入れました: ${
+            item.name || item.kno
+          }`
+        );
+      } catch (error) {
+        set_busy(false);
+        set_status_direction(
+          direction,
+          error && error.message ? error.message : String(error),
+          true
+        );
+      }
     }
-    fragment.appendChild(desc);
-    return fragment;
+  }
+
+  async function show_mini(chip, item, direction) {
+    if (!state.visible || !settings.hover || !chip.isConnected) return;
+    hide_mini();
+    state.previewKno = item.kno;
+
+    const wrap = document.createElement("div");
+    wrap.className = "po-mini-wrap";
+    wrap.dataset.kno = item.kno;
+
+    const mini = document.createElement("div");
+    mini.className = "bln fg mini";
+
+    const inFg = state.fg.some((one) => one.kno === item.kno);
+    const inBg = state.bg.some((one) => one.kno === item.kno);
+    mini.appendChild(mini_button(inBg, "top", item, wrap));
+    mini.appendChild(
+      mini_link("lkl_r", `${DLT_ORIGIN}/?bg=${knoToPath(item.kno)}`)
+    );
+
+    const mg = document.createElement("div");
+    mg.className = "mg oln mini";
+    mg.dataset.kno = item.kno;
+
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "cnc";
+    close.appendChild(icon_span("crs", "icn_ crs sz16"));
+    close.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      hide_mini();
+    });
+    mg.appendChild(close);
+    mg.appendChild(mini_title(item, null));
+
+    const dln = document.createElement("div");
+    dln.className = "dln";
+    dln.textContent = "読み込み中…";
+    mg.appendChild(dln);
+
+    const bgMini = document.createElement("div");
+    bgMini.className = "bg mini";
+    bgMini.appendChild(mini_button(inFg, "bottom", item, wrap));
+    bgMini.appendChild(
+      mini_link("lkl_r", `${DLT_ORIGIN}/?fg=${knoToPath(item.kno)}`)
+    );
+    mg.appendChild(bgMini);
+
+    mini.appendChild(mg);
+    wrap.appendChild(mini);
+    state.shadow.appendChild(wrap);
+    state.els.mini = wrap;
+
+    wrap.addEventListener("mouseenter", () => {
+      if (state.previewHideTimer) {
+        clearTimeout(state.previewHideTimer);
+        state.previewHideTimer = null;
+      }
+    });
+    wrap.addEventListener("mouseleave", () => {
+      schedule_mini_hide();
+    });
+
+    position_mini(wrap, chip, direction, state.previewMouseX);
+
+    const info = await fetch_mini_info(item.kno);
+    if (!wrap.isConnected || state.previewKno !== item.kno) return;
+
+    const oldTitle = mg.querySelector(":scope > h1.ikon");
+    if (oldTitle) {
+      const newTitle = mini_title(item, info);
+      oldTitle.replaceWith(newTitle);
+    }
+    dln.innerHTML = absolutize_html(info && info.dlnHtml);
+    dln.hidden = !(info && info.dlnHtml);
+    position_mini(wrap, chip, direction, state.previewMouseX);
+  }
+
+  function position_mini(wrap, chip, direction, mouseX) {
+    const rect = chip.getBoundingClientRect();
+    const margin = 8;
+    // 公式ミニと同じく、カーソルの 32px 左に置く。
+    let left =
+      Number.isFinite(mouseX) && mouseX !== null
+        ? mouseX - 32
+        : rect.left - 8;
+    if (left + 280 > window.innerWidth) {
+      left -= left + 280 - window.innerWidth + 24;
+    }
+    left = Math.max(margin, Math.min(left, window.innerWidth - 304));
+    wrap.style.left = `${Math.round(left)}px`;
+    wrap.style.bottom = "auto";
+    if (direction === "fg") {
+      wrap.style.top = `${Math.round(rect.bottom + 4)}px`;
+      return;
+    }
+
+    // 下バーのチップでは、ミニの下側ボタンをチップの上に置く。
+    // 内容の高さは取得後にも変わるため、都度測り直す。
+    wrap.style.top = "0px";
+    const wrapTop = wrap.getBoundingClientRect().top;
+    const bgBar = wrap.querySelector(".bg.mini");
+    const bgBottom = bgBar
+      ? bgBar.getBoundingClientRect().bottom - wrapTop
+      : 74;
+    wrap.style.top = `${Math.max(
+      margin,
+      Math.round(rect.top - bgBottom - margin)
+    )}px`;
   }
 
   // ---------------------------------------------------------------------
-  // 表示・非表示
+  // Show / hide.
 
-  async function showOverlay() {
+  async function show_overlay() {
     await loadSettings();
     if (!settings.enabled) {
       throw new Error("自動処理がオフです");
     }
+    await load_official_assets();
     resetPageStateIfUrlChanged();
-    createOverlay();
+    create_overlay();
     state.visible = true;
     state.host.hidden = false;
     state.host.style.display = "block";
@@ -2069,37 +2064,32 @@
     lookupExistingPageOutline();
   }
 
-  function hideOverlay() {
+  function hide_overlay() {
     state.visible = false;
     if (state.host) {
       state.host.hidden = true;
       state.host.style.display = "none";
     }
-    hidePreview();
-    if (state.toastTimer) {
-      clearTimeout(state.toastTimer);
-      state.toastTimer = null;
-    }
-    if (state.els && state.els.toast) {
-      state.els.toast.hidden = true;
-      state.els.toast.textContent = "";
+    hide_mini();
+    if (state.statusTimer) {
+      clearTimeout(state.statusTimer);
+      state.statusTimer = null;
     }
     for (const direction of ["fg", "bg"]) {
+      close_field(direction, false);
       state.fieldOpen[direction] = false;
-      state.barStatus[direction] = "";
-      state.barStatusError[direction] = false;
     }
   }
 
-  async function toggleOverlay() {
+  async function toggle_overlay() {
     if (state.visible) {
-      hideOverlay();
+      hide_overlay();
       return;
     }
-    await showOverlay();
+    await show_overlay();
   }
 
-  function publicState() {
+  function public_state() {
     return {
       visible: state.visible,
       pageKno: state.pageKno,
@@ -2114,12 +2104,12 @@
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (!message || typeof message.type !== "string") return;
     if (message.type === "dlt-page-outline:state") {
-      sendResponse(publicState());
+      sendResponse(public_state());
       return;
     }
     if (message.type === "dlt-page-outline:toggle") {
-      toggleOverlay()
-        .then(() => sendResponse(publicState()))
+      toggle_overlay()
+        .then(() => sendResponse(public_state()))
         .catch((error) => {
           sendResponse({
             error: error && error.message ? error.message : String(error),
@@ -2129,8 +2119,8 @@
     }
     if (message.type === "dlt-page-outline:show") {
       const alreadyVisible = state.visible;
-      (alreadyVisible ? Promise.resolve() : showOverlay())
-        .then(() => sendResponse(publicState()))
+      (alreadyVisible ? Promise.resolve() : show_overlay())
+        .then(() => sendResponse(public_state()))
         .catch((error) => {
           sendResponse({
             error: error && error.message ? error.message : String(error),
@@ -2139,12 +2129,12 @@
       return true;
     }
     if (message.type === "dlt-page-outline:hide") {
-      hideOverlay();
-      sendResponse(publicState());
+      hide_overlay();
+      sendResponse(public_state());
       return;
     }
     if (message.type === "dlt-page-outline:settings") {
-      loadSettings().then(() => sendResponse(publicState()));
+      loadSettings().then(() => sendResponse(public_state()));
       return true;
     }
   });
@@ -2161,8 +2151,7 @@
     loadSettings();
   });
 
-  // ページを離れる直前に吹き出しを片付ける。
   window.addEventListener("pagehide", () => {
-    hidePreview();
+    hide_mini();
   });
 })();
