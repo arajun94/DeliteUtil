@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Dlite Util",
-  "version": "1.49.20",
+  "version": "1.49.21",
   "description": "デライトの描写内の輪括の自動引き入れと、Webページのシェアを行う拡張機能です。",
   "permissions": ["storage", "activeTab"],
   "action": {

@@ -398,7 +398,8 @@
     }
 
     const wrapper = function (event) {
-      const finish = () => {
+      const finish = (preserve_position = false) => {
+        if (preserve_position) preserve_list_position_after_draw();
         if (typeof originalOnloadend === "function") {
           originalOnloadend.call(this, event);
         }
@@ -418,7 +419,7 @@
         .catch((error) => {
           console.warn("[Dlite Util] 自動処理に失敗しました", error);
         })
-        .finally(finish);
+        .finally(() => finish(true));
     };
     wrapper._dltUtilWrapper = true;
     wrapper._dltUtilOriginal = originalOnloadend;
@@ -5260,15 +5261,26 @@
     }
   }
 
-  function capture_list_scroll_anchor() {
+  function capture_list_scroll_anchor(options = {}) {
     if (!is_list_view()) return null;
-    let el = list_refresh_anchor_el;
+    let el = options.ignore_saved ? null : list_refresh_anchor_el;
     if (
       !(el instanceof Element) ||
       !el.isConnected ||
       (!el.closest("#ls") && !el.closest("#drw"))
     ) {
       el = null;
+    }
+    if (!el && options.prefer_draw_form) {
+      const drw = document.getElementById("drw");
+      if (drw instanceof Element) {
+        const rect = drw.getBoundingClientRect();
+        // 描出フォームの上端が見えているときは、フォーム自体を基準に
+        // して、描出後も同じ画面位置に留まるようにする。
+        if (rect.top >= 0 && rect.top < window.innerHeight - 80) {
+          el = drw;
+        }
+      }
     }
     if (!el) {
       const balls = [
@@ -5326,10 +5338,11 @@
 
   // 一覧同期直後は、広告の読み込みや画像の高さ変化で位置がずれる。
   // 8秒間は基準の輪郭の画面位置を監視して、ずれた分を即座に戻す。
-  function start_list_anchor_hold(anchor) {
+  function start_list_anchor_hold(anchor, options = {}) {
     stop_list_anchor_hold();
     if (!anchor || !(anchor.el instanceof Element)) return;
 
+    const now = performance.now();
     const hold = {
       anchor,
       active: true,
@@ -5338,12 +5351,25 @@
       mutation: null,
       listeners: [],
       adjusting_until: 0,
-      end_at: performance.now() + 8000,
+      // 公式の一覧再読み込みは、最後に #ls へスクロールする。
+      // 新規描出の直後はそのスクロールをプログラム由来として無視する。
+      ignore_scroll_until:
+        now + Math.max(0, Number(options.ignore_scroll_ms) || 0),
+      // 一覧の置き換え中は、基準の輪郭が一時的に消えることがある。
+      missing_until:
+        now + Math.max(0, Number(options.missing_grace_ms) || 0),
+      end_at: now + 8000,
     };
     list_anchor_hold = hold;
 
     const resolve_anchor = () => {
       if (anchor.el && anchor.el.isConnected) return anchor.el;
+      // 描出フォームは一覧の再読み込みで作り直されることがある。
+      // id が分かる要素は、作り直された同じ id の要素を探す。
+      if (anchor.el instanceof Element && anchor.el.id) {
+        const by_id = document.getElementById(anchor.el.id);
+        if (by_id) return by_id;
+      }
       if (!anchor.kno) return null;
       const article = document.querySelector(
         `#ls .bln article.mg.oln[data-kno="${anchor.kno}"]`
@@ -5359,6 +5385,7 @@
       }
       const el = resolve_anchor();
       if (!el) {
+        if (performance.now() < hold.missing_until) return;
         stop_list_anchor_hold();
         return;
       }
@@ -5371,6 +5398,7 @@
 
     const on_scroll = () => {
       if (!hold.active) return;
+      if (performance.now() < hold.ignore_scroll_until) return;
       if (performance.now() > hold.adjusting_until) {
         stop_list_anchor_hold();
       }
@@ -6099,12 +6127,28 @@
     }
   }
 
+  // 描出フォームからの新規描出では、公式クライアントが一覧を読み直した
+  // 最後に #ls へスクロールする。描出前の画面位置を基準に戻す。
+  function preserve_list_position_after_draw() {
+    if (!enabled || !is_list_view()) return;
+    const anchor = capture_list_scroll_anchor({
+      ignore_saved: true,
+      prefer_draw_form: true,
+    });
+    if (!anchor) return;
+    start_list_anchor_hold(anchor, {
+      ignore_scroll_ms: 3000,
+      missing_grace_ms: 3000,
+    });
+  }
+
   function attach_draw_form_clear_on_success(xhr) {
     if (!xhr || xhr._dltUtilDrawFormClearWrapper) return;
     const original = xhr.onloadend;
     const wrapper = function (event) {
       if (this.status >= 200 && this.status < 300) {
         clear_saved_draw_form_links();
+        preserve_list_position_after_draw();
       }
       if (typeof original === "function") {
         original.call(this, event);
