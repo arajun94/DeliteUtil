@@ -414,7 +414,8 @@
       if (is_delite) {
         shareButton.disabled = false;
         shareButton.textContent = "Webページをシェア";
-        if (pageOutlineOptions) pageOutlineOptions.hidden = true;
+        // ページ輪郭の公開設定はデライトのポップアップから変更できる。
+        if (pageOutlineOptions) pageOutlineOptions.hidden = false;
         set_share_status(null);
         return;
       }

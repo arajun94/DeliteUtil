@@ -5,6 +5,158 @@
   "use strict";
 
   const DLT_ORIGIN = "https://dlt.kitetu.com";
+  const PAGE_OUTLINE_FILE = "page_outline.js";
+  const DELITE_URL_RE = /^https:\/\/dlt\.kitetu\.com(?:\/|$)/i;
+  const HTTP_URL_RE = /^https?:\/\//i;
+
+  function is_http_url(url) {
+    return HTTP_URL_RE.test(String(url || ""));
+  }
+
+  function is_delite_url(url) {
+    return DELITE_URL_RE.test(String(url || ""));
+  }
+
+  function set_action_popup(tabId, url) {
+    if (typeof tabId !== "number") return;
+    // デライト以外の http(s) ページではポップアップを出さず、
+    // ツールバーのボタンでページ輪郭を直接切り替える。
+    const popup =
+      is_http_url(url) && !is_delite_url(url) ? "" : "popup.html";
+    chrome.action.setPopup({ tabId, popup }, () => {
+      void chrome.runtime.lastError;
+    });
+  }
+
+  function sync_all_tabs() {
+    chrome.tabs.query({}, (tabs) => {
+      if (chrome.runtime.lastError) return;
+      for (const tab of tabs) set_action_popup(tab.id, tab.url);
+    });
+  }
+
+  function send_to_tab(tabId, message) {
+    return new Promise((resolve, reject) => {
+      try {
+        chrome.tabs.sendMessage(tabId, message, (response) => {
+          const error = chrome.runtime.lastError;
+          if (error) reject(new Error(error.message));
+          else resolve(response);
+        });
+      } catch (error) {
+        reject(error);
+      }
+    });
+  }
+
+  async function ensure_page_outline(tabId) {
+    try {
+      await send_to_tab(tabId, { type: "dlt-page-outline:state" });
+      return;
+    } catch (error) {
+      // ページ輪郭の content script が無い場合は注入する
+    }
+    if (
+      !chrome.scripting ||
+      typeof chrome.scripting.executeScript !== "function"
+    ) {
+      throw new Error(
+        "拡張機能の権限が古いため、Dlite Util を再読み込みしてください"
+      );
+    }
+    await new Promise((resolve, reject) => {
+      chrome.scripting.executeScript(
+        {
+          target: { tabId },
+          files: [PAGE_OUTLINE_FILE],
+        },
+        () => {
+          const error = chrome.runtime.lastError;
+          if (error) reject(new Error(error.message));
+          else resolve();
+        }
+      );
+    });
+  }
+
+  async function toggle_page_outline(tabId) {
+    await ensure_page_outline(tabId);
+    const response = await send_to_tab(tabId, {
+      type: "dlt-page-outline:toggle",
+    });
+    if (response && response.error) {
+      throw new Error(response.error);
+    }
+    chrome.action.setTitle(
+      {
+        tabId,
+        title:
+          response && response.visible
+            ? "ページ輪郭を非表示"
+            : "ページ輪郭を表示",
+      },
+      () => {
+        void chrome.runtime.lastError;
+      }
+    );
+    return response;
+  }
+
+  function flash_action_error(tabId, error) {
+    if (typeof tabId !== "number") return;
+    const message =
+      error && error.message ? error.message : String(error || "");
+    chrome.action.setBadgeBackgroundColor({
+      tabId,
+      color: "#a92d36",
+    });
+    chrome.action.setBadgeText({ tabId, text: "!" });
+    chrome.action.setTitle({
+      tabId,
+      title: `Dlite Util: ${message}`,
+    });
+    setTimeout(() => {
+      chrome.action.setBadgeText({ tabId, text: "" });
+      chrome.action.setTitle({ tabId, title: "Dlite Util" });
+    }, 6000);
+  }
+
+  chrome.runtime.onInstalled.addListener(sync_all_tabs);
+  chrome.runtime.onStartup.addListener(sync_all_tabs);
+  chrome.tabs.onActivated.addListener(({ tabId }) => {
+    chrome.tabs.get(tabId, (tab) => {
+      if (chrome.runtime.lastError) return;
+      set_action_popup(tabId, tab.url);
+    });
+  });
+  chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+    if (changeInfo.url || changeInfo.status === "complete") {
+      set_action_popup(tabId, tab.url);
+    }
+  });
+  chrome.tabs.onCreated.addListener((tab) => {
+    if (typeof tab.id !== "number") return;
+    set_action_popup(tab.id, tab.url || tab.pendingUrl);
+  });
+  chrome.windows.onFocusChanged.addListener((windowId) => {
+    if (windowId === chrome.windows.WINDOW_ID_NONE) return;
+    chrome.tabs.query({ active: true, windowId }, (tabs) => {
+      if (chrome.runtime.lastError) return;
+      const tab = tabs && tabs[0];
+      if (tab) set_action_popup(tab.id, tab.url);
+    });
+  });
+
+  chrome.action.onClicked.addListener((tab) => {
+    if (!tab || typeof tab.id !== "number") return;
+    const url = tab.url || "";
+    if (!is_http_url(url) || is_delite_url(url)) return;
+    toggle_page_outline(tab.id).catch((error) => {
+      flash_action_error(tab.id, error);
+    });
+  });
+
+  sync_all_tabs();
 
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (!message || message.type !== "dlt-util-fetch") return;

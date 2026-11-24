@@ -3423,6 +3423,49 @@
     });
   }
 
+  async function resolve_description_link(link, name, owner) {
+    const href = link.getAttribute("href") || "";
+    if (!href) return null;
+    try {
+      const response = await dltFetch(href, {
+        headers: { Accept: "text/html" },
+      });
+      if (response.url) {
+        const match = response.url.match(
+          /KNo\.([0-9A-Z]{1,4}\/[0-9A-Z]{4}(?:-[0-9A-Z]{4})?)/i
+        );
+        if (match) {
+          const kno = normalizeKno(`K#${match[1]}`, owner);
+          if (kno && knoOwner(kno) === owner) return kno;
+        }
+      }
+      const doc = new DOMParser().parseFromString(
+        response.text || "",
+        "text/html"
+      );
+      const article = Array.from(
+        doc.querySelectorAll("article.mg.oln[data-kno]")
+      ).find((el) => {
+        const knm = el.querySelector(".ikon .knm");
+        const articleName = (
+          (knm && (knm.getAttribute("data-src") || knm.textContent)) ||
+          ""
+        ).trim();
+        return articleName === name;
+      });
+      if (article) {
+        const kno = normalizeKno(
+          article.getAttribute("data-kno"),
+          owner
+        );
+        if (kno && knoOwner(kno) === owner) return kno;
+      }
+    } catch (error) {
+      // 解決できない場合は何もしない
+    }
+    return null;
+  }
+
   function wire_draw_ball_description_links(layer, parentItem, depth) {
     if (!parentItem || depth >= 5) return;
     const owner = knoOwner(parentItem.kno);
@@ -3432,29 +3475,85 @@
         if (link.dataset.poDescHoverBound) return;
         link.dataset.poDescHoverBound = "1";
         const rawKno = link.dataset.kno || "";
-        let kno = normalizeKno(rawKno, owner);
-        if (!kno) {
+        let knownKno = normalizeKno(rawKno, owner);
+        if (!knownKno) {
           const href = link.getAttribute("href") || "";
           const match = href.match(
             /[?&](?:fg|bg)=KNo\.([0-9A-Z]{1,4}\/[0-9A-Z]{4}(?:-[0-9A-Z]{4})?)/i
           );
-          if (match) kno = normalizeKno(`K#${match[1]}`, owner);
+          if (match) knownKno = normalizeKno(`K#${match[1]}`, owner);
         }
-        if (!kno || kno === parentItem.kno) return;
         const name = (
           (link.getAttribute("data-src") || link.textContent || "")
         ).trim() || "あれ";
-        link.addEventListener("mouseenter", (event) => {
-          event.stopPropagation();
-          if (Date.now() < state.drawBallNestedGuardUntil) return;
+        let hoverToken = null;
+
+        const show = (targetKno) => {
+          if (!targetKno || targetKno === parentItem.kno) return;
+          if (
+            !state.visible ||
+            !link.isConnected ||
+            !link.matches(":hover")
+          ) {
+            return;
+          }
           show_draw_ball(
             link,
-            { kno, name },
+            { kno: targetKno, name },
             "bg",
             parentItem.kno,
             depth + 1,
             "fg"
           );
+        };
+
+        link.addEventListener("mouseenter", (event) => {
+          event.stopPropagation();
+          if (knownKno) {
+            show(knownKno);
+            return;
+          }
+          const token = {};
+          hoverToken = token;
+          link._poDescHoverToken = token;
+          (async () => {
+            let targetKno = null;
+            try {
+              const searched = await searchByName(name);
+              if (
+                searched &&
+                searched.kno &&
+                knoOwner(searched.kno) === owner
+              ) {
+                targetKno = searched.kno;
+              } else if (
+                searched &&
+                (searched.kno || searched.multiple)
+              ) {
+                const list = await fetchListByKeyword(name, 1);
+                const exact = list.find(
+                  (item) =>
+                    item.name === name &&
+                    knoOwner(item.kno) === owner
+                );
+                if (exact) targetKno = exact.kno;
+              }
+            } catch (error) {
+              // 検索できない場合はHTML検索へ進む
+            }
+            if (!targetKno) {
+              targetKno = await resolve_description_link(
+                link,
+                name,
+                owner
+              );
+            }
+            if (link._poDescHoverToken !== token) return;
+            show(targetKno);
+          })();
+        });
+        link.addEventListener("mouseleave", () => {
+          link._poDescHoverToken = null;
         });
       });
   }
