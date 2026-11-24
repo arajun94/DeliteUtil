@@ -172,6 +172,21 @@ body {
   display: none;
 }
 
+.reload-notice {
+  margin: 6px 1px 0;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--notice);
+  color: var(--fg);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.reload-notice[hidden] {
+  display: none;
+}
+
 .page-outline-options {
   margin-top: 8px;
   padding-top: 8px;

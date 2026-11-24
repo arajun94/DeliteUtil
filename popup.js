@@ -36,12 +36,14 @@
   const settings = document.getElementById("settings");
   const shareButton = document.getElementById("share-page");
   const shareStatus = document.getElementById("share-status");
+  const reloadNotice = document.getElementById("reload-notice");
   const pageOutlineOptions = document.getElementById(
     "page-outline-options"
   );
   const pagePublic = document.getElementById("page-public");
   const shareFormButton = document.getElementById("share-form");
   const PAGE_PUBLIC_KEY = "dltUtilPagePublic";
+  const RELOAD_HINT_KEY = "dltUtilReloadedForScripting";
 
   function set_hint(message) {
     if (!hint) return;
@@ -223,8 +225,41 @@
     });
   }
 
+  function reload_extension_for_scripting() {
+    return new Promise((resolve, reject) => {
+      try {
+        chrome.storage.local.set({ [RELOAD_HINT_KEY]: Date.now() }, () => {
+          try {
+            chrome.runtime.reload();
+            resolve();
+          } catch (error) {
+            chrome.storage.local.remove(RELOAD_HINT_KEY);
+            reject(error);
+          }
+        });
+      } catch (error) {
+        reject(error);
+      }
+    });
+  }
+
   function inject_page_outline(tabId) {
     return new Promise((resolve, reject) => {
+      if (
+        !chrome.scripting ||
+        typeof chrome.scripting.executeScript !== "function"
+      ) {
+        // 1.49 以前の拡張機能インスタンスが動いていると scripting 権限が
+        // 無いため、マニフェストを読み直して新しい権限を適用する。
+        reload_extension_for_scripting().catch(() => {});
+        reject(
+          new Error(
+            "拡張機能の権限が古いため、ページ輪郭を表示できません。" +
+              "edge://extensions で Dlite Util を再読み込みしてください。"
+          )
+        );
+        return;
+      }
       try {
         chrome.scripting.executeScript(
           {
@@ -558,4 +593,18 @@
   // 非同期の読み込みを待たずに既定値を表示しておく
   render();
   refresh_active_tab();
+
+  // 権限更新のための再読み込み後、最初のポップアップで案内する。
+  setTimeout(() => {
+    chrome.storage.local.get({ [RELOAD_HINT_KEY]: 0 }, (values) => {
+      if (chrome.runtime.lastError) return;
+      if (!values[RELOAD_HINT_KEY]) return;
+      chrome.storage.local.remove(RELOAD_HINT_KEY);
+      if (reloadNotice) {
+        reloadNotice.hidden = false;
+        reloadNotice.textContent =
+          "拡張機能を再読み込みしました。もう一度「ページ輪郭を表示」を押してください。";
+      }
+    });
+  }, 300);
 })();
