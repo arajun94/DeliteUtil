@@ -3423,6 +3423,42 @@
     });
   }
 
+  function wire_draw_ball_description_links(layer, parentItem, depth) {
+    if (!parentItem || depth >= 5) return;
+    const owner = knoOwner(parentItem.kno);
+    layer
+      .querySelectorAll(".dln a.oln, .dln a.oln_unk, .dln a[data-kno]")
+      .forEach((link) => {
+        if (link.dataset.poDescHoverBound) return;
+        link.dataset.poDescHoverBound = "1";
+        const rawKno = link.dataset.kno || "";
+        let kno = normalizeKno(rawKno, owner);
+        if (!kno) {
+          const href = link.getAttribute("href") || "";
+          const match = href.match(
+            /[?&](?:fg|bg)=KNo\.([0-9A-Z]{1,4}\/[0-9A-Z]{4}(?:-[0-9A-Z]{4})?)/i
+          );
+          if (match) kno = normalizeKno(`K#${match[1]}`, owner);
+        }
+        if (!kno || kno === parentItem.kno) return;
+        const name = (
+          (link.getAttribute("data-src") || link.textContent || "")
+        ).trim() || "あれ";
+        link.addEventListener("mouseenter", (event) => {
+          event.stopPropagation();
+          if (Date.now() < state.drawBallNestedGuardUntil) return;
+          show_draw_ball(
+            link,
+            { kno, name },
+            "bg",
+            parentItem.kno,
+            depth + 1,
+            "fg"
+          );
+        });
+      });
+  }
+
   function hydrate_draw_ball_icons(layer) {
     const ids = new Set();
     for (const match of String(state.iconSprite || "").matchAll(
@@ -3580,10 +3616,15 @@
     bind_draw_ball_copy(layer);
     wire_draw_ball_fields(layer, item);
     wire_draw_ball_chips(layer, item, layer._poDepth || 0);
+    wire_draw_ball_description_links(
+      layer,
+      item,
+      layer._poDepth || 0
+    );
     position_draw_ball(
       layer,
       layer._poChip,
-      direction,
+      layer._poPlacement,
       layer._poAnchorRect
     );
   }
@@ -3690,7 +3731,8 @@
     item,
     direction,
     baseOverride = null,
-    depth = 0
+    depth = 0,
+    placement = null
   ) {
     if (!state.visible || !chip || !chip.isConnected) return;
     const base = baseOverride || state.pageKno;
@@ -3711,6 +3753,7 @@
     layer.style.zIndex = String(10 + depth);
     layer._poChip = chip;
     layer._poDepth = depth;
+    layer._poPlacement = placement || direction;
     layer._poAnchorRect = anchorRect;
     const loading = document.createElement("div");
     loading.className = "po-draw-ball-ldg";
@@ -3756,7 +3799,12 @@
       }
     });
 
-    position_draw_ball(layer, chip, direction, anchorRect);
+    position_draw_ball(
+      layer,
+      chip,
+      layer._poPlacement,
+      anchorRect
+    );
 
     try {
       const markup = await load_draw_ball_markup(item, direction, base);
@@ -3767,7 +3815,13 @@
       bind_draw_ball_copy(layer);
       wire_draw_ball_fields(layer, item);
       wire_draw_ball_chips(layer, item, depth);
-      position_draw_ball(layer, chip, direction, anchorRect);
+      wire_draw_ball_description_links(layer, item, depth);
+      position_draw_ball(
+        layer,
+        chip,
+        layer._poPlacement,
+        anchorRect
+      );
     } catch (error) {
       if (!layer.isConnected) return;
       layer.textContent = "読み込めませんでした";
