@@ -3361,10 +3361,8 @@
       .querySelectorAll("script, style, .fixbl, nav.misc")
       .forEach((el) => el.remove());
     clone.querySelectorAll("[id]").forEach((el) => el.removeAttribute("id"));
-    normalize_draw_ball_layout(
-      clone,
-      direction === "bg" ? "btm" : "top"
-    );
+    // 前景を上、後景を下に統一する（後景チップのホバーも同じ向き）。
+    normalize_draw_ball_layout(clone, "top");
     rewrite_draw_ball_assets(clone);
     const markup = clone.outerHTML;
     state.drawBallCache.set(key, { ts: Date.now(), html: markup });
