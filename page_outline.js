@@ -78,6 +78,8 @@
     customHover: null,
     customHoverBusy: false,
     drawBallCache: new Map(),
+    drawBallLayers: [],
+    drawBallChildHideTimers: new Map(),
     drawBallNestedGuardUntil: 0,
     copyTipEl: null,
     copyTipTimer: null,
@@ -1457,7 +1459,7 @@
     }
     .po-copy-tip {
       position: fixed;
-      z-index: 7;
+      z-index: 100;
       padding: 2px 6px;
       border: 1px solid var(--bdr-col-mini);
       border-radius: 4px;
@@ -2255,7 +2257,7 @@
     if (!state.visible || !state.els) return;
     render_bar("fg");
     render_bar("bg");
-    if (state.previewKno) {
+    if (state.previewKno && !state.customHover) {
       const exists =
         state.previewKno === state.pageKno ||
         state.fg.some((item) => item.kno === state.previewKno) ||
@@ -2446,16 +2448,77 @@
     state.previewKno = null;
   }
 
-  function hide_custom_hover() {
-    if (state.customHover) {
-      const chip = state.customHover._poChip;
-      if (chip && chip.classList) {
-        chip.classList.remove("mini_b", "dlt-util-hl");
-      }
-      state.customHover.remove();
-      state.customHover = null;
+  function clear_draw_ball_child_hides(minDepth = 0) {
+    for (const [depth, timer] of state.drawBallChildHideTimers) {
+      if (depth < minDepth) continue;
+      clearTimeout(timer);
+      state.drawBallChildHideTimers.delete(depth);
     }
+  }
+
+  function cancel_draw_ball_child_hides_up_to(depth) {
+    for (const [level, timer] of state.drawBallChildHideTimers) {
+      if (level > depth) continue;
+      clearTimeout(timer);
+      state.drawBallChildHideTimers.delete(level);
+    }
+  }
+
+  function schedule_draw_ball_child_hide(depth) {
+    const previous = state.drawBallChildHideTimers.get(depth);
+    if (previous) clearTimeout(previous);
+    const timer = setTimeout(() => {
+      state.drawBallChildHideTimers.delete(depth);
+      close_draw_ball_from(depth);
+    }, 500);
+    state.drawBallChildHideTimers.set(depth, timer);
+  }
+
+  function close_draw_ball_from(depth) {
+    clear_draw_ball_child_hides(depth);
+    for (let i = state.drawBallLayers.length - 1; i >= 0; i -= 1) {
+      const record = state.drawBallLayers[i];
+      if (record.depth < depth) continue;
+      if (record.chip && record.chip.classList) {
+        record.chip.classList.remove("mini_b", "dlt-util-hl");
+      }
+      record.layer.remove();
+      state.drawBallLayers.splice(i, 1);
+    }
+    if (!state.drawBallLayers.length) {
+      state.customHover = null;
+      state.customHoverBusy = false;
+      state.previewKno = null;
+      return;
+    }
+    const top = state.drawBallLayers[state.drawBallLayers.length - 1];
+    state.customHover = top.layer;
+    state.previewKno = top.item.kno;
+    if (
+      !state.drawBallLayers.some((record) =>
+        record.layer.matches(":hover")
+      )
+    ) {
+      schedule_mini_hide();
+    }
+  }
+
+  function hide_custom_hover() {
+    if (state.previewHideTimer) {
+      clearTimeout(state.previewHideTimer);
+      state.previewHideTimer = null;
+    }
+    clear_draw_ball_child_hides(0);
+    for (const record of state.drawBallLayers) {
+      if (record.chip && record.chip.classList) {
+        record.chip.classList.remove("mini_b", "dlt-util-hl");
+      }
+      record.layer.remove();
+    }
+    state.drawBallLayers = [];
+    state.customHover = null;
     state.customHoverBusy = false;
+    state.previewKno = null;
   }
 
   async function fetch_mini_info(kno) {
@@ -3538,7 +3601,7 @@
     const direction = layer.dataset.direction;
     state.drawBallCache.clear();
     const markup = await load_draw_ball_markup(item, direction, base);
-    if (!layer.isConnected || state.customHover !== layer) return;
+    if (!layer.isConnected) return;
     layer.innerHTML = markup;
     state.drawBallNestedGuardUntil = Date.now() + 700;
     hydrate_draw_ball_icons(layer);
@@ -3661,7 +3724,11 @@
     const base = baseOverride || state.pageKno;
     if (!base) return;
     const anchorRect = chip.getBoundingClientRect();
-    hide_mini();
+    if (depth === 0) {
+      hide_mini();
+    } else {
+      close_draw_ball_from(depth);
+    }
     state.previewKno = item.kno;
 
     const layer = document.createElement("div");
@@ -3669,6 +3736,7 @@
     layer.dataset.base = base;
     layer.dataset.direction = direction;
     layer.dataset.item = item.kno;
+    layer.style.zIndex = String(10 + depth);
     layer._poChip = chip;
     layer._poDepth = depth;
     layer._poAnchorRect = anchorRect;
@@ -3677,6 +3745,14 @@
     loading.textContent = "読み込み中…";
     layer.appendChild(loading);
     state.shadow.appendChild(layer);
+    state.drawBallLayers.push({
+      layer,
+      depth,
+      chip,
+      item,
+      direction,
+      base,
+    });
     state.customHover = layer;
     state.customHoverBusy = false;
     state.drawBallNestedGuardUntil = Date.now() + 600;
@@ -3687,15 +3763,24 @@
         clearTimeout(state.previewHideTimer);
         state.previewHideTimer = null;
       }
+      cancel_draw_ball_child_hides_up_to(depth);
     });
     layer.addEventListener("mouseleave", () => {
-      schedule_mini_hide();
+      if (depth === 0) {
+        schedule_mini_hide();
+      } else {
+        schedule_draw_ball_child_hide(depth);
+      }
     });
     layer.addEventListener("keydown", (event) => {
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
-        hide_custom_hover();
+        if (depth === 0) {
+          hide_custom_hover();
+        } else {
+          close_draw_ball_from(depth);
+        }
       }
     });
 
@@ -3703,7 +3788,7 @@
 
     try {
       const markup = await load_draw_ball_markup(item, direction, base);
-      if (!layer.isConnected || state.customHover !== layer) return;
+      if (!layer.isConnected) return;
       layer.innerHTML = markup;
       state.drawBallNestedGuardUntil = Date.now() + 700;
       hydrate_draw_ball_icons(layer);
