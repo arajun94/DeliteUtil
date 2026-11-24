@@ -78,6 +78,7 @@
     customHover: null,
     customHoverBusy: false,
     drawBallCache: new Map(),
+    drawBallNestedGuardUntil: 0,
     copyTipEl: null,
     copyTipTimer: null,
   };
@@ -1107,19 +1108,30 @@
       pointer-events: none;
     }
     .po-bar > .bln {
-      margin: 0 !important;
-      width: 100% !important;
+      margin: 0 auto !important;
+      width: 91.2% !important;
     }
     .po-bar.po-fg > .bln {
-      padding-bottom: 0 !important;
+      height: 39px;
+      min-height: 39px;
+      padding: 0 2% !important;
+      line-height: 39px;
     }
     .po-bar.po-bg > .bln {
+      height: 39px;
+      min-height: 39px;
       background: transparent !important;
-      padding: 0 2% !important;
+      padding: 0 !important;
       border-radius: 0 !important;
       pointer-events: none;
     }
     .po-bar.po-bg > .bln > .bg {
+      width: 100% !important;
+      height: 39px;
+      min-height: 39px;
+      margin-left: 0 !important;
+      padding: 0 8px !important;
+      line-height: 39px;
       pointer-events: auto;
     }
     .po-bar .sgn_bg {
@@ -1132,11 +1144,25 @@
     .po-bar.po-busy .drg_in {
       opacity: 0.6;
     }
-    .po-bar.po-fg > .bln {
-      min-height: 38.4px;
+    .po-bar .drg_in {
+      margin-top: 0 !important;
+      margin-bottom: 0 !important;
     }
-    .po-bar.po-bg > .bln > .bg {
-      min-height: 42.2px;
+    .po-bar.po-bg .drg_in {
+      vertical-align: top !important;
+      margin-top: -1px !important;
+    }
+    .po-bar .cnt {
+      line-height: 39px !important;
+    }
+    .po-bar.po-fg > .bln > .sgn_bg {
+      margin-top: 7.5px;
+    }
+    .po-bar .oln.ikon {
+      vertical-align: middle;
+    }
+    .po-bar.po-bg .sgn_bg {
+      vertical-align: middle;
     }
     .po-are-btn {
       position: absolute;
@@ -3335,6 +3361,33 @@
     });
   }
 
+  function wire_draw_ball_chips(layer, parentItem, depth) {
+    if (!parentItem || depth >= 5) return;
+    layer.querySelectorAll(".oln.ikon").forEach((chip) => {
+      if (chip.dataset.poHoverBound) return;
+      chip.dataset.poHoverBound = "1";
+      const kno = chip.dataset.kno;
+      if (!kno) return;
+      const knm = chip.querySelector(".knm");
+      const name = (
+        (knm && (knm.getAttribute("data-src") || knm.textContent)) ||
+        ""
+      ).trim() || "あれ";
+      const inBg = !!chip.closest(".bg");
+      chip.addEventListener("mouseenter", (event) => {
+        event.stopPropagation();
+        if (Date.now() < state.drawBallNestedGuardUntil) return;
+        show_draw_ball(
+          chip,
+          { kno, name },
+          inBg ? "bg" : "fg",
+          parentItem.kno,
+          depth + 1
+        );
+      });
+    });
+  }
+
   function hydrate_draw_ball_icons(layer) {
     const ids = new Set();
     for (const match of String(state.iconSprite || "").matchAll(
@@ -3487,10 +3540,17 @@
     const markup = await load_draw_ball_markup(item, direction, base);
     if (!layer.isConnected || state.customHover !== layer) return;
     layer.innerHTML = markup;
+    state.drawBallNestedGuardUntil = Date.now() + 700;
     hydrate_draw_ball_icons(layer);
     bind_draw_ball_copy(layer);
     wire_draw_ball_fields(layer, item);
-    position_draw_ball(layer, layer._poChip, direction);
+    wire_draw_ball_chips(layer, item, layer._poDepth || 0);
+    position_draw_ball(
+      layer,
+      layer._poChip,
+      direction,
+      layer._poAnchorRect
+    );
   }
 
   async function add_draw_ball_nameless(layer, item, zone) {
@@ -3563,9 +3623,12 @@
     }
   }
 
-  function position_draw_ball(layer, chip, direction) {
-    if (!layer || !chip || !chip.isConnected) return;
-    const rect = chip.getBoundingClientRect();
+  function position_draw_ball(layer, chip, direction, anchorRect) {
+    if (!layer) return;
+    const rect =
+      anchorRect ||
+      (chip && chip.isConnected ? chip.getBoundingClientRect() : null);
+    if (!rect) return;
     const width = layer.offsetWidth || 660;
     const height = layer.offsetHeight || 300;
     let left = rect.left;
@@ -3587,10 +3650,17 @@
     layer.style.top = `${Math.round(top)}px`;
   }
 
-  async function show_draw_ball(chip, item, direction) {
-    if (!state.visible || !chip.isConnected) return;
-    const base = state.pageKno;
+  async function show_draw_ball(
+    chip,
+    item,
+    direction,
+    baseOverride = null,
+    depth = 0
+  ) {
+    if (!state.visible || !chip || !chip.isConnected) return;
+    const base = baseOverride || state.pageKno;
     if (!base) return;
+    const anchorRect = chip.getBoundingClientRect();
     hide_mini();
     state.previewKno = item.kno;
 
@@ -3600,6 +3670,8 @@
     layer.dataset.direction = direction;
     layer.dataset.item = item.kno;
     layer._poChip = chip;
+    layer._poDepth = depth;
+    layer._poAnchorRect = anchorRect;
     const loading = document.createElement("div");
     loading.className = "po-draw-ball-ldg";
     loading.textContent = "読み込み中…";
@@ -3607,6 +3679,7 @@
     state.shadow.appendChild(layer);
     state.customHover = layer;
     state.customHoverBusy = false;
+    state.drawBallNestedGuardUntil = Date.now() + 600;
     chip.classList.add("mini_b", "dlt-util-hl");
 
     layer.addEventListener("mouseenter", () => {
@@ -3626,16 +3699,18 @@
       }
     });
 
-    position_draw_ball(layer, chip, direction);
+    position_draw_ball(layer, chip, direction, anchorRect);
 
     try {
       const markup = await load_draw_ball_markup(item, direction, base);
       if (!layer.isConnected || state.customHover !== layer) return;
       layer.innerHTML = markup;
+      state.drawBallNestedGuardUntil = Date.now() + 700;
       hydrate_draw_ball_icons(layer);
       bind_draw_ball_copy(layer);
       wire_draw_ball_fields(layer, item);
-      position_draw_ball(layer, chip, direction);
+      wire_draw_ball_chips(layer, item, depth);
+      position_draw_ball(layer, chip, direction, anchorRect);
     } catch (error) {
       if (!layer.isConnected) return;
       layer.textContent = "読み込めませんでした";
