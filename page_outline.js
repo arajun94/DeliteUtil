@@ -213,6 +213,45 @@
     return String(kno).split("/")[0];
   }
 
+  function knoFromHref(href) {
+    if (!href) return null;
+    try {
+      const url = new URL(href, DLT_ORIGIN);
+      if (url.origin !== DLT_ORIGIN) return null;
+      const pathMatch = url.pathname.match(
+        /^\/KNo\.([0-9A-Z]{1,4})\/([0-9A-Z]{4}(?:-[0-9A-Z]{4})?)\/?$/i
+      );
+      if (pathMatch) {
+        return `K#${pathMatch[1].toUpperCase()}/${pathMatch[2].toUpperCase()}`;
+      }
+      for (const key of ["fg", "bg"]) {
+        const value = url.searchParams.get(key) || "";
+        const match = value.match(
+          /^KNo\.([0-9A-Z]{1,4})\/([0-9A-Z]{4}(?:-[0-9A-Z]{4})?)/i
+        );
+        if (match) {
+          return `K#${match[1].toUpperCase()}/${match[2].toUpperCase()}`;
+        }
+      }
+    } catch (error) {
+      // 解釈できない URL は対象外
+    }
+    return null;
+  }
+
+  function knoOwnerFromHref(href) {
+    if (!href) return null;
+    try {
+      const url = new URL(href, DLT_ORIGIN);
+      const keyword = url.searchParams.get("kw") || "";
+      const match = keyword.match(/K#([0-9A-Z]{1,4})/i);
+      if (match) return `K#${match[1].toUpperCase()}`;
+    } catch (error) {
+      // 解釈できない URL は対象外
+    }
+    return null;
+  }
+
   function currentPageTitle() {
     return (document.title || "").trim().slice(0, 480);
   }
@@ -1533,12 +1572,12 @@
     "(hover: hover) and (pointer: fine)"
   ).matches;
 
-  function icon_svg(id) {
+  function icon_svg(id, viewBox = "0 0 32 32") {
     const svg = document.createElementNS(
       "http://www.w3.org/2000/svg",
       "svg"
     );
-    svg.setAttribute("viewBox", "0 0 32 32");
+    svg.setAttribute("viewBox", viewBox);
     const use = document.createElementNS(
       "http://www.w3.org/2000/svg",
       "use"
@@ -3371,6 +3410,7 @@
     const basePath = own
       ? `/?fg=${knoToPath(item.kno)}`
       : `/?${view}=${knoToPath(base)}`;
+    let fallback = !!own;
     let html = await fetch_draw_ball_page(basePath);
     let doc = new DOMParser().parseFromString(html, "text/html");
     let article = find_draw_ball_article(doc, item);
@@ -3393,6 +3433,7 @@
         const ownHtml = await fetch_draw_ball_page(ownPath);
         doc = new DOMParser().parseFromString(ownHtml, "text/html");
         article = find_draw_ball_article(doc, item);
+        fallback = !!article;
       }
     }
 
@@ -3401,6 +3442,10 @@
     if (!ball) throw new Error("輪郭の表示データが見つかりません");
 
     const clone = ball.cloneNode(true);
+    if (fallback) {
+      // ページの見出し輪郭としての見た目を外し、通常の吹き描きにする。
+      clone.classList.remove("hng", "xpd");
+    }
     clone
       .querySelectorAll("script, style, .fixbl, nav.misc")
       .forEach((el) => el.remove());
@@ -3498,22 +3543,15 @@
       const response = await dltFetch(href, {
         headers: { Accept: "text/html" },
       });
-      if (response.url) {
-        const match = response.url.match(
-          /KNo\.([0-9A-Z]{1,4}\/[0-9A-Z]{4}(?:-[0-9A-Z]{4})?)/i
-        );
-        if (match) {
-          const kno = normalizeKno(`K#${match[1]}`, owner);
-          if (kno && knoOwner(kno) === owner) return kno;
-        }
-      }
+      const urlKno = knoFromHref(response.url);
+      if (urlKno) return urlKno;
       const doc = new DOMParser().parseFromString(
         response.text || "",
         "text/html"
       );
-      const article = Array.from(
+      const matches = Array.from(
         doc.querySelectorAll("article.mg.oln[data-kno]")
-      ).find((el) => {
+      ).filter((el) => {
         const knm = el.querySelector(".ikon .knm");
         const articleName = (
           (knm && (knm.getAttribute("data-src") || knm.textContent)) ||
@@ -3521,12 +3559,18 @@
         ).trim();
         return articleName === name;
       });
-      if (article) {
-        const kno = normalizeKno(
-          article.getAttribute("data-kno"),
+      const preferred =
+        matches.find(
+          (el) =>
+            knoOwner(
+              normalizeKno(el.getAttribute("data-kno"), owner) || ""
+            ) === owner
+        ) || (matches.length === 1 ? matches[0] : null);
+      if (preferred) {
+        return normalizeKno(
+          preferred.getAttribute("data-kno"),
           owner
         );
-        if (kno && knoOwner(kno) === owner) return kno;
       }
     } catch (error) {
       // 解決できない場合は何もしない
@@ -3543,14 +3587,15 @@
         if (link.dataset.poDescHoverBound) return;
         link.dataset.poDescHoverBound = "1";
         const rawKno = link.dataset.kno || "";
-        let knownKno = normalizeKno(rawKno, owner);
-        if (!knownKno) {
-          const href = link.getAttribute("href") || "";
-          const match = href.match(
-            /[?&](?:fg|bg)=KNo\.([0-9A-Z]{1,4}\/[0-9A-Z]{4}(?:-[0-9A-Z]{4})?)/i
-          );
-          if (match) knownKno = normalizeKno(`K#${match[1]}`, owner);
-        }
+        const href = link.getAttribute("href") || "";
+        const hrefKno = knoFromHref(href);
+        const textKno = normalizeKno(link.textContent, owner);
+        const knownKno =
+          hrefKno || normalizeKno(rawKno, owner) || textKno;
+        const linkOwner =
+          (knownKno && knoOwner(knownKno)) ||
+          knoOwnerFromHref(href) ||
+          owner;
         const name = (
           (link.getAttribute("data-src") || link.textContent || "")
         ).trim() || "あれ";
@@ -3602,23 +3647,18 @@
             let targetKno = null;
             try {
               const searched = await searchByName(name);
-              if (
-                searched &&
-                searched.kno &&
-                knoOwner(searched.kno) === owner
-              ) {
+              if (searched && searched.kno) {
                 targetKno = searched.kno;
-              } else if (
-                searched &&
-                (searched.kno || searched.multiple)
-              ) {
+              } else if (searched && searched.multiple) {
                 const list = await fetchListByKeyword(name, 1);
-                const exact = list.find(
-                  (item) =>
-                    item.name === name &&
-                    knoOwner(item.kno) === owner
+                const exact = list.filter(
+                  (item) => item.name === name
                 );
-                if (exact) targetKno = exact.kno;
+                const preferred =
+                  exact.find(
+                    (item) => knoOwner(item.kno) === linkOwner
+                  ) || (exact.length === 1 ? exact[0] : null);
+                if (preferred) targetKno = preferred.kno;
               }
             } catch (error) {
               // 検索できない場合はHTML検索へ進む
@@ -3627,7 +3667,7 @@
               targetKno = await resolve_description_link(
                 link,
                 name,
-                owner
+                linkOwner
               );
             }
             if (link._poDescHoverToken !== token) return;
@@ -3685,7 +3725,10 @@
           : "arw";
       }
       if (!id || !ids.has(id)) return;
-      el.appendChild(icon_svg(id));
+      // ell（…）だけは 64x32 の横長アイコン。
+      el.appendChild(
+        icon_svg(id, id === "ell" ? "0 0 64 32" : "0 0 32 32")
+      );
     });
   }
 
