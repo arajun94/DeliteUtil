@@ -9,6 +9,7 @@ mkdir -p "$WIN/extension"
 cp "$ROOT/manifest.json" "$ROOT/content.js" "$ROOT/bridge.js" \
    "$ROOT/background.js" "$ROOT/page_outline.js" \
    "$ROOT/popup.html" "$ROOT/popup.css" "$ROOT/popup.js" \
+   "$ROOT/who_settings.js" "$ROOT/who_settings.css" \
    "$WIN/extension/"
 cp "$ROOT/tools/edge/edge_automation.py" "$WIN/edge_automation.py"
 cp "$ROOT/tools/edge/create_test_shortcut.ps1" "$WIN/create_test_shortcut.ps1"

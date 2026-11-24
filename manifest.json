@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Dlite Util",
-  "version": "1.58.4",
+  "version": "1.59.0",
   "description": "デライトの描写内の輪括の自動引き入れと、Webページを輪郭として扱うページシェアを行う拡張機能です。",
   "permissions": ["storage", "activeTab", "scripting"],
   "host_permissions": ["http://*/*", "https://*/*"],
@@ -31,6 +31,12 @@
         "http://dlt.kitetu.com/*"
       ],
       "js": ["page_outline.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://dlt.kitetu.com/who*"],
+      "js": ["who_settings.js"],
+      "css": ["who_settings.css"],
       "run_at": "document_idle"
     }
   ]

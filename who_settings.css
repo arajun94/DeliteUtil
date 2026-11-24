@@ -1,0 +1,147 @@
+#dlt-util-settings {
+  --dlt-col: var(--col, #ddd);
+  --dlt-muted: var(--col-mini, #999);
+  --dlt-border: var(--bdr-col-mini, rgba(128, 128, 128, 0.45));
+  --dlt-bg: var(--bg-col-mini, rgba(255, 255, 255, 0.04));
+  --dlt-accent: var(--bg-col-btn-ro, #0b8);
+}
+
+#dlt-util-settings .dlt-util-group {
+  margin: 0 5% 1.5em;
+}
+
+#dlt-util-settings .dlt-util-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1em;
+  padding: 0.85em 0;
+  border-bottom: 1px solid var(--dlt-border);
+}
+
+#dlt-util-settings .dlt-util-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+#dlt-util-settings .dlt-util-label {
+  font-weight: bold;
+}
+
+#dlt-util-settings .dlt-util-desc {
+  margin-top: 0.2em;
+  color: var(--dlt-muted);
+  font-size: 0.9em;
+  line-height: 1.4;
+}
+
+#dlt-util-settings .dlt-util-status {
+  margin-left: 0.4em;
+  color: var(--dlt-accent);
+  font-size: 0.9em;
+  font-weight: normal;
+}
+
+#dlt-util-settings .dlt-util-status[data-enabled="false"] {
+  color: var(--dlt-muted);
+}
+
+#dlt-util-settings .dlt-util-switch {
+  position: relative;
+  flex: 0 0 auto;
+  width: 44px;
+  height: 24px;
+}
+
+#dlt-util-settings .dlt-util-switch input {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+#dlt-util-settings .dlt-util-track {
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--dlt-border);
+  border-radius: 999px;
+  background: var(--dlt-bg);
+  transition: background 0.15s, border-color 0.15s;
+}
+
+#dlt-util-settings .dlt-util-thumb {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--dlt-muted);
+  transition: transform 0.15s, background 0.15s;
+}
+
+#dlt-util-settings .dlt-util-switch input:checked + .dlt-util-track {
+  border-color: var(--dlt-accent);
+  background: var(--dlt-accent);
+}
+
+#dlt-util-settings
+  .dlt-util-switch
+  input:checked
+  + .dlt-util-track
+  .dlt-util-thumb {
+  background: #fff;
+  transform: translateX(20px);
+}
+
+#dlt-util-settings .dlt-util-switch input:disabled {
+  cursor: default;
+}
+
+#dlt-util-settings
+  .dlt-util-switch
+  input:disabled
+  + .dlt-util-track {
+  opacity: 0.4;
+}
+
+#dlt-util-settings
+  .dlt-util-switch
+  input:focus-visible
+  + .dlt-util-track {
+  outline: 2px solid var(--dlt-accent);
+  outline-offset: 2px;
+}
+
+#dlt-util-settings .dlt-util-row.is-disabled .dlt-util-text {
+  opacity: 0.5;
+}
+
+#dlt-util-settings .dlt-util-save-line {
+  min-height: 1.4em;
+  margin-top: 0.4em;
+}
+
+#dlt-util-settings .dlt-util-save-status {
+  color: var(--dlt-accent);
+}
+
+#dlt-util-settings .dlt-util-save-status.is-error {
+  color: var(--bg-col-err, #e66);
+}
+
+#dlt-util-settings .dlt-util-tab-icon {
+  margin-right: 4px;
+  vertical-align: -2px;
+}
+
+@media (max-width: 479px) {
+  #dlt-util-settings .dlt-util-group {
+    margin: 0 0 1.5em;
+  }
+}
