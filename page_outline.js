@@ -1449,7 +1449,7 @@
       left: 50%;
       top: 50%;
       transform: translate(-50%, -50%);
-      z-index: 5;
+      z-index: 1000;
       max-width: min(520px, calc(100vw - 32px));
       padding: 0.6em 1em;
       border: 1px solid var(--bdr-col-mini);
@@ -1646,6 +1646,11 @@
           knob,
           ok ? "コピー完了" : "コピーできませんでした",
           !ok
+        );
+        set_status(
+          ok ? "コピー完了" : "コピーできませんでした",
+          !ok,
+          ok ? 1200 : 3000
         );
       });
     });
@@ -1949,6 +1954,36 @@
         }
         hide_mini();
         hide_custom_hover();
+      },
+      true
+    );
+    document.addEventListener(
+      "pointermove",
+      (event) => {
+        if (!state.visible || !state.drawBallLayers.length) return;
+        const path =
+          typeof event.composedPath === "function"
+            ? event.composedPath()
+            : [];
+        const top =
+          state.drawBallLayers[state.drawBallLayers.length - 1];
+        if (!top) return;
+        const overTop =
+          path.includes(top.layer) ||
+          (top.chip && path.includes(top.chip));
+        if (overTop) {
+          if (state.previewHideTimer) {
+            clearTimeout(state.previewHideTimer);
+            state.previewHideTimer = null;
+          }
+          cancel_draw_ball_child_hides_up_to(top.depth);
+          return;
+        }
+        if (state.drawBallLayers.length > 1) {
+          schedule_draw_ball_child_hide(top.depth);
+        } else {
+          schedule_mini_hide();
+        }
       },
       true
     );
@@ -3322,29 +3357,40 @@
     return response.text || "";
   }
 
-  async function load_draw_ball_markup(item, direction, base) {
+  async function load_draw_ball_markup(
+    item,
+    direction,
+    base,
+    own = false
+  ) {
     const view = direction === "bg" ? "fg" : "bg";
-    const key = `${view}:${base}:${item.kno}`;
+    const key = `${own ? "own" : "view"}:${view}:${base}:${item.kno}`;
     const cached = state.drawBallCache.get(key);
     if (cached && Date.now() - cached.ts < 30000) {
       return cached.html;
     }
 
-    const basePath = `/?${view}=${knoToPath(base)}`;
+    const basePath = own
+      ? `/?fg=${knoToPath(item.kno)}`
+      : `/?${view}=${knoToPath(base)}`;
     let html = await fetch_draw_ball_page(basePath);
     let doc = new DOMParser().parseFromString(html, "text/html");
     let article = find_draw_ball_article(doc, item);
 
-    for (let page = 2; page <= 5 && !article; page += 1) {
-      const pageHtml = await fetch_draw_ball_page(
-        `${basePath}&pn=${page}`
-      );
-      doc = new DOMParser().parseFromString(pageHtml, "text/html");
-      article = find_draw_ball_article(doc, item);
+    if (!own) {
+      for (let page = 2; page <= 5 && !article; page += 1) {
+        const pageHtml = await fetch_draw_ball_page(
+          `${basePath}&pn=${page}`
+        );
+        doc = new DOMParser().parseFromString(pageHtml, "text/html");
+        article = find_draw_ball_article(doc, item);
+      }
     }
 
     if (!article) {
-      const ownPath = `/?${view}=${knoToPath(item.kno)}`;
+      const ownPath = own
+        ? `/${knoToPath(item.kno)}`
+        : `/?${view}=${knoToPath(item.kno)}`;
       if (ownPath !== basePath) {
         const ownHtml = await fetch_draw_ball_page(ownPath);
         doc = new DOMParser().parseFromString(ownHtml, "text/html");
@@ -3500,10 +3546,11 @@
           show_draw_ball(
             link,
             { kno: targetKno, name },
-            "bg",
-            parentItem.kno,
+            "fg",
+            targetKno,
             depth + 1,
-            "fg"
+            "fg",
+            true
           );
         };
 
@@ -3692,6 +3739,9 @@
   }
 
   function set_draw_ball_status(layer, message, isError = false) {
+    if (message) {
+      set_status(message, isError, isError ? 6000 : 3000);
+    }
     if (!layer || !layer.isConnected) return;
     let status = layer.querySelector(".po-draw-ball-status");
     if (!status) {
@@ -3707,7 +3757,12 @@
     const base = layer.dataset.base;
     const direction = layer.dataset.direction;
     state.drawBallCache.clear();
-    const markup = await load_draw_ball_markup(item, direction, base);
+    const markup = await load_draw_ball_markup(
+      item,
+      direction,
+      base,
+      !!layer._poOwn
+    );
     if (!layer.isConnected) return;
     layer.innerHTML = markup;
     state.drawBallNestedGuardUntil = Date.now() + 700;
@@ -3831,7 +3886,8 @@
     direction,
     baseOverride = null,
     depth = 0,
-    placement = null
+    placement = null,
+    own = false
   ) {
     if (!state.visible || !chip || !chip.isConnected) return;
     const base = baseOverride || state.pageKno;
@@ -3853,6 +3909,7 @@
     layer._poChip = chip;
     layer._poDepth = depth;
     layer._poPlacement = placement || direction;
+    layer._poOwn = !!own;
     layer._poAnchorRect = anchorRect;
     const loading = document.createElement("div");
     loading.className = "po-draw-ball-ldg";
@@ -3906,7 +3963,12 @@
     );
 
     try {
-      const markup = await load_draw_ball_markup(item, direction, base);
+      const markup = await load_draw_ball_markup(
+        item,
+        direction,
+        base,
+        own
+      );
       if (!layer.isConnected) return;
       layer.innerHTML = markup;
       state.drawBallNestedGuardUntil = Date.now() + 700;
