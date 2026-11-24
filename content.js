@@ -2476,12 +2476,24 @@
       .forEach((button) => button.remove());
   }
 
+  function select_dln_text(dln, textarea) {
+    if (!textarea || !textarea.isConnected) return;
+    try {
+      textarea.focus({ preventScroll: true });
+      textarea.select();
+      textarea.setSelectionRange(0, textarea.value.length);
+      textarea.scrollTop = 0;
+    } catch (error) {
+      // 選択できなくてもコピーは完了している
+    }
+  }
+
   function create_copy_dln_button() {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "dlt-util-copy-dln";
-    button.title = "描写を全コピー";
-    button.setAttribute("aria-label", "描写を全コピー");
+    button.title = "描写を全選択してコピー";
+    button.setAttribute("aria-label", "描写を全選択してコピー");
     button.style.setProperty("pointer-events", "auto", "important");
 
     const svg = document.createElementNS(
@@ -2508,6 +2520,7 @@
       }
       copy_text_to_clipboard(text, (ok) => {
         if (!enabled || !enabled_copy_dln) return;
+        select_dln_text(dln, textarea);
         show_copy_tip(
           button,
           ok ? "コピー完了" : "コピーできませんでした",
