@@ -77,6 +77,7 @@
     previewCache: new Map(),
     customHover: null,
     customHoverBusy: false,
+    drawBallCache: new Map(),
     copyTipEl: null,
     copyTipTimer: null,
   };
@@ -1137,34 +1138,6 @@
     .po-bar.po-bg > .bln > .bg {
       min-height: 42.2px;
     }
-    /* 入力欄は公式の形のまま重ね、バーの高さを変えない。 */
-    .po-bar.po-fg .drg_in.shw {
-      position: absolute !important;
-      right: 48px;
-      top: 8px;
-      float: none !important;
-      margin: 0 !important;
-      z-index: 2;
-    }
-    .po-bar.po-fg .drg_in.shw ~ .cnt {
-      position: absolute;
-      right: 300px;
-      top: 15px;
-      z-index: 3;
-    }
-    .po-bar.po-bg .drg_in.shw {
-      position: absolute !important;
-      left: 48px;
-      bottom: 8px;
-      margin: 0 !important;
-      z-index: 2;
-    }
-    .po-bar.po-bg .drg_in.shw ~ .cnt {
-      position: absolute;
-      left: 300px;
-      bottom: 18px;
-      z-index: 3;
-    }
     .po-are-btn {
       position: absolute;
       z-index: 6;
@@ -1192,6 +1165,48 @@
     .po-are-btn:disabled {
       opacity: 0.5;
       cursor: default;
+    }
+    .po-draw-ball {
+      position: fixed;
+      z-index: 4;
+      width: min(660px, calc(100vw - 24px));
+      max-height: min(80vh, 860px);
+      overflow: auto;
+      overflow-x: hidden;
+      padding: 8px 12px 12px 28px;
+      border: 1px solid var(--bdr-col-mini, rgba(128, 128, 128, 0.4));
+      border-radius: 12px;
+      background: var(--bg-col-bln-mg, #fff);
+      color: var(--col, #000);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
+      font-size: 0.9em;
+      text-align: left;
+      pointer-events: auto;
+    }
+    .po-draw-ball .po-draw-ball-ldg {
+      padding: 12px;
+      color: gray;
+    }
+    .po-draw-ball .bln {
+      margin: 0 !important;
+    }
+    .po-draw-ball .dln {
+      max-height: 12em;
+      overflow-y: auto;
+      overflow-x: hidden;
+    }
+    .po-draw-ball .dln textarea,
+    .po-draw-ball .dln input {
+      max-width: 100%;
+      box-sizing: border-box;
+    }
+    .po-draw-ball .po-draw-ball-status {
+      margin-top: 6px;
+      color: var(--col);
+      font-size: 12px;
+    }
+    .po-draw-ball .po-draw-ball-status.is-error {
+      color: #d33;
     }
     .po-custom-hover {
       position: fixed;
@@ -1468,6 +1483,11 @@
     }
     .po-bar span.oln.ikon {
       border-radius: 8px;
+    }
+    .po-bar .oln.ikon.dlt-util-hl .knm,
+    .po-bar .oln.ikon.dlt-util-hl .knm * {
+      background-color: rgba(255, 239, 170, 0.5) !important;
+      color: #333 !important;
     }
     .po-bar span.icn_,
     .po-mini-wrap span.icn_,
@@ -2364,11 +2384,11 @@
     state.previewTimer = setTimeout(() => {
       state.previewTimer = null;
       if (settings.hover) {
-        show_custom_hover(target, item, direction);
+        show_draw_ball(target, item, direction);
       } else {
         show_mini(target, item, direction);
       }
-    }, 260);
+    }, settings.hover ? 400 : 260);
   }
 
   function schedule_mini_hide() {
@@ -2380,7 +2400,7 @@
     state.previewHideTimer = setTimeout(() => {
       state.previewHideTimer = null;
       hide_mini();
-    }, 220);
+    }, state.customHover ? 1500 : 220);
   }
 
   function hide_mini() {
@@ -2402,6 +2422,10 @@
 
   function hide_custom_hover() {
     if (state.customHover) {
+      const chip = state.customHover._poChip;
+      if (chip && chip.classList) {
+        chip.classList.remove("mini_b", "dlt-util-hl");
+      }
       state.customHover.remove();
       state.customHover = null;
     }
@@ -3149,6 +3173,473 @@
     const bg = relationItems(bgData, item.kno);
     render_custom_hover(panel, item, info, fg, bg);
     position_custom_hover(panel, chip, direction);
+  }
+
+  // ---------------------------------------------------------------------
+  // Official draw-ball hover (same markup/CSS as the Delite outline).
+
+  function find_draw_ball_article(doc, item) {
+    const ego = state.session && state.session.ego;
+    return Array.from(
+      doc.querySelectorAll("article.mg.oln[data-kno]")
+    ).find(
+      (article) =>
+        normalizeKno(article.getAttribute("data-kno"), ego) === item.kno
+    );
+  }
+
+  function normalize_draw_ball_layout(ball, orientation) {
+    const target = orientation === "btm" ? "btm" : "top";
+    ball.classList.remove("top", "btm");
+    ball.classList.add(target);
+
+    const article = ball.querySelector(":scope > article.mg.oln");
+    if (!article) return;
+    const bg = article.querySelector(":scope > .bg");
+    const outer = [...ball.childNodes].filter(
+      (node) => node !== article
+    );
+
+    if (target === "top") {
+      for (const node of outer) ball.insertBefore(node, article);
+      if (bg) article.appendChild(bg);
+    } else {
+      for (const node of outer) ball.appendChild(node);
+      if (bg) article.insertBefore(bg, article.firstChild);
+    }
+  }
+
+  function rewrite_draw_ball_assets(ball) {
+    ball.querySelectorAll("a[href]").forEach((anchor) => {
+      const href = anchor.getAttribute("href") || "";
+      if (href && !/^(?:https?:|mailto:|#)/i.test(href)) {
+        try {
+          anchor.setAttribute("href", new URL(href, DLT_ORIGIN).href);
+        } catch (error) {
+          // そのまま
+        }
+      }
+      anchor.setAttribute("target", "_blank");
+      anchor.setAttribute("rel", "noopener");
+    });
+    ball.querySelectorAll("img[src]").forEach((img) => {
+      const src = img.getAttribute("src") || "";
+      if (src && !/^(?:https?:|data:)/i.test(src)) {
+        try {
+          img.setAttribute("src", new URL(src, DLT_ORIGIN).href);
+        } catch (error) {
+          // そのまま
+        }
+      }
+    });
+    ball.querySelectorAll("use").forEach((use) => {
+      const raw =
+        use.getAttribute("href") ||
+        use.getAttribute("xlink:href") ||
+        "";
+      const hash = raw.includes("#")
+        ? raw.slice(raw.lastIndexOf("#"))
+        : "";
+      if (hash) {
+        use.setAttribute("href", hash);
+        use.removeAttribute("xlink:href");
+      }
+    });
+  }
+
+  async function fetch_draw_ball_page(path) {
+    const separator = path.includes("?") ? "&" : "?";
+    const response = await dltFetch(
+      `${path}${separator}_=${TIMESTAMP()}`,
+      { headers: { Accept: "text/html" } }
+    );
+    if (response.status < 200 || response.status >= 300) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+    return response.text || "";
+  }
+
+  async function load_draw_ball_markup(item, direction, base) {
+    const view = direction === "bg" ? "fg" : "bg";
+    const key = `${view}:${base}:${item.kno}`;
+    const cached = state.drawBallCache.get(key);
+    if (cached && Date.now() - cached.ts < 30000) {
+      return cached.html;
+    }
+
+    const basePath = `/?${view}=${knoToPath(base)}`;
+    let html = await fetch_draw_ball_page(basePath);
+    let doc = new DOMParser().parseFromString(html, "text/html");
+    let article = find_draw_ball_article(doc, item);
+
+    for (let page = 2; page <= 5 && !article; page += 1) {
+      const pageHtml = await fetch_draw_ball_page(
+        `${basePath}&pn=${page}`
+      );
+      doc = new DOMParser().parseFromString(pageHtml, "text/html");
+      article = find_draw_ball_article(doc, item);
+    }
+
+    if (!article) {
+      const ownPath = `/?${view}=${knoToPath(item.kno)}`;
+      if (ownPath !== basePath) {
+        const ownHtml = await fetch_draw_ball_page(ownPath);
+        doc = new DOMParser().parseFromString(ownHtml, "text/html");
+        article = find_draw_ball_article(doc, item);
+      }
+    }
+
+    if (!article) throw new Error("輪郭の表示データが見つかりません");
+    const ball = article.closest(".bln");
+    if (!ball) throw new Error("輪郭の表示データが見つかりません");
+
+    const clone = ball.cloneNode(true);
+    clone
+      .querySelectorAll("script, style, .fixbl, nav.misc")
+      .forEach((el) => el.remove());
+    clone.querySelectorAll("[id]").forEach((el) => el.removeAttribute("id"));
+    normalize_draw_ball_layout(
+      clone,
+      direction === "bg" ? "btm" : "top"
+    );
+    rewrite_draw_ball_assets(clone);
+    const markup = clone.outerHTML;
+    state.drawBallCache.set(key, { ts: Date.now(), html: markup });
+    if (state.drawBallCache.size > 20) {
+      const first = state.drawBallCache.keys().next().value;
+      state.drawBallCache.delete(first);
+    }
+    return markup;
+  }
+
+  function bind_draw_ball_copy(layer) {
+    layer.querySelectorAll(".knob").forEach((knob) => {
+      if (knob.dataset.poCopyBound) return;
+      const chip = knob.closest(".oln.ikon");
+      const heading = knob.closest(".ikon");
+      const target = chip || heading;
+      if (!target) return;
+      const article = target.closest("article.mg.oln[data-kno]");
+      const kno =
+        (chip && chip.dataset.kno) ||
+        (article && article.getAttribute("data-kno")) ||
+        "";
+      if (!kno) return;
+      const knm = target.querySelector(".knm");
+      const name = (
+        (knm && (knm.getAttribute("data-src") || knm.textContent)) ||
+        ""
+      ).trim() || "あれ";
+      bind_knob_copy(knob, { kno, name }, name);
+      knob.dataset.poCopyBound = "1";
+    });
+  }
+
+  function hydrate_draw_ball_icons(layer) {
+    const ids = new Set();
+    for (const match of String(state.iconSprite || "").matchAll(
+      /id="([^"]+)"/g
+    )) {
+      ids.add(match[1]);
+    }
+    layer.querySelectorAll(".icn_").forEach((el) => {
+      if (el.querySelector("svg")) return;
+      const classes = [...el.classList];
+      let id = classes.find((name) => ids.has(name));
+      if (!id && classes.includes("arw")) {
+        id = classes.includes("top")
+          ? "arw_top"
+          : classes.includes("btm")
+          ? "arw_btm"
+          : "arw";
+      }
+      if (!id || !ids.has(id)) return;
+      el.appendChild(icon_svg(id));
+    });
+  }
+
+  function wire_draw_ball_fields(layer, item) {
+    layer.querySelectorAll("input.drg_in").forEach((input) => {
+      if (input.dataset.poFieldBound) return;
+      input.dataset.poFieldBound = "1";
+      const parent = input.parentElement;
+      if (!parent) return;
+      parent.style.position = "relative";
+      const isBg = parent.classList.contains("bg");
+      const sgn = parent.querySelector(":scope > .sgn_bg");
+
+      const are = document.createElement("button");
+      are.type = "button";
+      are.className = "po-are-btn";
+      are.textContent = "あれ";
+      are.hidden = true;
+      are.title = isBg
+        ? "無名無描写輪郭を後景に引き入れる"
+        : "無名無描写輪郭を前景に引き入れる";
+      are.addEventListener("mousedown", (event) => {
+        event.preventDefault();
+      });
+      are.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        add_draw_ball_nameless(
+          layer,
+          item,
+          isBg ? "bg" : "fg"
+        );
+      });
+      parent.appendChild(are);
+
+      const update_are = () => {
+        const visible = getComputedStyle(input).display !== "none";
+        are.hidden = !visible;
+        if (!visible) return;
+        const inputRect = input.getBoundingClientRect();
+        const parentRect = parent.getBoundingClientRect();
+        const parentStyle = getComputedStyle(parent);
+        const borderLeft =
+          parseFloat(parentStyle.borderLeftWidth) || 0;
+        const borderTop =
+          parseFloat(parentStyle.borderTopWidth) || 0;
+        const width = are.offsetWidth || 38;
+        const height = are.offsetHeight || 26;
+        const gap = Math.max(0, (inputRect.height - height) / 2);
+        are.style.left = `${Math.round(
+          Math.max(
+            0,
+            inputRect.right -
+              parentRect.left -
+              borderLeft -
+              width -
+              gap
+          )
+        )}px`;
+        are.style.top = `${Math.round(
+          inputRect.top - parentRect.top - borderTop + gap
+        )}px`;
+      };
+
+      const show = () => {
+        input.style.display = "inline-block";
+        input.classList.add("shw");
+        update_are();
+        setTimeout(update_are, 0);
+        try {
+          input.focus({ preventScroll: true });
+        } catch (error) {
+          input.focus();
+        }
+      };
+      if (sgn) {
+        sgn.addEventListener("mouseenter", show);
+      }
+      if (typeof ResizeObserver !== "undefined") {
+        const observer = new ResizeObserver(update_are);
+        observer.observe(input);
+      }
+      input.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          input.style.display = "none";
+          input.classList.remove("shw");
+          input.blur();
+          return;
+        }
+        if (event.key !== "Enter" || event.isComposing) return;
+        event.preventDefault();
+        event.stopPropagation();
+        add_draw_ball_relation(
+          layer,
+          item,
+          isBg ? "bg" : "fg",
+          input.value
+        );
+      });
+    });
+  }
+
+  function set_draw_ball_busy(layer, busy) {
+    state.customHoverBusy = !!busy;
+    if (!layer) return;
+    layer.classList.toggle("po-draw-ball-busy", !!busy);
+    layer.querySelectorAll("input.drg_in").forEach((input) => {
+      input.disabled = !!busy;
+    });
+  }
+
+  function set_draw_ball_status(layer, message, isError = false) {
+    if (!layer || !layer.isConnected) return;
+    let status = layer.querySelector(".po-draw-ball-status");
+    if (!status) {
+      status = document.createElement("div");
+      status.className = "po-draw-ball-status";
+      layer.appendChild(status);
+    }
+    status.textContent = message || "";
+    status.classList.toggle("is-error", !!isError);
+  }
+
+  async function reload_draw_ball(layer, item) {
+    const base = layer.dataset.base;
+    const direction = layer.dataset.direction;
+    state.drawBallCache.clear();
+    const markup = await load_draw_ball_markup(item, direction, base);
+    if (!layer.isConnected || state.customHover !== layer) return;
+    layer.innerHTML = markup;
+    hydrate_draw_ball_icons(layer);
+    bind_draw_ball_copy(layer);
+    wire_draw_ball_fields(layer, item);
+    position_draw_ball(layer, layer._poChip, direction);
+  }
+
+  async function add_draw_ball_nameless(layer, item, zone) {
+    if (state.customHoverBusy || !settings.enabled) return;
+    if (!settings.link_field || !settings.are_button || !settings.nameless) {
+      return;
+    }
+    set_draw_ball_busy(layer, true);
+    set_draw_ball_status(layer, "");
+    try {
+      const target = await createNamelessTarget();
+      if (zone === "fg") {
+        await post_relation(target.kno, item.kno, false);
+      } else {
+        await post_relation(item.kno, target.kno, false);
+      }
+      state.drawBallCache.clear();
+      set_draw_ball_busy(layer, false);
+      await reload_draw_ball(layer, item);
+      set_draw_ball_status(
+        layer,
+        `${zone === "fg" ? "前景" : "後景"}に引き入れました: ${
+          target.kno
+        }`
+      );
+    } catch (error) {
+      set_draw_ball_busy(layer, false);
+      set_draw_ball_status(
+        layer,
+        error && error.message ? error.message : String(error),
+        true
+      );
+    }
+  }
+
+  async function add_draw_ball_relation(layer, item, zone, raw) {
+    if (state.customHoverBusy || !settings.enabled) return;
+    const value = String(raw || "").trim();
+    if (!value) return;
+    set_draw_ball_busy(layer, true);
+    set_draw_ball_status(layer, "");
+    try {
+      const target = await resolveTarget(value);
+      if (settings.prevent_self && target.kno === item.kno) {
+        throw new Error(
+          "自分自身を前景・後景に引き入れることはできません"
+        );
+      }
+      if (zone === "fg") {
+        await post_relation(target.kno, item.kno, false);
+      } else {
+        await post_relation(item.kno, target.kno, false);
+      }
+      state.drawBallCache.clear();
+      set_draw_ball_busy(layer, false);
+      await reload_draw_ball(layer, item);
+      set_draw_ball_status(
+        layer,
+        `${zone === "fg" ? "前景" : "後景"}に引き入れました: ${
+          target.name || target.kno
+        }`
+      );
+    } catch (error) {
+      set_draw_ball_busy(layer, false);
+      set_draw_ball_status(
+        layer,
+        error && error.message ? error.message : String(error),
+        true
+      );
+    }
+  }
+
+  function position_draw_ball(layer, chip, direction) {
+    if (!layer || !chip || !chip.isConnected) return;
+    const rect = chip.getBoundingClientRect();
+    const width = layer.offsetWidth || 660;
+    const height = layer.offsetHeight || 300;
+    let left = rect.left;
+    if (left + width > window.innerWidth - 8) {
+      left = window.innerWidth - width - 8;
+    }
+    left = Math.max(8, left);
+    let top;
+    if (direction === "bg" || rect.top > window.innerHeight / 2) {
+      top = rect.top - height - 6;
+    } else {
+      top = rect.bottom + 6;
+    }
+    if (top + height > window.innerHeight - 8) {
+      top = Math.max(8, window.innerHeight - height - 8);
+    }
+    if (top < 8) top = 8;
+    layer.style.left = `${Math.round(left)}px`;
+    layer.style.top = `${Math.round(top)}px`;
+  }
+
+  async function show_draw_ball(chip, item, direction) {
+    if (!state.visible || !chip.isConnected) return;
+    const base = state.pageKno;
+    if (!base) return;
+    hide_mini();
+    state.previewKno = item.kno;
+
+    const layer = document.createElement("div");
+    layer.className = "po-draw-ball";
+    layer.dataset.base = base;
+    layer.dataset.direction = direction;
+    layer.dataset.item = item.kno;
+    layer._poChip = chip;
+    const loading = document.createElement("div");
+    loading.className = "po-draw-ball-ldg";
+    loading.textContent = "読み込み中…";
+    layer.appendChild(loading);
+    state.shadow.appendChild(layer);
+    state.customHover = layer;
+    state.customHoverBusy = false;
+    chip.classList.add("mini_b", "dlt-util-hl");
+
+    layer.addEventListener("mouseenter", () => {
+      if (state.previewHideTimer) {
+        clearTimeout(state.previewHideTimer);
+        state.previewHideTimer = null;
+      }
+    });
+    layer.addEventListener("mouseleave", () => {
+      schedule_mini_hide();
+    });
+    layer.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        hide_custom_hover();
+      }
+    });
+
+    position_draw_ball(layer, chip, direction);
+
+    try {
+      const markup = await load_draw_ball_markup(item, direction, base);
+      if (!layer.isConnected || state.customHover !== layer) return;
+      layer.innerHTML = markup;
+      hydrate_draw_ball_icons(layer);
+      bind_draw_ball_copy(layer);
+      wire_draw_ball_fields(layer, item);
+      position_draw_ball(layer, chip, direction);
+    } catch (error) {
+      if (!layer.isConnected) return;
+      layer.textContent = "読み込めませんでした";
+    }
   }
 
   // ---------------------------------------------------------------------
