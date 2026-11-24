@@ -1137,6 +1137,34 @@
     .po-bar.po-bg > .bln > .bg {
       min-height: 42.2px;
     }
+    /* 入力欄は公式の形のまま重ね、バーの高さを変えない。 */
+    .po-bar.po-fg .drg_in.shw {
+      position: absolute !important;
+      right: 48px;
+      top: 8px;
+      float: none !important;
+      margin: 0 !important;
+      z-index: 2;
+    }
+    .po-bar.po-fg .drg_in.shw ~ .cnt {
+      position: absolute;
+      right: 300px;
+      top: 15px;
+      z-index: 3;
+    }
+    .po-bar.po-bg .drg_in.shw {
+      position: absolute !important;
+      left: 48px;
+      bottom: 8px;
+      margin: 0 !important;
+      z-index: 2;
+    }
+    .po-bar.po-bg .drg_in.shw ~ .cnt {
+      position: absolute;
+      left: 300px;
+      bottom: 18px;
+      z-index: 3;
+    }
     .po-are-btn {
       position: absolute;
       z-index: 6;
@@ -1605,9 +1633,14 @@
     const els = state.els && state.els[direction];
     if (!els || !els.areButton) return;
     const button = els.areButton;
-    // 通常の輪郭の前景・後景欄に合わせ、バー内の「あれ」ボタンは
-    // 表示しない（無名無描写はリンクアイコンの Shift+クリックで利用）。
-    const available = false;
+    const available =
+      state.visible &&
+      settings.enabled &&
+      settings.link_field &&
+      settings.are_button &&
+      settings.nameless &&
+      state.fieldOpen[direction] &&
+      !state.busy;
     button.hidden = !available;
     if (!available) return;
     const input = els.input;
@@ -2330,7 +2363,11 @@
     state.previewMouseX = Number.isFinite(mouseX) ? mouseX : null;
     state.previewTimer = setTimeout(() => {
       state.previewTimer = null;
-      show_mini(target, item, direction);
+      if (settings.hover) {
+        show_custom_hover(target, item, direction);
+      } else {
+        show_mini(target, item, direction);
+      }
     }, 260);
   }
 
