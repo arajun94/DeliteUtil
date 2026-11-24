@@ -1,4 +1,4 @@
-// Dlite Util — デライト (dlt.kitetu.com) の描出時に輪括を自動で引き入れる
+// Delite Util — デライト (dlt.kitetu.com) の描出時に輪括を自動で引き入れる
 // このスクリプトはページの MAIN world で動作し、XMLHttpRequest をフックする。
 (() => {
   "use strict";
@@ -351,7 +351,7 @@
         (is_blank_string(knm_value) && is_blank_string(dln_value)));
 
     if (is_nameless) {
-      console.info("[Dlite Util] 無名無描写輪郭として描出します");
+      console.info("[Delite Util] 無名無描写輪郭として描出します");
       attach_draw_form_clear_on_success(this);
       // ページ本来の onloadend はそのまま残す（一覧の再読み込みを妨げない）
       // send() の戻り値は通常の XHR と同じ undefined にする。
@@ -366,7 +366,7 @@
           return originalSend.apply(this, [new_param.toString()]);
         })
         .catch((error) => {
-          console.warn("[Dlite Util] 送信処理に失敗しました", error);
+          console.warn("[Delite Util] 送信処理に失敗しました", error);
         });
       return undefined;
     }
@@ -382,7 +382,7 @@
     // 投稿（queue の100ms待ちを含む）と並行して輪括の検索・作成を進める。
     // 先に検索を開始することで、投稿直後の一覧でも新しい投稿が埋もれにくくする。
     const kno_search_promise = search_knos(param).catch((error) => {
-      console.warn("[Dlite Util] 輪括の検索に失敗しました", error);
+      console.warn("[Delite Util] 輪括の検索に失敗しました", error);
       return [];
     });
 
@@ -407,7 +407,7 @@
 
       if (this.status < 200 || this.status >= 300) {
         console.warn(
-          `[Dlite Util] 投稿が失敗したため自動処理を中止しました (HTTP ${this.status})`
+          `[Delite Util] 投稿が失敗したため自動処理を中止しました (HTTP ${this.status})`
         );
         finish();
         return;
@@ -417,7 +417,7 @@
 
       auto_drg(param, options, kno_search_promise)
         .catch((error) => {
-          console.warn("[Dlite Util] 自動処理に失敗しました", error);
+          console.warn("[Delite Util] 自動処理に失敗しました", error);
         })
         .finally(() => finish(true));
     };
@@ -439,7 +439,7 @@
         return originalSend.apply(this, [new_param.toString()]);
       })
       .catch((error) => {
-        console.warn("[Dlite Util] 送信処理に失敗しました", error);
+        console.warn("[Delite Util] 送信処理に失敗しました", error);
       });
     return undefined;
   };
@@ -462,7 +462,7 @@
     // どちらも投稿先の手がかりがない場合だけ中止する。
     if (lookup_names.length === 0 && bracket_names.length === 0) {
       console.warn(
-        "[Dlite Util] 投稿先を特定できる知名・輪括がないため、自動処理を中止しました"
+        "[Delite Util] 投稿先を特定できる知名・輪括がないため、自動処理を中止しました"
       );
       return;
     }
@@ -470,7 +470,7 @@
     const kno_search_promise =
       search_promise ||
       search_knos(param).catch((error) => {
-        console.warn("[Dlite Util] 輪括の検索に失敗しました", error);
+        console.warn("[Delite Util] 輪括の検索に失敗しました", error);
         return [];
       });
 
@@ -493,7 +493,7 @@
     // 同名の他人の輪郭を拾ってしまった場合は、書き込みを行わない
     if (kno_ego && kno_ego !== "K#" && normalize_ego(kno_ego) !== post_ego) {
       console.warn(
-        "[Dlite Util] 投稿先の輪郭が自分のものではないため、自動処理を中止しました"
+        "[Delite Util] 投稿先の輪郭が自分のものではないため、自動処理を中止しました"
       );
       return;
     }
@@ -774,7 +774,7 @@
         const kno = JSON.parse(xhr.responseText).kno;
         if (kno) found.set(knm, kno);
       } catch (error) {
-        console.warn("[Dlite Util] 輪括の応答を解析できませんでした", error);
+        console.warn("[Delite Util] 輪括の応答を解析できませんでした", error);
       }
     }
 
@@ -861,7 +861,7 @@
 
       if (remaining.length > 0) {
         console.warn(
-          "[Dlite Util] 作成した輪郭を検索で確認できませんでした",
+          "[Delite Util] 作成した輪郭を検索で確認できませんでした",
           remaining
         );
       }
@@ -1678,7 +1678,7 @@
 
     hover_preload = null;
     console.warn(
-      "[Dlite Util] 吹き描きを読み込めませんでした",
+      "[Delite Util] 吹き描きを読み込めませんでした",
       error
     );
     show_copy_tip(session.el, "読み込めませんでした", true, 2500);
@@ -3559,7 +3559,7 @@
         reposition_draw_ball_stack();
       })
       .catch((error) => {
-        console.warn("[Dlite Util] 吹き描きを読み込めませんでした", error);
+        console.warn("[Delite Util] 吹き描きを読み込めませんでした", error);
         if (!draw_ball_panels.includes(record)) return;
         // 失敗した吹き描きは残さず、チップだけを表示する。
         close_panels_from_depth(record.depth);
@@ -3580,7 +3580,7 @@
     try {
       render_ball_preview(record.layer, markup, context);
     } catch (error) {
-      console.warn("[Dlite Util] 吹き描きを表示できませんでした", error);
+      console.warn("[Delite Util] 吹き描きを表示できませんでした", error);
       close_panels_from_depth(depth);
       return false;
     }
@@ -6088,7 +6088,7 @@
           false
         );
       } catch (error) {
-        console.warn("[Dlite Util] 前景リンクを復元できませんでした", error);
+        console.warn("[Delite Util] 前景リンクを復元できませんでした", error);
       }
     }
     for (const item of saved.bg || []) {
@@ -6101,7 +6101,7 @@
           false
         );
       } catch (error) {
-        console.warn("[Dlite Util] 後景リンクを復元できませんでした", error);
+        console.warn("[Delite Util] 後景リンクを復元できませんでした", error);
       }
     }
 
@@ -7207,7 +7207,7 @@
   function notify_link_error(error) {
     const message =
       error && error.message ? error.message : "輪郭を取得できませんでした";
-    console.warn("[Dlite Util]", message, error);
+    console.warn("[Delite Util]", message, error);
     alert(`引き入れできませんでした: ${message}`);
   }
 

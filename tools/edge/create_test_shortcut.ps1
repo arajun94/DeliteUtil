@@ -25,8 +25,8 @@ $arguments = @(
 
 $desktop = [Environment]::GetFolderPath('Desktop')
 $targets = @(
-  (Join-Path $desktop 'Dlite Util テスト用Edge.lnk'),
-  (Join-Path $root 'Dlite Util テスト用Edge.lnk')
+  (Join-Path $desktop 'Delite Util テスト用Edge.lnk'),
+  (Join-Path $root 'Delite Util テスト用Edge.lnk')
 )
 
 $ws = New-Object -ComObject WScript.Shell
@@ -36,7 +36,7 @@ foreach ($path in $targets) {
   $lnk.Arguments = $arguments
   $lnk.WorkingDirectory = $root
   $lnk.IconLocation = "$edge,0"
-  $lnk.Description = 'Dlite Util のテスト用プロファイルで Edge を開く'
+  $lnk.Description = 'Delite Util のテスト用プロファイルで Edge を開く'
   $lnk.Save()
   Write-Output "created: $path"
 }

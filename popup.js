@@ -191,7 +191,7 @@
   function save(key, value) {
     chrome.storage.local.set({ [STORAGE_KEYS[key]]: value }, () => {
       if (chrome.runtime.lastError) {
-        console.warn("[Dlite Util] 設定を保存できませんでした", chrome.runtime.lastError);
+        console.warn("[Delite Util] 設定を保存できませんでした", chrome.runtime.lastError);
         set_hint("設定を保存できませんでした。");
       }
     });
@@ -255,7 +255,7 @@
         reject(
           new Error(
             "拡張機能の権限が古いため、ページ輪郭を表示できません。" +
-              "edge://extensions で Dlite Util を再読み込みしてください。"
+              "edge://extensions で Delite Util を再読み込みしてください。"
           )
         );
         return;
@@ -457,7 +457,7 @@
     },
     (values) => {
       if (chrome.runtime.lastError) {
-        console.warn("[Dlite Util] 設定を読み込めませんでした", chrome.runtime.lastError);
+        console.warn("[Delite Util] 設定を読み込めませんでした", chrome.runtime.lastError);
         set_hint("設定を読み込めませんでした。");
         return;
       }

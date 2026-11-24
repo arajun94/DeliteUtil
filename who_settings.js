@@ -1,4 +1,4 @@
-// デライトの設定ページ（/who）に Dlite Util の設定タブを追加する。
+// デライトの設定ページ（/who）に Delite Util の設定タブを追加する。
 // 設定は popup と同じ chrome.storage.local に保存し、bridge.js 経由で
 // content.js とページ輪郭にも反映される。
 (() => {
@@ -44,7 +44,7 @@
           key: "enabled",
           label: "自動処理",
           desc:
-            "Dlite Util の自動処理全体をオン・オフします。オフの間は個別の設定は反映されません。",
+            "Delite Util の自動処理全体をオン・オフします。オフの間は個別の設定は反映されません。",
         },
       ],
     },
@@ -234,7 +234,7 @@
     tab = document.createElement("a");
     tab.href = "#dlt-util";
     tab.className = "tab dlt-util";
-    tab.setAttribute("aria-label", "Dlite Util の設定");
+    tab.setAttribute("aria-label", "Delite Util の設定");
 
     const gear = document.querySelector("#menu li.who .icn_");
     if (gear) {
@@ -242,7 +242,7 @@
       icon.querySelectorAll("[id]").forEach((el) => el.removeAttribute("id"));
       tab.appendChild(icon);
     }
-    tab.appendChild(document.createTextNode("Dlite Util"));
+    tab.appendChild(document.createTextNode("Delite Util"));
 
     tab.addEventListener("click", on_own_tab_click, true);
     tabMenu.appendChild(tab);
@@ -256,7 +256,7 @@
     const intro = document.createElement("p");
     intro.className = "dsc";
     intro.textContent =
-      "Dlite Util の設定です。変更はすぐに保存され、デライトの各ページとページ輪郭に反映されます。";
+      "Delite Util の設定です。変更はすぐに保存され、デライトの各ページとページ輪郭に反映されます。";
     section.appendChild(intro);
 
     const save_line = document.createElement("p");

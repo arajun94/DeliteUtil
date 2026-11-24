@@ -116,7 +116,7 @@
     },
     (values) => {
       if (chrome.runtime.lastError) {
-        console.warn("[Dlite Util] 設定を読み込めませんでした", chrome.runtime.lastError);
+        console.warn("[Delite Util] 設定を読み込めませんでした", chrome.runtime.lastError);
         return;
       }
       storage_ready = true;

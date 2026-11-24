@@ -1,4 +1,4 @@
-"""Windows Edge automation harness for Dlite Util.
+"""Windows Edge automation harness for Delite Util.
 
 Run this with Windows Python (not WSL Python), because it launches Windows Edge.
 The extension copy and the dedicated Edge profile live under LOCALAPPDATA.
@@ -179,7 +179,7 @@ def ensure_extension(page) -> None:
         )
     except PlaywrightTimeoutError:
         raise RuntimeError(
-            "Dlite Util の content script が読み込まれていません。"
+            "Delite Util の content script が読み込まれていません。"
             "拡張機能のコピーとEdgeの起動引数を確認してください。"
         )
 
@@ -361,7 +361,7 @@ def cmd_edit_delete(args) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Dlite Util Edge automation")
+    parser = argparse.ArgumentParser(description="Delite Util Edge automation")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_login = sub.add_parser("login", help="open Edge and wait for manual Delite login")
@@ -384,11 +384,11 @@ def main() -> None:
     )
     p_draw.add_argument(
         "--name",
-        default="Dlite Util テスト " + time.strftime("%Y-%m-%d %H:%M:%S"),
+        default="Delite Util テスト " + time.strftime("%Y-%m-%d %H:%M:%S"),
     )
     p_draw.add_argument(
         "--dln",
-        default="Dlite Util の自動テスト用輪郭です（未公開）。",
+        default="Delite Util の自動テスト用輪郭です（未公開）。",
     )
     p_draw.add_argument("--wait", type=int, default=20)
     p_draw.set_defaults(func=cmd_draw)

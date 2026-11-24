@@ -61,7 +61,7 @@
       typeof chrome.scripting.executeScript !== "function"
     ) {
       throw new Error(
-        "拡張機能の権限が古いため、Dlite Util を再読み込みしてください"
+        "拡張機能の権限が古いため、Delite Util を再読み込みしてください"
       );
     }
     await new Promise((resolve, reject) => {
@@ -113,11 +113,11 @@
     chrome.action.setBadgeText({ tabId, text: "!" });
     chrome.action.setTitle({
       tabId,
-      title: `Dlite Util: ${message}`,
+      title: `Delite Util: ${message}`,
     });
     setTimeout(() => {
       chrome.action.setBadgeText({ tabId, text: "" });
-      chrome.action.setTitle({ tabId, title: "Dlite Util" });
+      chrome.action.setTitle({ tabId, title: "Delite Util" });
     }, 6000);
   }
 

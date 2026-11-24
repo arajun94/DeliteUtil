@@ -83,7 +83,7 @@ powershell.exe -NoProfile -Command "python C:\Users\arajun\AppData\Local\DliteAu
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\Users\arajun\AppData\Local\DliteAutomation\create_test_shortcut.ps1
 ```
 
-- デスクトップと `%LOCALAPPDATA%\DliteAutomation` に `Dlite Util テスト用Edge.lnk` を作成します
+- デスクトップと `%LOCALAPPDATA%\DliteAutomation` に `Delite Util テスト用Edge.lnk` を作成します
 - プロファイル: `TestAccountProfile`
 - 拡張機能: `extension`
 - 起動URL: `https://dlt.kitetu.com/?kw=%26`（自分の輪郭一覧）
