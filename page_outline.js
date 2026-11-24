@@ -53,6 +53,7 @@
   const state = {
     visible: false,
     busy: false,
+    dragging: false,
     host: null,
     shadow: null,
     els: null,
@@ -1673,24 +1674,46 @@
   }
 
   function bind_knob_copy(knob, item, name) {
-    knob.title = "クリックで輪符をコピー";
+    knob.title = "クリックでコピー";
     knob.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopPropagation();
       const label = String(name || item.name || "あれ").trim() || "あれ";
       const text = `{${label} ${item.kno}}`;
       copy_text_to_clipboard(text).then((ok) => {
+        // コピー完了はサイト実装のチップと同じく、チップのそばに表示する。
         show_copy_tip(
           knob,
           ok ? "コピー完了" : "コピーできませんでした",
           !ok
         );
-        set_status(
-          ok ? "コピー完了" : "コピーできませんでした",
-          !ok,
-          ok ? 1200 : 3000
-        );
       });
+    });
+  }
+
+  function bind_name_drag(link, label, kno) {
+    if (!link || link.dataset.poNameDragBound) return;
+    link.dataset.poNameDragBound = "1";
+    link.setAttribute("draggable", "true");
+    link.addEventListener("dragstart", (event) => {
+      const name = String(label || link.textContent || "あれ").trim() || "あれ";
+      const ikon = kno ? `{${name} ${kno}}` : `{${name}}`;
+      state.dragging = true;
+      event.stopPropagation();
+      if (!event.dataTransfer) return;
+      try {
+        event.dataTransfer.setData(
+          "application/json",
+          JSON.stringify({ ikon })
+        );
+        event.dataTransfer.setData("text/plain", ikon);
+        event.dataTransfer.effectAllowed = "copyLink";
+      } catch (error) {
+        // ドラッグデータを作れなくても既定の動作を妨げない
+      }
+    });
+    link.addEventListener("dragend", () => {
+      state.dragging = false;
     });
   }
 
@@ -1876,6 +1899,7 @@
     link.target = "_blank";
     link.rel = "noopener";
     link.textContent = item.name || "あれ";
+    bind_name_drag(link, item.name || "あれ", item.kno);
     chip.appendChild(link);
 
     const right = document.createElement("span");
@@ -1968,6 +1992,8 @@
       "keypress",
       "contextmenu",
       "submit",
+      "dragstart",
+      "dragend",
       "dragenter",
       "dragover",
       "drop",
@@ -1992,6 +2018,20 @@
         }
         hide_mini();
         hide_custom_hover();
+      },
+      true
+    );
+    document.addEventListener(
+      "dragend",
+      () => {
+        state.dragging = false;
+      },
+      true
+    );
+    document.addEventListener(
+      "drop",
+      () => {
+        state.dragging = false;
       },
       true
     );
@@ -2419,7 +2459,7 @@
   // Official mini hover.
 
   function schedule_mini(target, item, direction, mouseX) {
-    if (!state.visible || !item || !item.kno) return;
+    if (!state.visible || state.dragging || !item || !item.kno) return;
     if (state.previewTimer) clearTimeout(state.previewTimer);
     if (state.previewHideTimer) {
       clearTimeout(state.previewHideTimer);
@@ -3497,10 +3537,12 @@
         (knm && (knm.getAttribute("data-src") || knm.textContent)) ||
         ""
       ).trim() || "あれ";
+      if (knm) bind_name_drag(knm, name, kno);
       const inBg = !!chip.closest(".bg");
       let openTimer = null;
       chip.addEventListener("mouseenter", (event) => {
         event.stopPropagation();
+        if (state.dragging) return;
         cancel_draw_ball_child_hides_up_to(depth + 1);
         load_draw_ball_markup(
           { kno, name },
@@ -3599,6 +3641,7 @@
         const name = (
           (link.getAttribute("data-src") || link.textContent || "")
         ).trim() || "あれ";
+        bind_name_drag(link, name, knownKno || "");
         let hoverToken = null;
         let openTimer = null;
 
@@ -3624,6 +3667,7 @@
 
         link.addEventListener("mouseenter", (event) => {
           event.stopPropagation();
+          if (state.dragging) return;
           cancel_draw_ball_child_hides_up_to(depth + 1);
           if (knownKno) {
             load_draw_ball_markup(
@@ -4020,7 +4064,9 @@
     placement = null,
     own = false
   ) {
-    if (!state.visible || !chip || !chip.isConnected) return;
+    if (!state.visible || state.dragging || !chip || !chip.isConnected) {
+      return;
+    }
     const base = baseOverride || state.pageKno;
     if (!base) return;
     const anchorRect = chip.getBoundingClientRect();
