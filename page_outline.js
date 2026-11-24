@@ -1114,14 +1114,10 @@
       width: 91.2% !important;
     }
     .po-bar.po-fg > .bln {
-      height: 39px;
-      min-height: 39px;
-      padding: 0 2% !important;
-      line-height: 39px;
+      min-height: 38.4px;
+      padding: 8px 2% 0 !important;
     }
     .po-bar.po-bg > .bln {
-      height: 39px;
-      min-height: 39px;
       background: transparent !important;
       padding: 0 !important;
       border-radius: 0 !important;
@@ -1129,11 +1125,9 @@
     }
     .po-bar.po-bg > .bln > .bg {
       width: 100% !important;
-      height: 39px;
-      min-height: 39px;
+      min-height: 16px;
       margin-left: 0 !important;
-      padding: 0 8px !important;
-      line-height: 39px;
+      padding: 8px !important;
       pointer-events: auto;
     }
     .po-bar .sgn_bg {
@@ -1145,26 +1139,6 @@
     }
     .po-bar.po-busy .drg_in {
       opacity: 0.6;
-    }
-    .po-bar .drg_in {
-      margin-top: 0 !important;
-      margin-bottom: 0 !important;
-    }
-    .po-bar.po-bg .drg_in {
-      vertical-align: top !important;
-      margin-top: -1px !important;
-    }
-    .po-bar .cnt {
-      line-height: 39px !important;
-    }
-    .po-bar.po-fg > .bln > .sgn_bg {
-      margin-top: 7.5px;
-    }
-    .po-bar .oln.ikon {
-      vertical-align: middle;
-    }
-    .po-bar.po-bg .sgn_bg {
-      vertical-align: middle;
     }
     .po-are-btn {
       position: absolute;
