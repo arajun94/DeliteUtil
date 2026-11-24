@@ -80,7 +80,6 @@
     drawBallCache: new Map(),
     drawBallLayers: [],
     drawBallChildHideTimers: new Map(),
-    drawBallNestedGuardUntil: 0,
     copyTipEl: null,
     copyTipTimer: null,
   };
@@ -1957,36 +1956,6 @@
       },
       true
     );
-    document.addEventListener(
-      "pointermove",
-      (event) => {
-        if (!state.visible || !state.drawBallLayers.length) return;
-        const path =
-          typeof event.composedPath === "function"
-            ? event.composedPath()
-            : [];
-        const top =
-          state.drawBallLayers[state.drawBallLayers.length - 1];
-        if (!top) return;
-        const overTop =
-          path.includes(top.layer) ||
-          (top.chip && path.includes(top.chip));
-        if (overTop) {
-          if (state.previewHideTimer) {
-            clearTimeout(state.previewHideTimer);
-            state.previewHideTimer = null;
-          }
-          cancel_draw_ball_child_hides_up_to(top.depth);
-          return;
-        }
-        if (state.drawBallLayers.length > 1) {
-          schedule_draw_ball_child_hide(top.depth);
-        } else {
-          schedule_mini_hide();
-        }
-      },
-      true
-    );
     if (state.session && state.session.theme) {
       applyDeliteTheme(state.session.theme);
     }
@@ -2418,6 +2387,13 @@
       state.previewHideTimer = null;
     }
     state.previewMouseX = Number.isFinite(mouseX) ? mouseX : null;
+    if (settings.hover && state.pageKno) {
+      load_draw_ball_markup(
+        item,
+        direction,
+        state.pageKno
+      ).catch(() => {});
+    }
     state.previewTimer = setTimeout(() => {
       state.previewTimer = null;
       if (settings.hover) {
@@ -2437,7 +2413,7 @@
     state.previewHideTimer = setTimeout(() => {
       state.previewHideTimer = null;
       hide_mini();
-    }, state.customHover ? 1500 : 220);
+    }, state.customHover ? 400 : 220);
   }
 
   function hide_mini() {
@@ -2479,11 +2455,33 @@
     const timer = setTimeout(() => {
       state.drawBallChildHideTimers.delete(depth);
       close_draw_ball_from(depth);
-    }, 500);
+    }, 200);
     state.drawBallChildHideTimers.set(depth, timer);
   }
 
-  function close_draw_ball_from(depth) {
+  function close_draw_ball_from(depth, force = false) {
+    if (!force) {
+      const record = state.drawBallLayers.find(
+        (item) => item.depth === depth
+      );
+      if (record) {
+        if (record.layer.matches(":hover")) return;
+        if (
+          record.chip &&
+          record.chip.isConnected &&
+          record.chip.matches(":hover")
+        ) {
+          return;
+        }
+      }
+      if (
+        state.drawBallLayers.some(
+          (item) => item.depth > depth && item.layer.matches(":hover")
+        )
+      ) {
+        return;
+      }
+    }
     clear_draw_ball_child_hides(depth);
     for (let i = state.drawBallLayers.length - 1; i >= 0; i -= 1) {
       const record = state.drawBallLayers[i];
@@ -3455,16 +3453,40 @@
         ""
       ).trim() || "あれ";
       const inBg = !!chip.closest(".bg");
+      let openTimer = null;
       chip.addEventListener("mouseenter", (event) => {
         event.stopPropagation();
-        if (Date.now() < state.drawBallNestedGuardUntil) return;
-        show_draw_ball(
-          chip,
+        cancel_draw_ball_child_hides_up_to(depth + 1);
+        load_draw_ball_markup(
           { kno, name },
           inBg ? "bg" : "fg",
-          parentItem.kno,
-          depth + 1
-        );
+          parentItem.kno
+        ).catch(() => {});
+        if (openTimer) clearTimeout(openTimer);
+        openTimer = setTimeout(() => {
+          openTimer = null;
+          if (
+            !state.visible ||
+            !chip.isConnected ||
+            !chip.matches(":hover")
+          ) {
+            return;
+          }
+          show_draw_ball(
+            chip,
+            { kno, name },
+            inBg ? "bg" : "fg",
+            parentItem.kno,
+            depth + 1
+          );
+        }, 400);
+      });
+      chip.addEventListener("mouseleave", () => {
+        if (openTimer) {
+          clearTimeout(openTimer);
+          openTimer = null;
+        }
+        schedule_draw_ball_child_hide(depth + 1);
       });
     });
   }
@@ -3533,6 +3555,7 @@
           (link.getAttribute("data-src") || link.textContent || "")
         ).trim() || "あれ";
         let hoverToken = null;
+        let openTimer = null;
 
         const show = (targetKno) => {
           if (!targetKno || targetKno === parentItem.kno) return;
@@ -3549,17 +3572,29 @@
             "fg",
             targetKno,
             depth + 1,
-            "fg",
+            "below",
             true
           );
         };
 
         link.addEventListener("mouseenter", (event) => {
           event.stopPropagation();
+          cancel_draw_ball_child_hides_up_to(depth + 1);
           if (knownKno) {
-            show(knownKno);
+            load_draw_ball_markup(
+              { kno: knownKno, name },
+              "fg",
+              knownKno,
+              true
+            ).catch(() => {});
+            if (openTimer) clearTimeout(openTimer);
+            openTimer = setTimeout(() => {
+              openTimer = null;
+              show(knownKno);
+            }, 400);
             return;
           }
+          const started = Date.now();
           const token = {};
           hoverToken = token;
           link._poDescHoverToken = token;
@@ -3596,11 +3631,37 @@
               );
             }
             if (link._poDescHoverToken !== token) return;
-            show(targetKno);
+            if (targetKno) {
+              load_draw_ball_markup(
+                { kno: targetKno, name },
+                "fg",
+                targetKno,
+                true
+              ).catch(() => {});
+            }
+            const remaining = Math.max(
+              0,
+              400 - (Date.now() - started)
+            );
+            if (openTimer) clearTimeout(openTimer);
+            if (remaining > 0) {
+              openTimer = setTimeout(() => {
+                openTimer = null;
+                if (link._poDescHoverToken !== token) return;
+                show(targetKno);
+              }, remaining);
+            } else {
+              show(targetKno);
+            }
           })();
         });
         link.addEventListener("mouseleave", () => {
           link._poDescHoverToken = null;
+          if (openTimer) {
+            clearTimeout(openTimer);
+            openTimer = null;
+          }
+          schedule_draw_ball_child_hide(depth + 1);
         });
       });
   }
@@ -3765,7 +3826,6 @@
     );
     if (!layer.isConnected) return;
     layer.innerHTML = markup;
-    state.drawBallNestedGuardUntil = Date.now() + 700;
     hydrate_draw_ball_icons(layer);
     bind_draw_ball_copy(layer);
     wire_draw_ball_fields(layer, item);
@@ -3853,29 +3913,57 @@
     }
   }
 
-  function position_draw_ball(layer, chip, direction, anchorRect) {
+  function position_draw_ball(layer, chip, placement, anchorRect) {
     if (!layer) return;
     const rect =
       anchorRect ||
       (chip && chip.isConnected ? chip.getBoundingClientRect() : null);
     if (!rect) return;
+    const margin = 8;
     const width = layer.offsetWidth || 660;
-    const height = layer.offsetHeight || 300;
+
+    layer.style.maxHeight = "none";
+    const naturalHeight = layer.offsetHeight;
+
     let left = rect.left;
-    if (left + width > window.innerWidth - 8) {
-      left = window.innerWidth - width - 8;
+    if (left + width > window.innerWidth - margin) {
+      left = window.innerWidth - width - margin;
     }
-    left = Math.max(8, left);
+    left = Math.max(margin, left);
+
+    const aboveAvailable = rect.top - margin - 6;
+    const belowTop = rect.bottom + 6;
+    const belowAvailable =
+      window.innerHeight - belowTop - margin;
+
+    const placeAbove = () => {
+      const maxHeight = Math.min(860, aboveAvailable);
+      layer.style.maxHeight = `${maxHeight}px`;
+      const height = Math.min(naturalHeight, maxHeight);
+      return rect.top - height - 6;
+    };
+    const placeBelow = () => {
+      layer.style.maxHeight = `${Math.min(860, belowAvailable)}px`;
+      return belowTop;
+    };
+
     let top;
-    if (direction === "bg" || rect.top > window.innerHeight / 2) {
-      top = rect.top - height - 6;
+    if (placement === "above" && aboveAvailable >= 120) {
+      top = placeAbove();
+    } else if (placement === "below" && belowAvailable >= 120) {
+      top = placeBelow();
+    } else if (aboveAvailable >= 120) {
+      top = placeAbove();
+    } else if (belowAvailable >= 120) {
+      top = placeBelow();
     } else {
-      top = rect.bottom + 6;
+      top = margin;
+      layer.style.maxHeight = `${Math.max(
+        160,
+        window.innerHeight - margin * 2
+      )}px`;
     }
-    if (top + height > window.innerHeight - 8) {
-      top = Math.max(8, window.innerHeight - height - 8);
-    }
-    if (top < 8) top = 8;
+    top = Math.max(margin, top);
     layer.style.left = `${Math.round(left)}px`;
     layer.style.top = `${Math.round(top)}px`;
   }
@@ -3896,7 +3984,11 @@
     if (depth === 0) {
       hide_mini();
     } else {
-      close_draw_ball_from(depth);
+      if (state.previewHideTimer) {
+        clearTimeout(state.previewHideTimer);
+        state.previewHideTimer = null;
+      }
+      close_draw_ball_from(depth, true);
     }
     state.previewKno = item.kno;
 
@@ -3908,7 +4000,8 @@
     layer.style.zIndex = String(10 + depth);
     layer._poChip = chip;
     layer._poDepth = depth;
-    layer._poPlacement = placement || direction;
+    layer._poPlacement =
+      placement || (direction === "fg" ? "above" : "below");
     layer._poOwn = !!own;
     layer._poAnchorRect = anchorRect;
     const loading = document.createElement("div");
@@ -3926,7 +4019,6 @@
     });
     state.customHover = layer;
     state.customHoverBusy = false;
-    state.drawBallNestedGuardUntil = Date.now() + 600;
     chip.classList.add("mini_b", "dlt-util-hl");
 
     layer.addEventListener("mouseenter", () => {
@@ -3950,7 +4042,7 @@
         if (depth === 0) {
           hide_custom_hover();
         } else {
-          close_draw_ball_from(depth);
+          close_draw_ball_from(depth, true);
         }
       }
     });
@@ -3971,7 +4063,6 @@
       );
       if (!layer.isConnected) return;
       layer.innerHTML = markup;
-      state.drawBallNestedGuardUntil = Date.now() + 700;
       hydrate_draw_ball_icons(layer);
       bind_draw_ball_copy(layer);
       wire_draw_ball_fields(layer, item);
