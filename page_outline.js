@@ -62,8 +62,6 @@
     pageName: "",
     pageUrl: null,
     pageStatus: "",
-    pageLookupStarted: false,
-    pageLookupPromise: null,
     pagePromise: null,
     fg: [],
     bg: [],
@@ -77,6 +75,8 @@
     previewKno: null,
     previewMouseX: null,
     previewCache: new Map(),
+    customHover: null,
+    customHoverBusy: false,
     copyTipEl: null,
     copyTipTimer: null,
   };
@@ -606,7 +606,6 @@
     state.pageStatus = "";
     state.fg = [];
     state.bg = [];
-    state.pageLookupStarted = false;
   }
 
   function resetPageStateIfUrlChanged() {
@@ -634,16 +633,6 @@
     if (state.pagePromise) return state.pagePromise;
 
     state.pagePromise = (async () => {
-      // 表示直後の既存ページ輪郭の検索と二重に走らないようにする。
-      if (state.pageLookupPromise) {
-        try {
-          await state.pageLookupPromise;
-        } catch (error) {
-          // 検索に失敗しても作成を試す
-        }
-        if (state.pageKno) return state.pageKno;
-      }
-
       setPageStatus("ページ輪郭を検索中…");
       const session = await getSession();
       const title = currentPageTitle();
@@ -756,46 +745,6 @@
       throw error;
     } finally {
       state.pagePromise = null;
-    }
-  }
-
-  async function lookupExistingPageOutline() {
-    if (!state.visible || state.pageKno || state.pageLookupStarted) return;
-    state.pageLookupStarted = true;
-    const promise = (async () => {
-      try {
-        const lookupUrl = currentPageUrl();
-        setPageStatus("ページ輪郭を検索中…");
-        const session = await getSession();
-        const title = currentPageTitle();
-        const keyword = title || pageLabel();
-        const existing = await findPageOutlineCandidates(
-          keyword,
-          lookupUrl,
-          session.ego,
-          null,
-          2
-        );
-        if (lookupUrl !== currentPageUrl()) return;
-        if (existing.length > 0) {
-          setPage(existing[0]);
-          await refreshRelations();
-        } else {
-          setPageStatus("未描出");
-        }
-      } catch (error) {
-        setPageStatus(
-          error && error.message
-            ? error.message
-            : "ページ輪郭を検索できませんでした"
-        );
-      }
-    })();
-    state.pageLookupPromise = promise;
-    try {
-      await promise;
-    } finally {
-      state.pageLookupPromise = null;
     }
   }
 
@@ -1182,25 +1131,46 @@
     .po-bar.po-busy .drg_in {
       opacity: 0.6;
     }
-    /* 入力欄の高さでバーが伸びないように、バー内では小さく収める。 */
-    .po-bar .drg_in {
-      height: 24px !important;
-      line-height: 22px !important;
-      padding: 0 8px !important;
-      vertical-align: top !important;
-    }
     .po-bar.po-fg > .bln {
       min-height: 38.4px;
     }
     .po-bar.po-bg > .bln > .bg {
       min-height: 42.2px;
     }
+    /* 入力欄は公式の形のまま重ね、バーの高さを変えない。 */
+    .po-bar.po-fg .drg_in.shw {
+      position: absolute !important;
+      right: 48px;
+      top: 8px;
+      float: none !important;
+      margin: 0 !important;
+      z-index: 2;
+    }
+    .po-bar.po-fg .drg_in.shw ~ .cnt {
+      position: absolute;
+      right: 300px;
+      top: 15px;
+      z-index: 3;
+    }
+    .po-bar.po-bg .drg_in.shw {
+      position: absolute !important;
+      left: 48px;
+      bottom: 8px;
+      margin: 0 !important;
+      z-index: 2;
+    }
+    .po-bar.po-bg .drg_in.shw ~ .cnt {
+      position: absolute;
+      left: 300px;
+      bottom: 18px;
+      z-index: 3;
+    }
     .po-are-btn {
       position: absolute;
       z-index: 6;
       box-sizing: border-box;
       width: 38px;
-      height: 24px;
+      height: 26px;
       padding: 0 7px;
       border: 0;
       border-radius: 13px 0 13px 0;
@@ -1209,7 +1179,7 @@
       font-family: ${HOST_FONT_FAMILY};
       font-size: 11px;
       font-weight: 400;
-      line-height: 22px;
+      line-height: 24px;
       text-align: center;
       white-space: nowrap;
       cursor: pointer;
@@ -1222,6 +1192,224 @@
     .po-are-btn:disabled {
       opacity: 0.5;
       cursor: default;
+    }
+    .po-custom-hover {
+      position: fixed;
+      z-index: 4;
+      width: min(440px, calc(100vw - 24px));
+      max-height: min(70vh, 640px);
+      overflow: auto;
+      padding: 10px 12px 12px;
+      border: 1px solid var(--bdr-col-mini);
+      border-radius: 8px;
+      background-color: var(--bg-col-mini);
+      color: var(--col);
+      box-shadow: 2px 2px 5px 2px var(--shdw-col-mini);
+      font-size: 14.4px;
+      line-height: 1.5;
+      pointer-events: auto;
+    }
+    .po-custom-hover .icn_ {
+      display: inline-block;
+      width: var(--icn-wdt, var(--icn-sz, 16px));
+      height: var(--icn-hgt, var(--icn-sz, 16px));
+      line-height: 0;
+      --icn-sz: 16px;
+    }
+    .po-custom-hover .icn_ > svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    .po-custom-hover .po-hover-close {
+      --icn-col: var(--col);
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      width: 24px;
+      height: 24px;
+      padding: 0;
+      border: 1px solid var(--bdr-col-mini);
+      border-radius: 50%;
+      background-color: var(--bg-col-mini-fbg);
+      color: var(--col);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .po-custom-hover .po-hover-close:hover {
+      background-color: var(--bg-col-seld);
+      color: #000;
+    }
+    .po-custom-hover .po-hover-title {
+      display: flex;
+      align-items: baseline;
+      flex-wrap: wrap;
+      gap: 4px;
+      padding-right: 30px;
+      font-size: 16px;
+      font-weight: bold;
+      color: var(--col);
+    }
+    .po-custom-hover .po-hover-title .knob {
+      color: gray;
+      cursor: pointer;
+      user-select: none;
+    }
+    .po-custom-hover .po-hover-name {
+      color: var(--col-lnk);
+      font-weight: bold;
+      text-decoration: none;
+      border-bottom: 1px dotted var(--bdr-col-lnk-oln);
+      overflow-wrap: anywhere;
+    }
+    .po-custom-hover .po-hover-kno {
+      margin-left: auto;
+      color: gray;
+      font-family: Consolas, Menlo, Monaco, monospace;
+      font-size: 12px;
+      font-weight: normal;
+      white-space: nowrap;
+      text-decoration: none;
+    }
+    .po-custom-hover .po-hover-dln {
+      max-height: 10em;
+      margin-top: 8px;
+      padding: 4px 6px;
+      overflow: auto;
+      border-top: 1px solid var(--bdr-col-mini);
+      border-bottom: 1px solid var(--bdr-col-mini);
+      font-size: 14px;
+      line-height: 1.6;
+    }
+    .po-custom-hover .po-hover-empty {
+      color: gray;
+      font-size: 12px;
+    }
+    .po-custom-hover .po-hover-zone {
+      margin-top: 8px;
+      padding-top: 6px;
+      border-top: 1px dashed var(--bdr-col-mini);
+    }
+    .po-custom-hover .po-hover-zone-head {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 24px;
+      font-size: 12px;
+      color: var(--col);
+    }
+    .po-custom-hover .po-hover-zone-label {
+      font-weight: bold;
+    }
+    .po-custom-hover .po-hover-cnt {
+      color: gray;
+      font-family: Consolas, Menlo, Monaco, monospace;
+      font-size: 12px;
+    }
+    .po-custom-hover .po-hover-link {
+      --icn-col: var(--icn-col-lnk, #36d);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 22px;
+      height: 22px;
+      color: var(--icn-col-lnk, #36d);
+      cursor: pointer;
+      text-decoration: none;
+    }
+    .po-custom-hover .po-hover-link svg {
+      width: 16px;
+      height: 16px;
+    }
+    .po-custom-hover .po-hover-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 3px 6px;
+      margin: 4px 0;
+    }
+    .po-custom-hover .po-hover-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 1px;
+      max-width: 100%;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+    .po-custom-hover .po-hover-chip .knob {
+      color: gray;
+      cursor: pointer;
+      user-select: none;
+    }
+    .po-custom-hover .po-hover-chip-name {
+      color: var(--col-lnk);
+      text-decoration: none;
+      border-bottom: 1px dotted var(--bdr-col-lnk-oln);
+      overflow-wrap: anywhere;
+    }
+    .po-custom-hover .po-hover-minus {
+      --icn-col: var(--col);
+      width: 18px;
+      height: 18px;
+      padding: 0;
+      border: 0;
+      border-radius: 4px;
+      background: transparent;
+      color: var(--col);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .po-custom-hover .po-hover-minus:hover {
+      background-color: var(--bg-col-seld);
+      color: #000;
+    }
+    .po-custom-hover .po-hover-minus svg {
+      width: 14px;
+      height: 14px;
+    }
+    .po-custom-hover .po-hover-input {
+      display: block !important;
+      width: 100% !important;
+      height: auto !important;
+      margin: 4px 0 0 !important;
+      padding: 4px 8px !important;
+      border-radius: 16px 0 !important;
+      font-size: 14px !important;
+      line-height: 1.4 !important;
+    }
+    .po-custom-hover .po-hover-are {
+      height: 22px;
+      padding: 0 7px;
+      border: 0;
+      border-radius: 11px 0;
+      background-color: var(--bg-col-bln-mg);
+      color: var(--col);
+      font-size: 11px;
+      line-height: 20px;
+      cursor: pointer;
+    }
+    .po-custom-hover .po-hover-are:hover {
+      background-color: var(--bg-col-seld);
+      color: #000;
+    }
+    .po-custom-hover .po-hover-status {
+      min-height: 1.2em;
+      margin-top: 4px;
+      color: var(--col);
+      font-size: 12px;
+    }
+    .po-custom-hover .po-hover-status.is-error {
+      color: #d33;
+    }
+    .po-custom-hover .po-hover-close svg {
+      width: 12px;
+      height: 12px;
+    }
+    .po-custom-hover .po-hover-busy {
+      opacity: 0.6;
     }
     .po-copy-tip.is-error {
       background-color: var(--bg-col-err);
@@ -1725,6 +1913,23 @@
     document.documentElement.appendChild(host);
     state.host = host;
     state.shadow = shadow;
+    document.addEventListener(
+      "pointerdown",
+      (event) => {
+        if (!state.visible) return;
+        const path =
+          typeof event.composedPath === "function"
+            ? event.composedPath()
+            : [];
+        if (path.includes(host)) return;
+        for (const direction of ["fg", "bg"]) {
+          close_field(direction, false);
+        }
+        hide_mini();
+        hide_custom_hover();
+      },
+      true
+    );
     if (state.session && state.session.theme) {
       applyDeliteTheme(state.session.theme);
     }
@@ -1874,12 +2079,6 @@
     input.addEventListener("compositionend", () => {
       els.composing = false;
     });
-    input.addEventListener("blur", () => {
-      if (!input.value.trim()) {
-        close_field(direction, false);
-      }
-    });
-
     for (const target of [container, input]) {
       target.addEventListener("dragover", (event) => {
         if (!settings.enabled || state.busy) return;
@@ -2155,7 +2354,7 @@
   // Official mini hover.
 
   function schedule_mini(target, item, direction, mouseX) {
-    if (!state.visible || !settings.hover || !item || !item.kno) return;
+    if (!state.visible || !item || !item.kno) return;
     if (state.previewTimer) clearTimeout(state.previewTimer);
     if (state.previewHideTimer) {
       clearTimeout(state.previewHideTimer);
@@ -2164,7 +2363,11 @@
     state.previewMouseX = Number.isFinite(mouseX) ? mouseX : null;
     state.previewTimer = setTimeout(() => {
       state.previewTimer = null;
-      show_mini(target, item, direction);
+      if (settings.hover) {
+        show_custom_hover(target, item, direction);
+      } else {
+        show_mini(target, item, direction);
+      }
     }, 260);
   }
 
@@ -2193,7 +2396,16 @@
       state.els.mini.remove();
       state.els.mini = null;
     }
+    hide_custom_hover();
     state.previewKno = null;
+  }
+
+  function hide_custom_hover() {
+    if (state.customHover) {
+      state.customHover.remove();
+      state.customHover = null;
+    }
+    state.customHoverBusy = false;
   }
 
   async function fetch_mini_info(kno) {
@@ -2357,7 +2569,7 @@
   }
 
   async function show_mini(chip, item, direction) {
-    if (!state.visible || !settings.hover || !chip.isConnected) return;
+    if (!state.visible || !chip.isConnected) return;
     hide_mini();
     state.previewKno = item.kno;
 
@@ -2468,6 +2680,478 @@
   }
 
   // ---------------------------------------------------------------------
+  // dlt_util custom hover (hover replacement).
+
+  function create_custom_hover_title(item, info) {
+    const title = document.createElement("div");
+    title.className = "po-hover-title";
+    const name = (info && info.name) || item.name || "あれ";
+
+    const left = document.createElement("span");
+    left.className = "knob l";
+    left.textContent = "{";
+    bind_knob_copy(left, item, name);
+    title.appendChild(left);
+
+    const nameLink = document.createElement("a");
+    nameLink.className = "po-hover-name";
+    nameLink.href = `${DLT_ORIGIN}/?kw=${encodeURIComponent(name)}`;
+    nameLink.target = "_blank";
+    nameLink.rel = "noopener";
+    nameLink.textContent = name;
+    title.appendChild(nameLink);
+
+    const right = document.createElement("span");
+    right.className = "knob r";
+    right.textContent = "}";
+    bind_knob_copy(right, item, name);
+    title.appendChild(right);
+
+    const knoLink = document.createElement("a");
+    knoLink.className = "po-hover-kno";
+    knoLink.href = `${DLT_ORIGIN}/${knoToPath(item.kno)}`;
+    knoLink.target = "_blank";
+    knoLink.rel = "noopener";
+    knoLink.textContent = item.kno;
+    title.appendChild(knoLink);
+    return title;
+  }
+
+  function create_custom_hover_chip(panel, parentItem, direction, one) {
+    const chip = document.createElement("span");
+    chip.className = "po-hover-chip";
+    chip.dataset.kno = one.kno;
+
+    const left = document.createElement("span");
+    left.className = "knob l";
+    left.textContent = "{";
+    bind_knob_copy(left, one);
+    chip.appendChild(left);
+
+    if (state.session && knoOwner(one.kno) !== state.session.ego) {
+      const img = document.createElement("img");
+      img.className = "icon";
+      img.width = 16;
+      img.height = 16;
+      img.decoding = "async";
+      img.src = `${DLT_ORIGIN}/${knoToPath(
+        knoOwner(one.kno)
+      )}?icon&${TIMESTAMP()}`;
+      chip.appendChild(img);
+    }
+
+    const link = document.createElement("a");
+    link.className = "po-hover-chip-name";
+    link.href = `${DLT_ORIGIN}/?fg=${knoToPath(one.kno)}`;
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.textContent = one.name || "あれ";
+    chip.appendChild(link);
+
+    const right = document.createElement("span");
+    right.className = "knob r";
+    right.textContent = "}";
+    bind_knob_copy(right, one);
+    chip.appendChild(right);
+
+    const minus = document.createElement("button");
+    minus.type = "button";
+    minus.className = "po-hover-minus";
+    minus.title =
+      direction === "fg" ? "前景から引き外す" : "後景から引き外す";
+    minus.setAttribute(
+      "aria-label",
+      `${one.name || one.kno} を${
+        direction === "fg" ? "前景" : "後景"
+      }から引き外す`
+    );
+    minus.appendChild(icon_svg("btn_mns"));
+    minus.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      remove_custom_relation(panel, parentItem, direction, one.kno);
+    });
+    chip.appendChild(minus);
+    return chip;
+  }
+
+  function create_custom_hover_zone(
+    panel,
+    parentItem,
+    direction,
+    items
+  ) {
+    const isFg = direction === "fg";
+    const zone = document.createElement("div");
+    zone.className = "po-hover-zone";
+
+    const head = document.createElement("div");
+    head.className = "po-hover-zone-head";
+
+    const label = document.createElement("span");
+    label.className = "po-hover-zone-label";
+    label.textContent = isFg ? "前景" : "後景";
+    head.appendChild(label);
+
+    const cnt = document.createElement("span");
+    cnt.className = "po-hover-cnt";
+    cnt.textContent = `(${items.length})`;
+    head.appendChild(cnt);
+
+    const link = document.createElement("a");
+    link.className = "po-hover-link";
+    const view = isFg ? "bg" : "fg";
+    link.href = `${DLT_ORIGIN}/?${view}=${knoToPath(parentItem.kno)}`;
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.title = isFg ? "前景一覧を開く" : "後景一覧を開く";
+    link.appendChild(icon_svg("lkl_r"));
+    head.appendChild(link);
+
+    const are = document.createElement("button");
+    are.type = "button";
+    are.className = "po-hover-are";
+    are.textContent = "あれ";
+    are.title = isFg
+      ? "無名無描写輪郭を前景に引き入れる"
+      : "無名無描写輪郭を後景に引き入れる";
+    are.hidden = !(
+      settings.link_field &&
+      settings.are_button &&
+      settings.nameless
+    );
+    are.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      add_custom_nameless(panel, parentItem, direction);
+    });
+    head.appendChild(are);
+    zone.appendChild(head);
+
+    const chips = document.createElement("div");
+    chips.className = "po-hover-chips";
+    if (items.length === 0) {
+      const empty = document.createElement("span");
+      empty.className = "po-hover-empty";
+      empty.textContent = "（なし）";
+      chips.appendChild(empty);
+    } else {
+      for (const one of items) {
+        chips.appendChild(
+          create_custom_hover_chip(panel, parentItem, direction, one)
+        );
+      }
+    }
+    zone.appendChild(chips);
+
+    const input = document.createElement("input");
+    input.type = "text";
+    input.className = "drg_in po-hover-input";
+    input.size = 20;
+    input.placeholder = isFg
+      ? "引き入れられたい輪郭"
+      : "引き入れたい輪郭";
+    input.autocomplete = "off";
+    input.spellcheck = false;
+    let composing = false;
+    input.addEventListener("compositionstart", () => {
+      composing = true;
+    });
+    input.addEventListener("compositionend", () => {
+      composing = false;
+    });
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        hide_custom_hover();
+        return;
+      }
+      if (event.key !== "Enter" || event.isComposing || composing) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      add_custom_relation(panel, parentItem, direction, input.value);
+    });
+    zone.appendChild(input);
+    return { zone, input, are };
+  }
+
+  function render_custom_hover(panel, item, info, fg, bg) {
+    panel.textContent = "";
+    panel._poInfo = info;
+
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "po-hover-close";
+    close.title = "閉じる";
+    close.setAttribute("aria-label", "閉じる");
+    close.appendChild(icon_span("crs", "icn_ crs sz16"));
+    close.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      hide_custom_hover();
+    });
+    panel.appendChild(close);
+
+    panel.appendChild(create_custom_hover_title(item, info));
+
+    const dln = document.createElement("div");
+    dln.className = "dln po-hover-dln";
+    if (info && info.dlnHtml) {
+      dln.innerHTML = absolutize_html(info.dlnHtml);
+    } else {
+      dln.classList.add("po-hover-empty");
+      dln.textContent = info ? "（描写なし）" : "（取得できませんでした）";
+    }
+    panel.appendChild(dln);
+
+    const fgZone = create_custom_hover_zone(panel, item, "fg", fg);
+    const bgZone = create_custom_hover_zone(panel, item, "bg", bg);
+    panel.appendChild(fgZone.zone);
+    panel.appendChild(bgZone.zone);
+
+    const status = document.createElement("div");
+    status.className = "po-hover-status";
+    panel.appendChild(status);
+
+    panel._poInputs = { fg: fgZone.input, bg: bgZone.input };
+    panel._poStatus = status;
+    panel.classList.remove("po-hover-busy");
+  }
+
+  function position_custom_hover(panel, chip, direction) {
+    if (!panel || !chip || !chip.isConnected) return;
+    const rect = chip.getBoundingClientRect();
+    const width = panel.offsetWidth || 440;
+    const height = panel.offsetHeight || 320;
+    const mouseX = state.previewMouseX;
+    let left =
+      Number.isFinite(mouseX) && mouseX !== null
+        ? mouseX - 32
+        : rect.left - 8;
+    left = Math.max(8, Math.min(left, window.innerWidth - width - 8));
+    let top;
+    if (direction === "fg") {
+      top = rect.bottom + 4;
+      if (top + height > window.innerHeight - 8) {
+        top = Math.max(8, window.innerHeight - height - 8);
+      }
+    } else {
+      top = rect.top - height - 8;
+      if (top < 8) top = 8;
+    }
+    panel.style.left = `${Math.round(left)}px`;
+    panel.style.top = `${Math.round(top)}px`;
+  }
+
+  function set_custom_busy(panel, busy) {
+    state.customHoverBusy = !!busy;
+    if (!panel) return;
+    panel.classList.toggle("po-hover-busy", !!busy);
+    panel
+      .querySelectorAll(
+        ".po-hover-input, .po-hover-minus, .po-hover-are"
+      )
+      .forEach((el) => {
+        el.disabled = !!busy;
+      });
+  }
+
+  function set_custom_status(panel, message, isError = false) {
+    if (!panel || !panel._poStatus) return;
+    panel._poStatus.textContent = message || "";
+    panel._poStatus.classList.toggle("is-error", !!isError);
+  }
+
+  async function post_relation(fg, bg, out = false) {
+    const body = new URLSearchParams({
+      [out ? "drg_out" : "drg_in"]: bg,
+    });
+    const response = await dltFetch(`/${knoToPath(fg)}`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
+      body: body.toString(),
+    });
+    if (response.status < 200 || response.status >= 300) {
+      throw new Error(
+        `${out ? "引き外し" : "引き入れ"}できませんでした (HTTP ${
+          response.status
+        })`
+      );
+    }
+  }
+
+  async function reload_custom_hover(panel, item, focusDirection) {
+    const [fgData, bgData] = await Promise.all([
+      fetchRelations(item.kno, "fg").catch(() => ({ cnt: 0, oln: [] })),
+      fetchRelations(item.kno, "bg").catch(() => ({ cnt: 0, oln: [] })),
+    ]);
+    if (!panel.isConnected || state.customHover !== panel) return;
+    const fg = relationItems(fgData, item.kno);
+    const bg = relationItems(bgData, item.kno);
+    render_custom_hover(panel, item, panel._poInfo || null, fg, bg);
+    if (focusDirection && panel._poInputs[focusDirection]) {
+      panel._poInputs[focusDirection].focus();
+    }
+    position_custom_hover(panel, panel._poChip, panel._poDirection);
+  }
+
+  async function add_custom_relation(
+    panel,
+    parentItem,
+    direction,
+    raw
+  ) {
+    if (state.customHoverBusy || !settings.enabled) return;
+    const value = String(raw || "").trim();
+    if (!value) return;
+    set_custom_busy(panel, true);
+    set_custom_status(panel, "");
+    try {
+      const target = await resolveTarget(value);
+      if (settings.prevent_self && target.kno === parentItem.kno) {
+        throw new Error(
+          "自分自身を前景・後景に引き入れることはできません"
+        );
+      }
+      if (direction === "fg") {
+        await post_relation(target.kno, parentItem.kno, false);
+      } else {
+        await post_relation(parentItem.kno, target.kno, false);
+      }
+      set_custom_busy(panel, false);
+      await reload_custom_hover(panel, parentItem, direction);
+      set_custom_status(
+        panel,
+        `${direction_label(direction)}に引き入れました: ${
+          target.name || target.kno
+        }`
+      );
+    } catch (error) {
+      set_custom_busy(panel, false);
+      set_custom_status(
+        panel,
+        error && error.message ? error.message : String(error),
+        true
+      );
+    }
+  }
+
+  async function add_custom_nameless(panel, parentItem, direction) {
+    if (state.customHoverBusy || !settings.enabled) return;
+    if (!settings.link_field || !settings.are_button || !settings.nameless) {
+      return;
+    }
+    set_custom_busy(panel, true);
+    set_custom_status(panel, "");
+    try {
+      const target = await createNamelessTarget();
+      if (direction === "fg") {
+        await post_relation(target.kno, parentItem.kno, false);
+      } else {
+        await post_relation(parentItem.kno, target.kno, false);
+      }
+      set_custom_busy(panel, false);
+      await reload_custom_hover(panel, parentItem);
+      set_custom_status(
+        panel,
+        `${direction_label(direction)}に引き入れました: ${target.kno}`
+      );
+    } catch (error) {
+      set_custom_busy(panel, false);
+      set_custom_status(
+        panel,
+        error && error.message ? error.message : String(error),
+        true
+      );
+    }
+  }
+
+  async function remove_custom_relation(
+    panel,
+    parentItem,
+    direction,
+    targetKno
+  ) {
+    if (state.customHoverBusy || !settings.enabled) return;
+    set_custom_busy(panel, true);
+    set_custom_status(panel, "");
+    try {
+      if (direction === "fg") {
+        await post_relation(targetKno, parentItem.kno, true);
+      } else {
+        await post_relation(parentItem.kno, targetKno, true);
+      }
+      set_custom_busy(panel, false);
+      await reload_custom_hover(panel, parentItem);
+      set_custom_status(
+        panel,
+        `${direction_label(direction)}から引き外しました`
+      );
+    } catch (error) {
+      set_custom_busy(panel, false);
+      set_custom_status(
+        panel,
+        error && error.message ? error.message : String(error),
+        true
+      );
+    }
+  }
+
+  async function show_custom_hover(chip, item, direction) {
+    if (!state.visible || !chip.isConnected) return;
+    hide_mini();
+    state.previewKno = item.kno;
+
+    const panel = document.createElement("div");
+    panel.className = "po-custom-hover";
+    panel.dataset.kno = item.kno;
+    panel._poChip = chip;
+    panel._poDirection = direction;
+    const loading = document.createElement("div");
+    loading.className = "po-hover-empty";
+    loading.textContent = "読み込み中…";
+    panel.appendChild(loading);
+    state.shadow.appendChild(panel);
+    state.customHover = panel;
+    state.customHoverBusy = false;
+
+    panel.addEventListener("mouseenter", () => {
+      if (state.previewHideTimer) {
+        clearTimeout(state.previewHideTimer);
+        state.previewHideTimer = null;
+      }
+    });
+    panel.addEventListener("mouseleave", () => {
+      schedule_mini_hide();
+    });
+    panel.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        hide_custom_hover();
+      }
+    });
+
+    position_custom_hover(panel, chip, direction);
+
+    const [info, fgData, bgData] = await Promise.all([
+      fetch_mini_info(item.kno),
+      fetchRelations(item.kno, "fg").catch(() => ({ cnt: 0, oln: [] })),
+      fetchRelations(item.kno, "bg").catch(() => ({ cnt: 0, oln: [] })),
+    ]);
+    if (!panel.isConnected || state.customHover !== panel) return;
+    const fg = relationItems(fgData, item.kno);
+    const bg = relationItems(bgData, item.kno);
+    render_custom_hover(panel, item, info, fg, bg);
+    position_custom_hover(panel, chip, direction);
+  }
+
+  // ---------------------------------------------------------------------
   // Show / hide.
 
   async function show_overlay() {
@@ -2481,9 +3165,9 @@
     state.visible = true;
     state.host.hidden = false;
     state.host.style.display = "block";
-    state.pageLookupStarted = false;
     render();
-    lookupExistingPageOutline();
+    // 表示ボタンを押した時点でページ輪郭を検索し、無ければ描出する。
+    ensurePageOutline().catch(() => {});
   }
 
   function hide_overlay() {
