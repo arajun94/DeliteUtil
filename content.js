@@ -3143,20 +3143,7 @@
     }
     if (!item && !name) return null;
 
-    // 同じ輪郭へのリンクも1段だけ重ねる。同じ輪郭が既に浅い位置で
-    // 開いている場合は、再帰を防ぐために重ねない。
-    const panel = target.closest(".dlt-util-draw-ball");
-    if (panel && item) {
-      const parentDepth = Number(panel.dataset.dltUtilDepth || 0);
-      const alreadyOpen = draw_ball_panels.some(
-        (record) =>
-          record.depth < parentDepth &&
-          record.context &&
-          record.context.item === item
-      );
-      if (alreadyOpen) return null;
-    }
-
+    // 同じ輪郭自身へのリンクも、ホバーのたびに子の吹き描きを重ねる。
     const orientation = preview_orientation(ball);
     return {
       el: elm,

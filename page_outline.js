@@ -83,6 +83,8 @@
     drawBallChildHideTimers: new Map(),
     copyTipEl: null,
     copyTipTimer: null,
+    linkStatusEl: null,
+    linkStatusTimer: null,
   };
 
   // ---------------------------------------------------------------------
@@ -475,10 +477,13 @@
     return results;
   }
 
-  async function searchByName(name) {
+  async function searchByName(name, owner = null) {
+    const keyword = owner
+      ? `${knoOwner(owner)} & ${name}`
+      : `&${name}`;
     const response = await dltFetch(
-      `/?kw=%26${encodeURIComponent(
-        name
+      `/?kw=${encodeURIComponent(
+        keyword
       )}&rdr&fmt=JSON&_=${TIMESTAMP()}`,
       { headers: { Accept: "application/json" } }
     );
@@ -1530,6 +1535,10 @@
       background-color: rgba(255, 239, 170, 0.5) !important;
       color: #333 !important;
     }
+    .po-draw-ball .dln a.po-link-status-hl {
+      background-color: rgba(255, 239, 170, 0.5) !important;
+      color: #333 !important;
+    }
     .po-bar span.icn_,
     .po-mini-wrap span.icn_,
     .po-mini-wrap button.icn_ {
@@ -1640,7 +1649,7 @@
     }
   }
 
-  function show_copy_tip(target, message, isError = false) {
+  function show_copy_tip(target, message, isError = false, hold = 1200) {
     if (!state.shadow) return;
     if (!state.copyTipEl) {
       const tip = document.createElement("div");
@@ -1670,7 +1679,28 @@
     state.copyTipTimer = setTimeout(() => {
       state.copyTipTimer = null;
       if (state.copyTipEl) state.copyTipEl.hidden = true;
-    }, 1200);
+    }, hold);
+  }
+
+  function show_link_status(link, message) {
+    if (!link || !link.isConnected) return;
+    show_copy_tip(link, message, false, 2500);
+    if (state.linkStatusEl && state.linkStatusEl !== link) {
+      state.linkStatusEl.classList.remove("po-link-status-hl");
+    }
+    if (state.linkStatusTimer) {
+      clearTimeout(state.linkStatusTimer);
+      state.linkStatusTimer = null;
+    }
+    state.linkStatusEl = link;
+    link.classList.add("po-link-status-hl");
+    state.linkStatusTimer = setTimeout(() => {
+      state.linkStatusTimer = null;
+      if (state.linkStatusEl) {
+        state.linkStatusEl.classList.remove("po-link-status-hl");
+      }
+      state.linkStatusEl = null;
+    }, 2500);
   }
 
   function bind_knob_copy(knob, item, name) {
@@ -3621,7 +3651,7 @@
   }
 
   function wire_draw_ball_description_links(layer, parentItem, depth) {
-    if (!parentItem || depth >= 5) return;
+    if (!parentItem) return;
     const owner = knoOwner(parentItem.kno);
     layer
       .querySelectorAll(".dln a.oln, .dln a.oln_unk, .dln a[data-kno]")
@@ -3663,15 +3693,6 @@
 
         const show = (targetKno) => {
           if (!targetKno) return;
-          // 同じ輪郭へのリンクも1段だけ重ねる。同じ輪郭が既に浅い位置で
-          // 開いている場合は、再帰を防ぐために重ねない。
-          const alreadyOpen = state.drawBallLayers.some(
-            (record) =>
-              record.depth < depth &&
-              record.item &&
-              record.item.kno === targetKno
-          );
-          if (alreadyOpen) return;
           if (
             !state.visible ||
             !link.isConnected ||
@@ -3714,23 +3735,31 @@
           link._poDescHoverToken = token;
           (async () => {
             let targetKno = null;
+            let ambiguous = false;
             try {
-              const searched = await searchByName(name);
+              let searched = await searchByName(name, linkOwner);
+              if (searched && searched.missing && linkOwner) {
+                searched = await searchByName(name);
+              }
               if (searched && searched.kno) {
                 targetKno = searched.kno;
               } else if (searched && searched.multiple) {
-                const list = await fetchListByKeyword(name, 1);
-                const exact = list.filter(
-                  (item) => item.name === name
-                );
-                const preferred =
-                  exact.find(
-                    (item) => knoOwner(item.kno) === linkOwner
-                  ) || (exact.length === 1 ? exact[0] : null);
-                if (preferred) targetKno = preferred.kno;
+                ambiguous = true;
               }
             } catch (error) {
               // 検索できない場合はHTML検索へ進む
+            }
+            if (ambiguous) {
+              if (link._poDescHoverToken !== token) return;
+              if (
+                !state.visible ||
+                !link.isConnected ||
+                !link.matches(":hover")
+              ) {
+                return;
+              }
+              show_link_status(link, "複数描出あり");
+              return;
             }
             if (!targetKno) {
               targetKno = await resolve_description_link(
