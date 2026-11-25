@@ -3143,9 +3143,19 @@
     }
     if (!item && !name) return null;
 
-    // 吹き描き自身の同じ輪郭へのリンクでは重ねない。
+    // 同じ輪郭へのリンクも1段だけ重ねる。同じ輪郭が既に浅い位置で
+    // 開いている場合は、再帰を防ぐために重ねない。
     const panel = target.closest(".dlt-util-draw-ball");
-    if (panel && item && panel.dataset.dltUtilItem === item) return null;
+    if (panel && item) {
+      const parentDepth = Number(panel.dataset.dltUtilDepth || 0);
+      const alreadyOpen = draw_ball_panels.some(
+        (record) =>
+          record.depth < parentDepth &&
+          record.context &&
+          record.context.item === item
+      );
+      if (alreadyOpen) return null;
+    }
 
     const orientation = preview_orientation(ball);
     return {

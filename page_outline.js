@@ -3662,7 +3662,16 @@
         let openTimer = null;
 
         const show = (targetKno) => {
-          if (!targetKno || targetKno === parentItem.kno) return;
+          if (!targetKno) return;
+          // 同じ輪郭へのリンクも1段だけ重ねる。同じ輪郭が既に浅い位置で
+          // 開いている場合は、再帰を防ぐために重ねない。
+          const alreadyOpen = state.drawBallLayers.some(
+            (record) =>
+              record.depth < depth &&
+              record.item &&
+              record.item.kno === targetKno
+          );
+          if (alreadyOpen) return;
           if (
             !state.visible ||
             !link.isConnected ||
