@@ -3631,12 +3631,28 @@
         const rawKno = link.dataset.kno || "";
         const href = link.getAttribute("href") || "";
         const hrefKno = knoFromHref(href);
-        const textKno = normalizeKno(link.textContent, owner);
-        const knownKno =
-          hrefKno || normalizeKno(rawKno, owner) || textKno;
+        const hrefOwner = knoOwnerFromHref(href);
+        const textMatch = String(link.textContent || "").match(KNO_RE);
+        const textRaw = textMatch ? textMatch[0] : "";
+        const textHasOwner =
+          !!textRaw && !textRaw.startsWith("K#/");
+        const textKno = normalizeKno(textRaw, hrefOwner || owner);
+        let knownKno = hrefKno;
+        if (!knownKno) {
+          if (rawKno && !rawKno.startsWith("K#/")) {
+            knownKno = normalizeKno(rawKno, owner);
+          } else if (textHasOwner) {
+            knownKno = textKno;
+          } else if (rawKno && hrefOwner) {
+            knownKno = normalizeKno(rawKno, hrefOwner);
+          } else {
+            knownKno =
+              normalizeKno(rawKno, owner) || textKno;
+          }
+        }
         const linkOwner =
           (knownKno && knoOwner(knownKno)) ||
-          knoOwnerFromHref(href) ||
+          hrefOwner ||
           owner;
         const name = (
           (link.getAttribute("data-src") || link.textContent || "")

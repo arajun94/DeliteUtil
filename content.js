@@ -3007,6 +3007,20 @@
     return null;
   }
 
+  function preview_ego_from_href(href) {
+    if (!href) return null;
+    try {
+      const url = new URL(href, location.href);
+      if (url.origin !== location.origin) return null;
+      const keyword = url.searchParams.get("kw") || "";
+      const matched = keyword.match(/K#([0-9A-Z]{1,4})/i);
+      return matched ? `K#${matched[1].toUpperCase()}` : null;
+    } catch (error) {
+      // 解釈できないURLは対象外
+    }
+    return null;
+  }
+
   function preview_orientation(ball) {
     if (ball) {
       if (ball.classList.contains("btm")) return "btm";
@@ -3101,11 +3115,31 @@
       ball && ball.querySelector("article.mg.oln[data-kno]");
     const base =
       (base_article && base_article.dataset.kno) || get_page_hng_kno();
-    item = complete_preview_kno(link.dataset.kno || null, base);
-    if (!item) item = preview_kno_from_href(link.getAttribute("href"));
+    const href = link.getAttribute("href") || "";
+    const hrefKno = preview_kno_from_href(href);
+    const hrefEgo = preview_ego_from_href(href);
+    const rawKno = link.dataset.kno || "";
+    const rawHasId = /\/[0-9A-Z]{4}(?:-[0-9A-Z]{4})?/i.test(rawKno);
+    const textMatched = (link.textContent || "").match(
+      KNO_EXTRACT_PATTERN
+    );
+    const textKno = textMatched ? textMatched[0] : "";
+
+    // href の明示的な知番を最優先し、相対 data-kno は href の EGO で
+    // 補完する。本文に完全な K# があれば、それを相対 data-kno より優先する。
+    item = hrefKno;
     if (!item) {
-      const matched = (link.textContent || "").match(KNO_EXTRACT_PATTERN);
-      if (matched) item = complete_preview_kno(matched[0], base);
+      if (rawKno && rawHasId && !rawKno.startsWith("K#/")) {
+        item = complete_preview_kno(rawKno, base);
+      } else if (textKno && !textKno.startsWith("K#/")) {
+        item = complete_preview_kno(textKno, base);
+      } else if (rawKno && rawHasId && hrefEgo) {
+        item = `${hrefEgo}${rawKno.slice(2)}`;
+      } else if (rawKno && rawHasId) {
+        item = complete_preview_kno(rawKno, base);
+      } else if (textKno) {
+        item = complete_preview_kno(textKno, base);
+      }
     }
     if (!item && !name) return null;
 
