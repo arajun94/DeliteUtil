@@ -513,6 +513,7 @@
       }
     }
     if (response.status === 300) return { multiple: true };
+    if (response.status === 403) return { forbidden: true };
     if (response.status === 404) return { missing: true };
     throw new Error(`輪郭を検索できませんでした (HTTP ${response.status})`);
   }
@@ -2074,7 +2075,16 @@
       );
       return link ? link.getAttribute("href") : null;
     }
-    return hover.link.getAttribute("href");
+    if (hover.type === "link") {
+      const record = state.drawBallLayers.find(
+        (one) => one.chip === hover.link
+      );
+      if (record && record.item && record.item.kno) {
+        return `${DLT_ORIGIN}/?fg=${knoToPath(record.item.kno)}`;
+      }
+      return hover.link.getAttribute("href");
+    }
+    return null;
   }
 
   function touch_is_chip_knob(hover, target) {
@@ -2146,6 +2156,7 @@
     state.touchStartX = touch.clientX;
     state.touchStartY = touch.clientY;
     state.touchPending = null;
+    cancel_pending_description_hovers();
     if (state.previewHideTimer) {
       clearTimeout(state.previewHideTimer);
       state.previewHideTimer = null;
@@ -2496,9 +2507,23 @@
       open_field(direction, false);
     });
     sgn.addEventListener("click", (event) => {
+      if (state.busy || !settings.enabled) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+      const href = sgn.getAttribute("href");
+      if (
+        is_touch_mode() &&
+        state.fieldOpen[direction] &&
+        href &&
+        href !== "#"
+      ) {
+        // スマホで欄が表示済みなら、公式UIと同じくリンク先へ移動する。
+        return;
+      }
       event.preventDefault();
       event.stopPropagation();
-      if (state.busy || !settings.enabled) return;
       if (
         event.shiftKey &&
         settings.link_field &&
@@ -4118,7 +4143,7 @@
           link._poDescHoverToken = token;
           (async () => {
             let targetKno = null;
-            let ambiguous = false;
+            let statusMessage = "";
             try {
               let searched = await searchByName(name, linkOwner);
               if (searched && searched.missing && linkOwner) {
@@ -4127,13 +4152,17 @@
               if (searched && searched.kno) {
                 targetKno = searched.kno;
               } else if (searched && searched.multiple) {
-                ambiguous = true;
+                statusMessage = "複数描出あり";
+              } else if (searched && searched.forbidden) {
+                statusMessage = "権限なし";
+              } else if (searched && searched.missing) {
+                statusMessage = "描出なし";
               }
             } catch (error) {
               // 検索できない場合はHTML検索へ進む
             }
             if (link._poDescHoverToken !== token) return;
-            if (ambiguous) {
+            if (statusMessage) {
               if (
                 !state.visible ||
                 !link.isConnected ||
@@ -4142,7 +4171,7 @@
                 return;
               }
               link._poStatusShown = true;
-              show_link_status(link, "複数描出あり");
+              show_link_status(link, statusMessage);
               return;
             }
             if (!targetKno) {
@@ -4305,11 +4334,20 @@
         sgn.addEventListener("click", (event) => {
           if (!is_touch_mode()) return;
           const shown = getComputedStyle(input).display !== "none";
-          if (shown) return;
-          event.preventDefault();
-          event.stopPropagation();
-          input.classList.add("lck");
-          show();
+          if (!shown) {
+            event.preventDefault();
+            event.stopPropagation();
+            input.classList.add("lck");
+            show();
+            return;
+          }
+          // 欄が表示済みなら、公式UIと同じく現在のタブでリンク先へ移動する。
+          const href = sgn.getAttribute("href");
+          if (href) {
+            event.preventDefault();
+            event.stopPropagation();
+            location.assign(href);
+          }
         });
       }
       if (typeof ResizeObserver !== "undefined") {
@@ -4626,8 +4664,12 @@
         anchorRect
       );
     } catch (error) {
-      if (!layer.isConnected) return;
-      layer.textContent = "読み込めませんでした";
+      if (layer.isConnected) {
+        close_draw_ball_from(depth, true);
+      }
+      if (chip && chip.isConnected) {
+        show_copy_tip(chip, "読み込めませんでした", true, 2500);
+      }
     }
   }
 
