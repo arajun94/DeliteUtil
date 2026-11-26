@@ -6,6 +6,7 @@
 
   const STORAGE_KEYS = {
     enabled: "dltUtilEnabled",
+    knm: "dltUtilKnm",
     dln: "dltUtilDln",
     nameless: "dltUtilNameless",
     link_field: "dltUtilLinkField",
@@ -22,6 +23,7 @@
 
   const DEFAULTS = {
     enabled: true,
+    knm: true,
     dln: false,
     nameless: true,
     link_field: true,
@@ -51,6 +53,12 @@
     {
       title: "描写",
       items: [
+        {
+          key: "knm",
+          label: "知名の自動引き入れ",
+          desc:
+            "知名内の輪括を検索・作成して引き入れ、知名から波括弧を外します。",
+        },
         {
           key: "dln",
           label: "描写の自動引き入れ",
@@ -347,6 +355,7 @@
 
   function is_effective() {
     return (
+      state.knm ||
       state.dln ||
       state.nameless ||
       state.link_field ||

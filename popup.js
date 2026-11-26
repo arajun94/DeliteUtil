@@ -3,6 +3,7 @@
 
   const STORAGE_KEYS = {
     enabled: "dltUtilEnabled",
+    knm: "dltUtilKnm",
     dln: "dltUtilDln",
     nameless: "dltUtilNameless",
     link_field: "dltUtilLinkField",
@@ -17,6 +18,7 @@
   };
 
   const toggle = document.getElementById("toggle");
+  const toggleKnm = document.getElementById("toggle-knm");
   const toggleDln = document.getElementById("toggle-dln");
   const toggleNameless = document.getElementById("toggle-nameless");
   const toggleLinkField = document.getElementById("toggle-link-field");
@@ -58,6 +60,7 @@
 
   const state = {
     enabled: true,
+    knm: true,
     dln: false,
     nameless: true,
     link_field: true,
@@ -76,6 +79,7 @@
 
   const touched = {
     enabled: false,
+    knm: false,
     dln: false,
     nameless: false,
     link_field: false,
@@ -98,6 +102,7 @@
 
   function render() {
     toggle.checked = state.enabled;
+    toggleKnm.checked = state.knm;
     toggleDln.checked = state.dln;
     toggleNameless.checked = state.nameless;
     toggleLinkField.checked = state.link_field;
@@ -113,7 +118,8 @@
 
     const effective =
       state.enabled &&
-      (state.dln ||
+      (state.knm ||
+        state.dln ||
         state.nameless ||
         state.link_field ||
         state.draw_form ||
@@ -126,6 +132,7 @@
 
     const disabled = !state.enabled || settings_inactive;
     toggle.disabled = settings_inactive;
+    toggleKnm.disabled = disabled;
     toggleDln.disabled = disabled;
     toggleNameless.disabled = disabled;
     toggleLinkField.disabled = disabled;
@@ -161,6 +168,7 @@
     } else if (disabled) {
       set_hint("全体がオフの間は、個別の設定は反映されません。");
     } else if (
+      !state.knm &&
       !state.dln &&
       !state.nameless &&
       !state.link_field &&
@@ -171,8 +179,23 @@
       !state.warn_duplicate
     ) {
       set_hint("すべての項目がオフのため、処理は行われません。");
+    } else if (!state.knm && !state.dln) {
+      const available = [];
+      if (state.nameless) available.push("無名無描写");
+      if (state.link_field) available.push("前景・後景の欄");
+      if (state.draw_form) available.push("描出フォーム関連");
+      if (state.draw_top) available.push("描出フォームを一番上に");
+      if (state.copy_dln) available.push("描写の全コピー");
+      if (state.hover) available.push("ホバー置き換え");
+      if (state.warn_duplicate) available.push("同名輪郭の警告");
+      set_hint(
+        `知名・描写の自動処理はオフです。${available.join(
+          "と"
+        )}のみ利用できます。`
+      );
     } else if (!state.dln) {
       const available = [];
+      if (state.knm) available.push("知名の自動引き入れ");
       if (state.nameless) available.push("無名無描写");
       if (state.link_field) available.push("前景・後景の欄");
       if (state.draw_form) available.push("描出フォーム関連");
@@ -443,6 +466,7 @@
   chrome.storage.local.get(
     {
       [STORAGE_KEYS.enabled]: true,
+      [STORAGE_KEYS.knm]: true,
       [STORAGE_KEYS.dln]: false,
       [STORAGE_KEYS.nameless]: true,
       [STORAGE_KEYS.link_field]: true,
@@ -475,6 +499,13 @@
     state.enabled = toggle.checked;
     render();
     save("enabled", state.enabled);
+  });
+
+  toggleKnm.addEventListener("change", () => {
+    touched.knm = true;
+    state.knm = toggleKnm.checked;
+    render();
+    save("knm", state.knm);
   });
 
   toggleDln.addEventListener("change", () => {

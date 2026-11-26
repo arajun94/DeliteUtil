@@ -5,6 +5,7 @@
 
   const DLT_ORIGIN = "https://dlt.kitetu.com";
   const ENABLED_STORAGE_KEY = "dlt_util_enabled";
+  const KNM_STORAGE_KEY = "dlt_util_knm";
   const DLN_STORAGE_KEY = "dlt_util_dln";
   const NAMELESS_STORAGE_KEY = "dlt_util_nameless";
   const LINK_FIELD_STORAGE_KEY = "dlt_util_link_field";
@@ -39,6 +40,7 @@
   const stored_enabled = load_flag(ENABLED_STORAGE_KEY);
   let bridge_state_ready = false;
   let enabled_fallback_timer = null;
+  let enabled_knm = load_flag(KNM_STORAGE_KEY);
   let enabled_dln = load_flag(DLN_STORAGE_KEY, false);
   let enabled_nameless = load_flag(NAMELESS_STORAGE_KEY);
   let enabled_link_field = load_flag(LINK_FIELD_STORAGE_KEY);
@@ -207,6 +209,10 @@
       }
       enhance_draw_form_ui();
     }
+    if (typeof data.knm === "boolean") {
+      enabled_knm = data.knm;
+      persist_flag(KNM_STORAGE_KEY, enabled_knm);
+    }
     if (typeof data.dln === "boolean") {
       enabled_dln = data.dln;
       persist_flag(DLN_STORAGE_KEY, enabled_dln);
@@ -371,17 +377,17 @@
       return undefined;
     }
 
-    // 描写の自動処理がオフでも、描出成功後のフォーム下書きは消す
-    if (!enabled_dln) {
+    // 知名・描写の自動処理が両方オフでも、描出成功後のフォーム下書きは消す
+    if (!enabled_knm && !enabled_dln) {
       attach_draw_form_clear_on_success(this);
       return originalSend.apply(this, arguments);
     }
 
     // 実際に送信する時点の設定を auto_drg にも渡す
-    const options = { dln: enabled_dln };
+    const options = { knm: enabled_knm, dln: enabled_dln };
     // 投稿（queue の100ms待ちを含む）と並行して輪括の検索・作成を進める。
     // 先に検索を開始することで、投稿直後の一覧でも新しい投稿が埋もれにくくする。
-    const kno_search_promise = search_knos(param).catch((error) => {
+    const kno_search_promise = search_knos(param, options).catch((error) => {
       console.warn("[Delite Util] 輪括の検索に失敗しました", error);
       return [];
     });
@@ -428,14 +434,20 @@
     queue
       .enqueue(() => {
         // 送信待ちの間に切り替えられた場合は、その時点の設定で本文を組み立てる
+        options.knm = enabled_knm;
         options.dln = enabled_dln;
 
-        if (!enabled || !options.dln) {
+        if (!enabled || (!options.knm && !options.dln)) {
           return originalSend.apply(this, [body]);
         }
 
         const new_param = new URLSearchParams(param);
-        new_param.set("dln", force_links_layer1(param.get("dln")));
+        if (options.knm) {
+          new_param.set("knm", remove_links(param.get("knm")));
+        }
+        if (options.dln) {
+          new_param.set("dln", force_links_layer1(param.get("dln")));
+        }
         return originalSend.apply(this, [new_param.toString()]);
       })
       .catch((error) => {
@@ -445,16 +457,18 @@
   };
 
   async function auto_drg(param, options, search_promise) {
-    if (!enabled || !options.dln) return;
+    if (!enabled || (!options.knm && !options.dln)) return;
 
     const raw_knm = param.get("knm");
     const stripped_knm = remove_links(raw_knm);
 
-    // 送信した知名（波括弧を残したまま）で投稿先を探し、
+    // 知名の自動処理がオンのときは、送信した知名（波括弧を除いた名前）で
+    // 投稿先を探す。オフのときは送信した知名（波括弧を残したまま）で探し、
     // 見つからなければ波括弧を除いた名前でも試す。
-    const lookup_names = [raw_knm, stripped_knm].filter(
-      (name) => typeof name === "string" && name.length > 0
-    );
+    const lookup_names = (options.knm
+      ? [stripped_knm]
+      : [raw_knm, stripped_knm]
+    ).filter((name) => typeof name === "string" && name.length > 0);
 
     const bracket_names = extract_name_links(param.get("dln"));
 
@@ -469,7 +483,7 @@
 
     const kno_search_promise =
       search_promise ||
-      search_knos(param).catch((error) => {
+      search_knos(param, options).catch((error) => {
         console.warn("[Delite Util] 輪括の検索に失敗しました", error);
         return [];
       });
@@ -510,7 +524,7 @@
     // 両方を引き入れる。これにより投稿直後の表示にも関係が反映される。
     const links = Array.from(new Set([...pstd_links, ...search_links]));
 
-    if (!enabled || !enabled_dln) return;
+    if (!enabled || (!enabled_knm && !enabled_dln)) return;
     await drg_in(kno, links);
 
     // 公式クライアントの一覧再読み込みが引き入れの反映より先に走ると、
@@ -518,19 +532,45 @@
     if (links.length > 0) await delay(400);
   }
 
-  async function search_knos(param) {
+  async function search_knos(param, options) {
+    const ego = normalize_ego(param.get("ego"));
     const name_links = [];
+    const direct_links = [];
+
+    // 知名の自動処理: 知名内の輪括を対象にする。
+    // 知名は送信時に波括弧が除かれるため、知番付きの輪括も自分で引き入れる。
+    if (options.knm) {
+      for (const link of extract_links(param.get("knm"))) {
+        const trimmed = link.trim();
+        if (!trimmed) continue;
+
+        const kno = extract_kno(trimmed);
+        if (kno) {
+          direct_links.push(complete_relative_kno(kno, ego));
+        } else if (!KNO_PATTERN.test(trimmed)) {
+          // 知番のない EGO 参照などは対象外
+          name_links.push(trimmed);
+        }
+      }
+    }
 
     // 描写の自動処理: 名前だけの輪括を検索・作成する。
     // 知番付きの輪括はデライト本体が処理するので対象外。
-    for (const link of extract_links(param.get("dln"))) {
-      const trimmed = link.trim();
-      if (!trimmed) continue;
-      if (KNO_PATTERN.test(trimmed)) continue;
-      name_links.push(trimmed);
+    if (options.dln) {
+      for (const link of extract_links(param.get("dln"))) {
+        const trimmed = link.trim();
+        if (!trimmed) continue;
+        if (KNO_PATTERN.test(trimmed)) continue;
+        name_links.push(trimmed);
+      }
     }
 
-    return search_knos_by_knms(Array.from(new Set(name_links)), param);
+    const resolved = await search_knos_by_knms(
+      Array.from(new Set(name_links)),
+      param
+    );
+
+    return Array.from(new Set([...direct_links, ...resolved]));
   }
 
   function extract_kno(str) {
@@ -2641,11 +2681,16 @@
     if (!textarea) return;
     const value = textarea.value;
     const saved = textarea._dltUtilLastSelection;
+    const pinned = textarea._dltUtilButtonSelection;
     let start;
     let end;
     if (document.activeElement === textarea) {
       start = textarea.selectionStart;
       end = textarea.selectionEnd;
+    } else if (pinned) {
+      start = pinned.start;
+      end = pinned.end;
+      delete textarea._dltUtilButtonSelection;
     } else if (saved) {
       start = saved.start;
       end = saved.end;
@@ -2719,12 +2764,36 @@
     button.textContent = "{}";
     button.style.setProperty("pointer-events", "auto", "important");
 
+    const remember = () => {
+      const dln = button.closest(".dln");
+      const textarea = dln && dln.querySelector("textarea.src");
+      if (!textarea) return;
+      remember_dln_selection(textarea);
+      textarea._dltUtilLastSelection = {
+        start: textarea.selectionStart,
+        end: textarea.selectionEnd,
+      };
+      textarea._dltUtilButtonSelection = {
+        start: textarea.selectionStart,
+        end: textarea.selectionEnd,
+      };
+    };
     button._dltUtilBraceDln = true;
     button.addEventListener("mousedown", (event) => {
       // 描写欄の選択状態を保ったままクリックする。
       event.preventDefault();
     });
+    button.addEventListener("pointerdown", remember, true);
+    button.addEventListener("touchstart", remember, {
+      capture: true,
+      passive: true,
+    });
     button.addEventListener("click", (event) => {
+      if (Date.now() - (button._dltUtilTouchHandledAt || 0) < 800) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        return;
+      }
       event.preventDefault();
       event.stopImmediatePropagation();
       const dln = button.closest(".dln");
@@ -2733,11 +2802,25 @@
       remember_dln_selection(textarea);
       toggle_brace_selection(textarea);
     });
+    button.addEventListener(
+      "touchstart",
+      (event) => {
+        event.preventDefault();
+        const dln = button.closest(".dln");
+        const textarea = dln && dln.querySelector("textarea.src");
+        if (!textarea) return;
+        remember_dln_selection(textarea);
+        toggle_brace_selection(textarea);
+        button._dltUtilTouchHandledAt = Date.now();
+      },
+      { capture: true, passive: false }
+    );
 
     return button;
   }
 
   function sync_brace_dln_buttons() {
+    sync_brace_knm_buttons();
     if (!enabled) {
       remove_brace_dln_buttons();
       remove_brace_dln_style();
@@ -2780,6 +2863,157 @@
     });
   }
 
+  function ensure_brace_knm_style() {
+    if (document.getElementById("dlt-util-brace-knm-style")) return;
+    const style = document.createElement("style");
+    style.id = "dlt-util-brace-knm-style";
+    style.textContent = `
+      .dlt-util-brace-knm {
+        position: absolute;
+        top: 50%;
+        right: -18px;
+        width: 24px;
+        height: 24px;
+        padding: 0;
+        border: 0;
+        border-radius: 50%;
+        background: #8ccbbb;
+        color: #000;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-family: Consolas, Menlo, Monaco, monospace, sans-serif;
+        font-size: 11px;
+        font-weight: 700;
+        line-height: 1;
+        letter-spacing: -0.08em;
+        cursor: pointer;
+        pointer-events: auto !important;
+        z-index: 13;
+        transform: translateY(-50%);
+      }
+      .dlt-util-brace-knm:hover {
+        background: #90ee90;
+      }
+      .dlt-util-brace-knm:focus-visible {
+        outline: 2px solid #ffefaa;
+        outline-offset: 2px;
+      }
+    `;
+    (document.head || document.documentElement || document).appendChild(
+      style
+    );
+  }
+
+  function remove_brace_knm_style() {
+    const style = document.getElementById("dlt-util-brace-knm-style");
+    if (style) style.remove();
+  }
+
+  function remove_brace_knm_buttons() {
+    document
+      .querySelectorAll(".dlt-util-brace-knm")
+      .forEach((button) => button.remove());
+  }
+
+  function create_brace_knm_button() {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "dlt-util-brace-knm";
+    button.title = "選択範囲を {} で囲む／解除（Tab）";
+    button.setAttribute(
+      "aria-label",
+      "選択範囲を {} で囲む／解除"
+    );
+    button.textContent = "{}";
+    button.style.setProperty("pointer-events", "auto", "important");
+
+    const remember = () => {
+      const parent = button.parentElement;
+      const input = parent && parent.querySelector(":scope > input.knm");
+      if (!input) return;
+      remember_dln_selection(input);
+      input._dltUtilLastSelection = {
+        start: input.selectionStart,
+        end: input.selectionEnd,
+      };
+      input._dltUtilButtonSelection = {
+        start: input.selectionStart,
+        end: input.selectionEnd,
+      };
+    };
+    button._dltUtilBraceKnm = true;
+    button.addEventListener("mousedown", (event) => {
+      // 知名欄の選択状態を保ったままクリックする。
+      event.preventDefault();
+    });
+    button.addEventListener("pointerdown", remember, true);
+    button.addEventListener("touchstart", remember, {
+      capture: true,
+      passive: true,
+    });
+    button.addEventListener("click", (event) => {
+      if (Date.now() - (button._dltUtilTouchHandledAt || 0) < 800) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        return;
+      }
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      const parent = button.parentElement;
+      const input = parent && parent.querySelector(":scope > input.knm");
+      if (!input) return;
+      remember_dln_selection(input);
+      toggle_brace_selection(input);
+    });
+    button.addEventListener(
+      "touchstart",
+      (event) => {
+        event.preventDefault();
+        const parent = button.parentElement;
+        const input = parent && parent.querySelector(":scope > input.knm");
+        if (!input) return;
+        remember_dln_selection(input);
+        toggle_brace_selection(input);
+        button._dltUtilTouchHandledAt = Date.now();
+      },
+      { capture: true, passive: false }
+    );
+
+    return button;
+  }
+
+  function sync_brace_knm_buttons() {
+    if (!enabled || !enabled_knm) {
+      remove_brace_knm_buttons();
+      remove_brace_knm_style();
+      return;
+    }
+
+    ensure_brace_knm_style();
+    const targets = document.querySelectorAll(
+      "#drw .ikon input.knm, .ikon.ed input.knm"
+    );
+    targets.forEach((input) => {
+      if (!(input instanceof HTMLInputElement)) return;
+      remember_dln_selection(input);
+      const parent = input.parentElement;
+      if (!parent) return;
+      parent.style.position = "relative";
+      if (parent.querySelector(":scope > .dlt-util-brace-knm")) return;
+      parent.appendChild(create_brace_knm_button());
+    });
+
+    document.querySelectorAll(".dlt-util-brace-knm").forEach((button) => {
+      const parent = button.parentElement;
+      const input =
+        parent && parent.querySelector(":scope > input.knm");
+      if (!input || (!parent.closest("#drw") && !parent.classList.contains("ed"))) {
+        button.remove();
+      }
+    });
+  }
+
   function handle_brace_tab_key(event) {
     if (!enabled) return;
     if (
@@ -2791,17 +3025,33 @@
     ) {
       return;
     }
-    const textarea = event.target;
-    if (!(textarea instanceof HTMLTextAreaElement)) return;
-    if (!textarea.matches("textarea.src") || !textarea.closest(".dln")) {
+    const field = event.target;
+    if (
+      !(field instanceof HTMLTextAreaElement) &&
+      !(field instanceof HTMLInputElement)
+    ) {
       return;
     }
-    if (textarea.readOnly || textarea.disabled) return;
-    if (textarea.selectionStart === textarea.selectionEnd) return;
+    if (field instanceof HTMLInputElement) {
+      if (
+        !enabled_knm ||
+        !field.matches("input.knm") ||
+        !field.closest("#drw .ikon, .ikon.ed")
+      ) {
+        return;
+      }
+    } else if (
+      !field.matches("textarea.src") ||
+      !field.closest(".dln")
+    ) {
+      return;
+    }
+    if (field.readOnly || field.disabled) return;
+    if (field.selectionStart === field.selectionEnd) return;
     event.preventDefault();
     event.stopPropagation();
     event.stopImmediatePropagation();
-    toggle_brace_selection(textarea);
+    toggle_brace_selection(field);
   }
 
   function ensure_draw_ball_style() {

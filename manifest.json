@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Delite Util",
-  "version": "1.60.2",
-  "description": "デライトの描写内の輪括の自動引き入れと、Webページを輪郭として扱うページシェアを行う拡張機能です。",
+  "version": "1.61.0",
+  "description": "デライトの知名・描写内の輪括の自動引き入れと、Webページを輪郭として扱うページシェアを行う拡張機能です。",
   "permissions": ["storage", "activeTab", "scripting"],
   "host_permissions": ["http://*/*", "https://*/*"],
   "background": {

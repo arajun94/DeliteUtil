@@ -1866,19 +1866,13 @@
     try {
       const pageKno = await ensurePageOutline();
       const ego = state.session && state.session.ego;
-      let count = 0;
       for (const raw of list) {
         const kno = normalizeKno(raw, ego);
         if (!kno) continue;
         await linkRelation(direction, kno, pageKno);
-        count += 1;
       }
       set_busy(false);
       open_field(direction, true);
-      set_status_direction(
-        direction,
-        `${direction_label(direction)}に引き入れました: ${count}件`
-      );
     } catch (error) {
       set_busy(false);
       open_field(direction, true);
@@ -2446,6 +2440,29 @@
     render();
   }
 
+  function open_delite_field_search(direction, name, parentKno) {
+    const parent = parentKno || state.pageKno;
+    const label = String(name || "").trim();
+    if (!parent || !label) return false;
+    const view = direction === "fg" ? "bg" : "fg";
+    const url = `${DLT_ORIGIN}/?kw=${encodeURIComponent(
+      label
+    )}&${view}=${encodeURIComponent(parent)}`;
+    try {
+      const link = document.createElement("a");
+      link.href = url;
+      link.target = "_blank";
+      link.rel = "noopener";
+      link.style.display = "none";
+      (document.body || document.documentElement).appendChild(link);
+      link.click();
+      link.remove();
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+
   function setup_bar(direction, container, sgn, input, cnt) {
     const bar = container.closest(".po-bar") || container;
     const els = {
@@ -2791,6 +2808,35 @@
     const value = String(raw || els.input.value || "").trim();
     if (!value) return;
 
+    const ego = state.session && state.session.ego;
+    const direct = normalizeKno(value, ego);
+    if (!direct && !settings.link_field) {
+      const name = stripSingleLink(value);
+      if (name) {
+        set_busy(true);
+        try {
+          // ページ輪郭がまだ無い場合は、サイトの現在の輪郭に相当する
+          // ページ輪郭を作ってから、公式UIと同じ検索・新規描出画面を開く。
+          const pageKno = await ensurePageOutline();
+          set_busy(false);
+          if (open_delite_field_search(direction, name, pageKno)) {
+            els.input.value = "";
+            close_field(direction, true);
+            return;
+          }
+        } catch (error) {
+          set_busy(false);
+          open_field(direction, true);
+          set_status_direction(
+            direction,
+            error && error.message ? error.message : String(error),
+            true
+          );
+          return;
+        }
+      }
+    }
+
     set_busy(true);
     try {
       const pageKno = await ensurePageOutline();
@@ -2799,12 +2845,6 @@
       els.input.value = "";
       set_busy(false);
       open_field(direction, true);
-      set_status_direction(
-        direction,
-        `${direction_label(direction)}に引き入れました: ${
-          target.name || target.kno
-        }`
-      );
     } catch (error) {
       set_busy(false);
       open_field(direction, true);
@@ -2828,10 +2868,6 @@
       await linkRelation(direction, target.kno, pageKno);
       set_busy(false);
       open_field(direction, true);
-      set_status_direction(
-        direction,
-        `${direction_label(direction)}に引き入れました: ${target.kno}`
-      );
     } catch (error) {
       set_busy(false);
       open_field(direction, true);
@@ -2865,10 +2901,6 @@
       await refreshRelations();
       set_busy(false);
       hide_mini();
-      set_status_direction(
-        direction,
-        `${direction_label(direction)}から引き外しました`
-      );
     } catch (error) {
       set_busy(false);
       set_status_direction(
@@ -3176,12 +3208,6 @@
       try {
         await linkRelation(direction, item.kno, state.pageKno);
         set_busy(false);
-        set_status_direction(
-          direction,
-          `${direction_label(direction)}に引き入れました: ${
-            item.name || item.kno
-          }`
-        );
       } catch (error) {
         set_busy(false);
         set_status_direction(
@@ -3651,12 +3677,6 @@
       }
       set_custom_busy(panel, false);
       await reload_custom_hover(panel, parentItem, direction);
-      set_custom_status(
-        panel,
-        `${direction_label(direction)}に引き入れました: ${
-          target.name || target.kno
-        }`
-      );
     } catch (error) {
       set_custom_busy(panel, false);
       set_custom_status(
@@ -3683,10 +3703,6 @@
       }
       set_custom_busy(panel, false);
       await reload_custom_hover(panel, parentItem);
-      set_custom_status(
-        panel,
-        `${direction_label(direction)}に引き入れました: ${target.kno}`
-      );
     } catch (error) {
       set_custom_busy(panel, false);
       set_custom_status(
@@ -3714,10 +3730,6 @@
       }
       set_custom_busy(panel, false);
       await reload_custom_hover(panel, parentItem);
-      set_custom_status(
-        panel,
-        `${direction_label(direction)}から引き外しました`
-      );
     } catch (error) {
       set_custom_busy(panel, false);
       set_custom_status(
@@ -4446,12 +4458,6 @@
       state.drawBallCache.clear();
       set_draw_ball_busy(layer, false);
       await reload_draw_ball(layer, item);
-      set_draw_ball_status(
-        layer,
-        `${zone === "fg" ? "前景" : "後景"}に引き入れました: ${
-          target.kno
-        }`
-      );
     } catch (error) {
       set_draw_ball_busy(layer, false);
       set_draw_ball_status(
@@ -4466,6 +4472,29 @@
     if (state.customHoverBusy || !settings.enabled) return;
     const value = String(raw || "").trim();
     if (!value) return;
+
+    const direct = normalizeKno(
+      value,
+      state.session && state.session.ego
+    );
+    if (!direct && !settings.link_field) {
+      const name = stripSingleLink(value);
+      if (open_delite_field_search(zone, name, item.kno)) {
+        const input = Array.from(
+          layer.querySelectorAll("input.drg_in")
+        ).find(
+          (one) => (one.closest(".bg") ? "bg" : "fg") === zone
+        );
+        if (input) {
+          input.value = "";
+          input.style.display = "none";
+          input.classList.remove("shw", "lck");
+          input.blur();
+        }
+        return;
+      }
+    }
+
     set_draw_ball_busy(layer, true);
     set_draw_ball_status(layer, "");
     try {
@@ -4483,12 +4512,6 @@
       state.drawBallCache.clear();
       set_draw_ball_busy(layer, false);
       await reload_draw_ball(layer, item);
-      set_draw_ball_status(
-        layer,
-        `${zone === "fg" ? "前景" : "後景"}に引き入れました: ${
-          target.name || target.kno
-        }`
-      );
     } catch (error) {
       set_draw_ball_busy(layer, false);
       set_draw_ball_status(
