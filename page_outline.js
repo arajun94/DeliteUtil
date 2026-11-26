@@ -2463,6 +2463,55 @@
     }
   }
 
+  function open_delite_outline_edit(kno) {
+    const target = normalizeKno(kno, state.session && state.session.ego);
+    if (!target) return false;
+    const url = `${DLT_ORIGIN}/${knoToPath(
+      target
+    )}#dlt-util-edit=${encodeURIComponent(target)}`;
+    try {
+      const link = document.createElement("a");
+      link.href = url;
+      link.target = "_blank";
+      link.rel = "noopener";
+      link.style.display = "none";
+      (document.body || document.documentElement).appendChild(link);
+      link.click();
+      link.remove();
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  function wire_draw_ball_edit(layer) {
+    layer
+      .querySelectorAll("article.mg.oln[data-kno] > .etc button.ed")
+      .forEach((button) => {
+        if (button.dataset.poEditBound) return;
+        button.dataset.poEditBound = "1";
+        button.addEventListener(
+          "click",
+          (event) => {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            const article = button.closest(
+              "article.mg.oln[data-kno]"
+            );
+            const kno = normalizeKno(
+              article && article.getAttribute("data-kno"),
+              state.session && state.session.ego
+            );
+            if (!kno) return;
+            if (open_delite_outline_edit(kno)) {
+              close_draw_ball_from(layer._poDepth || 0, true);
+            }
+          },
+          true
+        );
+      });
+  }
+
   function setup_bar(direction, container, sgn, input, cnt) {
     const bar = container.closest(".po-bar") || container;
     const els = {
@@ -4426,6 +4475,7 @@
     layer.innerHTML = markup;
     hydrate_draw_ball_icons(layer);
     bind_draw_ball_copy(layer);
+    wire_draw_ball_edit(layer);
     wire_draw_ball_fields(layer, item);
     wire_draw_ball_chips(layer, item, layer._poDepth || 0);
     wire_draw_ball_description_links(
@@ -4677,6 +4727,7 @@
       layer.innerHTML = markup;
       hydrate_draw_ball_icons(layer);
       bind_draw_ball_copy(layer);
+      wire_draw_ball_edit(layer);
       wire_draw_ball_fields(layer, item);
       wire_draw_ball_chips(layer, item, depth);
       wire_draw_ball_description_links(layer, item, depth);

@@ -18,11 +18,17 @@
   const FIELD_HOVER_FOCUS_STORAGE_KEY = "dlt_util_field_hover_focus";
   const PREVENT_SELF_STORAGE_KEY = "dlt_util_prevent_self";
   const DEFAULT_ENABLED = true;
+  const OUTLINE_EDIT_HASH_PREFIX = "#dlt-util-edit=";
 
   // 知名にこの名前を入れると、知名・描写とも空の輪郭として描出する。
   // デライト本体は両方空の投稿をUIでブロックするため、特殊名をトリガーにする。
   const NAMELESS_MARKER = "無名無描写";
   const NAMELESS_EDIT_MARKER = "\u200b";
+
+  // ページ輪郭の吹き描きから「描き直す」を開いたとき、このタブで
+  // 対象の輪郭の公式編集画面を開く。ハッシュはページ側のスクリプトが
+  // URL を書き換える前に読み取り、履歴から取り除く。
+  const pending_outline_edit_kno = read_pending_outline_edit_kno();
 
   // 何らかの知番（EGO のみ・相対を含む）を含む輪符かどうか。
   // 描写内の知番付き輪括はデライト本体が処理するため、拡張機能では扱わない。
@@ -289,6 +295,89 @@
     snapshot_edit_articles();
   }
 
+  function read_pending_outline_edit_kno() {
+    const hash = location.hash || "";
+    if (!hash.startsWith(OUTLINE_EDIT_HASH_PREFIX)) return null;
+    const raw = hash.slice(OUTLINE_EDIT_HASH_PREFIX.length);
+    let value = raw;
+    try {
+      value = decodeURIComponent(raw);
+    } catch (error) {
+      // デコードできない場合はそのまま使う
+    }
+    const kno = normalize_kno(value);
+    try {
+      history.replaceState(null, "", location.pathname + location.search);
+    } catch (error) {
+      // 履歴を書き換えられなくても編集画面は開く
+    }
+    return kno;
+  }
+
+  function find_article_by_kno(kno) {
+    if (!kno) return null;
+    return (
+      Array.from(
+        document.querySelectorAll("article.mg.oln[data-kno]")
+      ).find((article) => {
+        const raw = article.getAttribute("data-kno") || "";
+        return normalize_kno(raw) === kno;
+      }) || null
+    );
+  }
+
+  function start_pending_outline_edit() {
+    if (!pending_outline_edit_kno) return;
+    let attempts = 0;
+    let click_attempts = 0;
+    const tick = () => {
+      const article = find_article_by_kno(pending_outline_edit_kno);
+      if (!article) {
+        attempts += 1;
+        if (attempts < 200) setTimeout(tick, 100);
+        return;
+      }
+
+      // 公式クライアントのクリック処理は DOM の後から取り付くため、
+      // 編集欄が開くまでボタンのクリックを繰り返す。
+      if (article.querySelector(".ikon.ed input.knm")) return;
+      const button = article.querySelector(
+        ":scope > .etc button.ed"
+      );
+      if (button && click_attempts < 100) {
+        click_attempts += 1;
+        try {
+          button.click();
+        } catch (error) {
+          console.warn(
+            "[Delite Util] 描き直し画面を開けませんでした",
+            error
+          );
+          return;
+        }
+        setTimeout(tick, 150);
+        return;
+      }
+      if (click_attempts >= 100) {
+        console.warn(
+          "[Delite Util] 描き直すボタンを押せませんでした",
+          pending_outline_edit_kno
+        );
+        return;
+      }
+      attempts += 1;
+      if (attempts < 200) {
+        setTimeout(tick, 100);
+      } else {
+        console.warn(
+          "[Delite Util] 描き直すボタンが見つかりませんでした",
+          pending_outline_edit_kno
+        );
+      }
+    };
+    tick();
+  }
+
   // popup / bridge.js からの状態通知
   window.addEventListener("message", (event) => {
     if (event.source !== window) return;
@@ -317,6 +406,7 @@
   start_official_draw_form_patch();
   start_official_mini_patch();
   start_knest_relations_patch();
+  start_pending_outline_edit();
 
   const XHRProto = XMLHttpRequest.prototype;
   const originalOpen = XHRProto.open;
