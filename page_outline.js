@@ -2481,6 +2481,7 @@
       observer.observe(input);
     }
     areButton.addEventListener("mouseleave", (event) => {
+      if (is_touch_mode()) return;
       if (!settings.field_hover_focus || state.busy) return;
       const related = event.relatedTarget;
       if (related instanceof Node && input.contains(related)) return;
@@ -2490,6 +2491,7 @@
     });
 
     sgn.addEventListener("mouseenter", () => {
+      if (is_touch_mode()) return;
       if (!HOVER_CAPABLE || state.busy) return;
       open_field(direction, false);
     });
@@ -2513,6 +2515,7 @@
     });
 
     input.addEventListener("mouseenter", () => {
+      if (is_touch_mode()) return;
       if (state.busy) return;
       if (!state.fieldOpen[direction]) {
         open_field(direction, false);
@@ -2525,6 +2528,7 @@
       }
     });
     input.addEventListener("mouseleave", (event) => {
+      if (is_touch_mode()) return;
       if (!settings.field_hover_focus || state.busy) return;
       const related = event.relatedTarget;
       if (
@@ -2539,6 +2543,7 @@
       }
     });
     sgn.addEventListener("mouseleave", (event) => {
+      if (is_touch_mode()) return;
       if (!settings.field_hover_focus || state.busy) return;
       const related = event.relatedTarget;
       if (
@@ -4291,7 +4296,21 @@
         }
       };
       if (sgn) {
-        sgn.addEventListener("mouseenter", show);
+        sgn.addEventListener("mouseenter", () => {
+          if (is_touch_mode()) return;
+          show();
+        });
+        // スマホでは公式UIと同じく、リンクアイコンの1回目のタップで
+        // 隣の引き入れ欄を開く。表示済みなら通常のリンク移動に任せる。
+        sgn.addEventListener("click", (event) => {
+          if (!is_touch_mode()) return;
+          const shown = getComputedStyle(input).display !== "none";
+          if (shown) return;
+          event.preventDefault();
+          event.stopPropagation();
+          input.classList.add("lck");
+          show();
+        });
       }
       if (typeof ResizeObserver !== "undefined") {
         const observer = new ResizeObserver(update_are);
