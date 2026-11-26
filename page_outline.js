@@ -85,6 +85,13 @@
     copyTipTimer: null,
     linkStatusEl: null,
     linkStatusTimer: null,
+    touchMoved: false,
+    touchStartX: 0,
+    touchStartY: 0,
+    touchPending: null,
+    lastTouchScrollAt: 0,
+    lastTouchOpenAt: 0,
+    lastTouchOpenEl: null,
   };
 
   // ---------------------------------------------------------------------
@@ -1581,6 +1588,14 @@
   const HOVER_CAPABLE = window.matchMedia(
     "(hover: hover) and (pointer: fine)"
   ).matches;
+  const TOUCH_MODE =
+    !HOVER_CAPABLE ||
+    (navigator.maxTouchPoints > 0 &&
+      window.matchMedia("(pointer: coarse)").matches);
+
+  function is_touch_mode() {
+    return TOUCH_MODE;
+  }
 
   function icon_svg(id, viewBox = "0 0 32 32") {
     const svg = document.createElementNS(
@@ -1942,9 +1957,335 @@
       schedule_mini(chip, item, direction, event.clientX);
     });
     chip.addEventListener("mouseleave", () => {
+      if (is_touch_mode()) return;
       schedule_mini_hide();
     });
     return chip;
+  }
+
+  function touch_event_element(event) {
+    const path =
+      typeof event.composedPath === "function"
+        ? event.composedPath()
+        : [];
+    for (const node of path) {
+      if (node instanceof Element) return node;
+    }
+    return event.target instanceof Element ? event.target : null;
+  }
+
+  function event_in_host(event) {
+    const path =
+      typeof event.composedPath === "function"
+        ? event.composedPath()
+        : [];
+    return path.includes(state.host) || path.includes(state.shadow);
+  }
+
+  function find_touch_hover_target(target) {
+    if (!(target instanceof Element)) return null;
+    const chip = target.closest(".oln.ikon[data-kno]");
+    if (chip && !chip.closest(".bln.mini")) {
+      const layer = chip.closest(".po-draw-ball");
+      const bar = chip.closest(".po-bar");
+      if (!layer && !bar) return null;
+      const knm = chip.querySelector(".knm");
+      const item = {
+        kno: chip.dataset.kno,
+        name: (
+          (knm && (knm.getAttribute("data-src") || knm.textContent)) ||
+          chip.dataset.name ||
+          "あれ"
+        ).trim() || "あれ",
+      };
+      const direction = chip.closest(".bg") ? "bg" : "fg";
+      if (layer) {
+        const record = state.drawBallLayers.find(
+          (one) => one.layer === layer
+        );
+        if (!record) return null;
+        return {
+          type: "chip",
+          el: chip,
+          chip,
+          item,
+          direction,
+          depth: record.depth + 1,
+          parentItem: record.item,
+        };
+      }
+      return {
+        type: "chip",
+        el: chip,
+        chip,
+        item,
+        direction,
+        depth: 0,
+        parentItem: null,
+      };
+    }
+    const link = target.closest(".po-draw-ball .dln a");
+    if (link) {
+      if (typeof link._poOpenHover !== "function") return null;
+      const layer = link.closest(".po-draw-ball");
+      const record = state.drawBallLayers.find(
+        (one) => one.layer === layer
+      );
+      if (!record) return null;
+      return {
+        type: "link",
+        el: link,
+        link,
+        depth: record.depth + 1,
+        parentItem: record.item,
+      };
+    }
+    return null;
+  }
+
+  function is_touch_hover_open(hover) {
+    if (!hover) return false;
+    if (hover.type === "chip") {
+      if (
+        state.drawBallLayers.some(
+          (record) => record.chip === hover.chip
+        )
+      ) {
+        return true;
+      }
+      return !!(
+        state.els.mini &&
+        state.els.mini.dataset.kno === hover.item.kno
+      );
+    }
+    if (hover.type === "link") {
+      return state.drawBallLayers.some(
+        (record) => record.chip === hover.link
+      );
+    }
+    return false;
+  }
+
+  function touch_hover_destination(hover) {
+    if (!hover) return null;
+    if (hover.type === "chip") {
+      const link = hover.chip.querySelector(
+        "a.knm[href], a[href]"
+      );
+      return link ? link.getAttribute("href") : null;
+    }
+    return hover.link.getAttribute("href");
+  }
+
+  function touch_is_chip_knob(hover, target) {
+    if (!hover || hover.type !== "chip" || !target) return false;
+    const knob = target.closest(".knob");
+    return !!(knob && hover.chip.contains(knob));
+  }
+
+  function is_interactive_touch_target(target) {
+    if (!(target instanceof Element)) return false;
+    if (
+      target.closest(
+        "input, textarea, button, select, label, [contenteditable='true']"
+      )
+    ) {
+      return true;
+    }
+    const anchor = target.closest("a[href]");
+    if (anchor && !find_touch_hover_target(anchor)) return true;
+    return false;
+  }
+
+  function cancel_pending_description_hovers() {
+    if (!state.shadow) return;
+    state.shadow
+      .querySelectorAll(".po-draw-ball .dln a")
+      .forEach((link) => {
+        if (typeof link._poCancelHover === "function") {
+          link._poCancelHover();
+        }
+      });
+  }
+
+  function open_touch_hover(hover, touchX) {
+    if (!hover) return;
+    cancel_pending_description_hovers();
+    if (hover.type === "chip") {
+      if (settings.hover) {
+        show_draw_ball(
+          hover.chip,
+          hover.item,
+          hover.direction,
+          hover.parentItem ? hover.parentItem.kno : state.pageKno,
+          hover.depth,
+          null,
+          false
+        );
+      } else {
+        state.previewMouseX = Number.isFinite(touchX)
+          ? touchX
+          : null;
+        show_mini(hover.chip, hover.item, hover.direction);
+      }
+      return;
+    }
+    if (
+      hover.type === "link" &&
+      typeof hover.link._poOpenHover === "function"
+    ) {
+      hover.link._poOpenHover(true);
+    }
+  }
+
+  function handle_touch_start(event) {
+    if (!state.visible || !is_touch_mode()) return;
+    const touch = event.touches && event.touches[0];
+    if (!touch) return;
+    state.touchMoved = false;
+    state.touchStartX = touch.clientX;
+    state.touchStartY = touch.clientY;
+    state.touchPending = null;
+    if (state.previewHideTimer) {
+      clearTimeout(state.previewHideTimer);
+      state.previewHideTimer = null;
+    }
+    clear_draw_ball_child_hides(0);
+    const target = touch_event_element(event);
+    if (!target || !event_in_host(event)) return;
+    const hover = find_touch_hover_target(target);
+    if (hover) state.touchPending = hover;
+  }
+
+  function handle_touch_move(event) {
+    if (!state.visible || !is_touch_mode()) return;
+    const touch = event.touches && event.touches[0];
+    if (!touch) return;
+    if (
+      Math.abs(touch.clientX - state.touchStartX) > 10 ||
+      Math.abs(touch.clientY - state.touchStartY) > 10
+    ) {
+      state.touchMoved = true;
+      state.touchPending = null;
+      state.lastTouchScrollAt = Date.now();
+    }
+  }
+
+  function handle_touch_end(event) {
+    if (!state.visible || !is_touch_mode()) return;
+    const moved = state.touchMoved;
+    state.touchMoved = false;
+    const pending = state.touchPending;
+    state.touchPending = null;
+    const target = touch_event_element(event);
+    const inside = event_in_host(event);
+
+    if (moved) {
+      state.lastTouchScrollAt = Date.now();
+      return;
+    }
+
+    if (!inside) {
+      cancel_pending_description_hovers();
+      if (state.els.mini || state.drawBallLayers.length) {
+        hide_mini();
+        hide_custom_hover();
+      }
+      for (const direction of ["fg", "bg"]) {
+        close_field(direction, false);
+      }
+      return;
+    }
+
+    if (pending) {
+      if (pending.type === "link" && pending.link._poStatusShown) {
+        const dest = touch_hover_destination(pending);
+        if (dest) {
+          event.preventDefault();
+          event.stopPropagation();
+          state.lastTouchOpenAt = 0;
+          state.lastTouchOpenEl = null;
+          location.assign(dest);
+          return;
+        }
+      }
+      if (is_touch_hover_open(pending)) {
+        if (touch_is_chip_knob(pending, target)) {
+          // 2回目の { } タップは、そのままクリック処理でコピーする。
+          state.lastTouchOpenAt = 0;
+          state.lastTouchOpenEl = null;
+          return;
+        }
+        const dest = touch_hover_destination(pending);
+        if (dest) {
+          event.preventDefault();
+          event.stopPropagation();
+          state.lastTouchOpenAt = 0;
+          state.lastTouchOpenEl = null;
+          location.assign(dest);
+          return;
+        }
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      state.lastTouchOpenAt = Date.now();
+      state.lastTouchOpenEl = pending.el;
+      const touch =
+        event.changedTouches && event.changedTouches[0];
+      open_touch_hover(pending, touch ? touch.clientX : null);
+      return;
+    }
+
+    if (is_interactive_touch_target(target)) return;
+
+    const panel = target && target.closest(".po-draw-ball");
+    if (panel) {
+      const record = state.drawBallLayers.find(
+        (one) => one.layer === panel
+      );
+      if (record) close_draw_ball_from(record.depth + 1, true);
+      return;
+    }
+    if (target && target.closest(".po-mini-wrap")) return;
+
+    // 吹き描きの外側（バーや余白、ホスト自体）をタップしたら閉じる。
+    cancel_pending_description_hovers();
+    if (state.els.mini || state.drawBallLayers.length) {
+      hide_mini();
+      hide_custom_hover();
+    }
+    for (const direction of ["fg", "bg"]) {
+      close_field(direction, false);
+    }
+  }
+
+  function handle_touch_cancel() {
+    state.touchMoved = false;
+    state.touchPending = null;
+  }
+
+  function handle_touch_click(event) {
+    if (!state.visible || !is_touch_mode()) return;
+    if (Date.now() - state.lastTouchScrollAt < 600) return;
+    const target = touch_event_element(event);
+    if (!target) return;
+    if (!event_in_host(event)) {
+      if (state.els.mini || state.drawBallLayers.length) {
+        hide_mini();
+        hide_custom_hover();
+      }
+      return;
+    }
+    if (
+      Date.now() - state.lastTouchOpenAt < 500 &&
+      state.lastTouchOpenEl &&
+      (state.lastTouchOpenEl === target ||
+        state.lastTouchOpenEl.contains(target))
+    ) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
   }
 
   function create_overlay() {
@@ -2038,6 +2379,12 @@
       "pointerdown",
       (event) => {
         if (!state.visible) return;
+        if (
+          event.pointerType === "touch" ||
+          event.pointerType === "pen"
+        ) {
+          return;
+        }
         const path =
           typeof event.composedPath === "function"
             ? event.composedPath()
@@ -2051,6 +2398,23 @@
       },
       true
     );
+    document.addEventListener("touchstart", handle_touch_start, {
+      capture: true,
+      passive: true,
+    });
+    document.addEventListener("touchmove", handle_touch_move, {
+      capture: true,
+      passive: true,
+    });
+    document.addEventListener("touchend", handle_touch_end, {
+      capture: true,
+      passive: false,
+    });
+    document.addEventListener("touchcancel", handle_touch_cancel, {
+      capture: true,
+      passive: true,
+    });
+    document.addEventListener("click", handle_touch_click, true);
     document.addEventListener(
       "dragend",
       () => {
@@ -2489,7 +2853,8 @@
   // Official mini hover.
 
   function schedule_mini(target, item, direction, mouseX) {
-    if (!state.visible || state.dragging || !item || !item.kno) return;
+    if (!state.visible || state.dragging || is_touch_mode()) return;
+    if (!item || !item.kno) return;
     if (state.previewTimer) clearTimeout(state.previewTimer);
     if (state.previewHideTimer) {
       clearTimeout(state.previewHideTimer);
@@ -2611,6 +2976,7 @@
     state.customHover = top.layer;
     state.previewKno = top.item.kno;
     if (
+      !is_touch_mode() &&
       !state.drawBallLayers.some((record) =>
         record.layer.matches(":hover")
       )
@@ -2857,6 +3223,7 @@
       }
     });
     wrap.addEventListener("mouseleave", () => {
+      if (is_touch_mode()) return;
       schedule_mini_hide();
     });
 
@@ -3356,6 +3723,7 @@
       }
     });
     panel.addEventListener("mouseleave", () => {
+      if (is_touch_mode()) return;
       schedule_mini_hide();
     });
     panel.addEventListener("keydown", (event) => {
@@ -3572,7 +3940,7 @@
       let openTimer = null;
       chip.addEventListener("mouseenter", (event) => {
         event.stopPropagation();
-        if (state.dragging) return;
+        if (state.dragging || is_touch_mode()) return;
         cancel_draw_ball_child_hides_up_to(depth + 1);
         load_draw_ball_markup(
           { kno, name },
@@ -3599,6 +3967,7 @@
         }, 400);
       });
       chip.addEventListener("mouseleave", () => {
+        if (is_touch_mode()) return;
         if (openTimer) {
           clearTimeout(openTimer);
           openTimer = null;
@@ -3691,15 +4060,21 @@
         let hoverToken = null;
         let openTimer = null;
 
-        const show = (targetKno) => {
-          if (!targetKno) return;
-          if (
-            !state.visible ||
-            !link.isConnected ||
-            !link.matches(":hover")
-          ) {
-            return;
+        const cancel_pending = () => {
+          link._poDescHoverToken = null;
+          if (openTimer) {
+            clearTimeout(openTimer);
+            openTimer = null;
           }
+          link._poDescOpenTimer = null;
+        };
+        link._poCancelHover = cancel_pending;
+
+        const show = (targetKno, fromTouch = false) => {
+          if (!targetKno) return;
+          if (!state.visible || !link.isConnected) return;
+          if (!fromTouch && !link.matches(":hover")) return;
+          link._poStatusShown = false;
           show_draw_ball(
             link,
             { kno: targetKno, name },
@@ -3711,9 +4086,7 @@
           );
         };
 
-        link.addEventListener("mouseenter", (event) => {
-          event.stopPropagation();
-          if (state.dragging) return;
+        const open_hover = (fromTouch = false) => {
           cancel_draw_ball_child_hides_up_to(depth + 1);
           if (knownKno) {
             load_draw_ball_markup(
@@ -3722,11 +4095,16 @@
               knownKno,
               true
             ).catch(() => {});
+            if (fromTouch) {
+              show(knownKno, true);
+              return;
+            }
             if (openTimer) clearTimeout(openTimer);
             openTimer = setTimeout(() => {
               openTimer = null;
               show(knownKno);
             }, 400);
+            link._poDescOpenTimer = openTimer;
             return;
           }
           const started = Date.now();
@@ -3749,15 +4127,16 @@
             } catch (error) {
               // 検索できない場合はHTML検索へ進む
             }
+            if (link._poDescHoverToken !== token) return;
             if (ambiguous) {
-              if (link._poDescHoverToken !== token) return;
               if (
                 !state.visible ||
                 !link.isConnected ||
-                !link.matches(":hover")
+                (!fromTouch && !link.matches(":hover"))
               ) {
                 return;
               }
+              link._poStatusShown = true;
               show_link_status(link, "複数描出あり");
               return;
             }
@@ -3777,6 +4156,10 @@
                 true
               ).catch(() => {});
             }
+            if (fromTouch) {
+              show(targetKno, true);
+              return;
+            }
             const remaining = Math.max(
               0,
               400 - (Date.now() - started)
@@ -3788,17 +4171,22 @@
                 if (link._poDescHoverToken !== token) return;
                 show(targetKno);
               }, remaining);
+              link._poDescOpenTimer = openTimer;
             } else {
               show(targetKno);
             }
           })();
+        };
+        link._poOpenHover = open_hover;
+
+        link.addEventListener("mouseenter", (event) => {
+          event.stopPropagation();
+          if (state.dragging || is_touch_mode()) return;
+          open_hover(false);
         });
         link.addEventListener("mouseleave", () => {
-          link._poDescHoverToken = null;
-          if (openTimer) {
-            clearTimeout(openTimer);
-            openTimer = null;
-          }
+          if (is_touch_mode()) return;
+          cancel_pending();
           schedule_draw_ball_child_hide(depth + 1);
         });
       });
@@ -4172,6 +4560,7 @@
       cancel_draw_ball_child_hides_up_to(depth);
     });
     layer.addEventListener("mouseleave", () => {
+      if (is_touch_mode()) return;
       if (depth === 0) {
         schedule_mini_hide();
       } else {
