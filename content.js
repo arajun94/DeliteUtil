@@ -433,6 +433,14 @@
 
     const method = this._dltUtilMethod;
     const url = this._dltUtilUrl || "";
+    const edit_write = parse_dlt_edit_write(url, method, param);
+    if (edit_write) {
+      if (handle_edit_save(this, edit_write.kno, param, body)) {
+        return undefined;
+      }
+      return originalSend.apply(this, arguments);
+    }
+
     if (!is_dlt_pst(url, method, param)) {
       return originalSend.apply(this, arguments);
     }
@@ -620,6 +628,123 @@
     // 公式クライアントの一覧再読み込みが引き入れの反映より先に走ると、
     // 画面に前景リンクが現れないことがあるため、少し待ってから戻る。
     if (links.length > 0) await delay(400);
+  }
+
+  function parse_dlt_edit_write(url, method, param) {
+    if (method !== "POST" && method !== "PUT") return null;
+
+    let parsed;
+    try {
+      parsed = new URL(url, location.href);
+    } catch (error) {
+      return null;
+    }
+    if (parsed.origin !== location.origin) return null;
+    if (parsed.searchParams.get("fmt") !== "HTML") return null;
+    if (
+      !parsed.searchParams.has("knm") &&
+      !parsed.searchParams.has("dln")
+    ) {
+      return null;
+    }
+    if (param.get("ego") === null || param.get("knm") === null) {
+      return null;
+    }
+
+    const match = parsed.pathname.match(
+      /^\/KNo\.([0-9A-Z-]+)\/([0-9A-Z-]+)(?:\/.*)?$/i
+    );
+    if (!match) return null;
+    return {
+      kno: `K#${match[1].toUpperCase()}/${match[2].toUpperCase()}`,
+    };
+  }
+
+  function handle_edit_save(xhr, kno, param, body) {
+    if (!enabled || !enabled_knm) return false;
+    const raw_knm = param.get("knm");
+    if (typeof raw_knm !== "string" || !/[{}]/.test(raw_knm)) {
+      return false;
+    }
+
+    // 知名の変更でも、知名内の輪括を検索・作成して引き入れる。
+    // 描写の自動処理は従来どおり新規描出時だけに限定する。
+    const search_promise = search_knos(param, {
+      knm: true,
+      dln: false,
+    }).catch((error) => {
+      console.warn("[Delite Util] 輪括の検索に失敗しました", error);
+      return [];
+    });
+
+    let originalOnloadend = xhr.onloadend;
+    if (
+      typeof originalOnloadend === "function" &&
+      originalOnloadend._dltUtilWrapper
+    ) {
+      originalOnloadend = originalOnloadend._dltUtilOriginal;
+    }
+
+    const wrapper = function (event) {
+      const finish = (preserve_position = false) => {
+        if (preserve_position) preserve_list_position_after_draw();
+        if (typeof originalOnloadend === "function") {
+          originalOnloadend.call(this, event);
+        }
+      };
+
+      if (this.status < 200 || this.status >= 300) {
+        console.warn(
+          `[Delite Util] 書き直しに失敗したため自動処理を中止しました (HTTP ${this.status})`
+        );
+        finish();
+        return;
+      }
+
+      auto_drg_edit(kno, search_promise)
+        .catch((error) => {
+          console.warn("[Delite Util] 自動処理に失敗しました", error);
+        })
+        .finally(() => finish(true));
+    };
+    wrapper._dltUtilWrapper = true;
+    wrapper._dltUtilOriginal = originalOnloadend;
+    xhr.onloadend = wrapper;
+
+    queue
+      .enqueue(() => {
+        // 送信待ちの間に切り替えられた場合は、その時点の設定で本文を組み立てる
+        if (!enabled || !enabled_knm) {
+          return originalSend.apply(xhr, [body]);
+        }
+        const new_param = new URLSearchParams(param);
+        new_param.set("knm", remove_links(param.get("knm")));
+        return originalSend.apply(xhr, [new_param.toString()]);
+      })
+      .catch((error) => {
+        console.warn("[Delite Util] 送信処理に失敗しました", error);
+      });
+    return true;
+  }
+
+  async function auto_drg_edit(kno, search_promise) {
+    if (!enabled || !enabled_knm || !kno) return;
+    const links = await search_promise;
+    if (!enabled || !enabled_knm) return;
+    await drg_in(kno, links);
+    if (links.length === 0) return;
+
+    // 書き直し画面は知名・描写だけを更新するため、追加した前景が
+    // ページ上の前景チップにも出るよう公式クライアントに同期させる。
+    const delite = get_delite_ae();
+    try {
+      if (delite && delite.DG && typeof delite.DG.sync_g === "function") {
+        delite.DG.sync_g(kno);
+      }
+    } catch (error) {
+      // 同期できなくても関係は反映済み
+    }
+    await delay(400);
   }
 
   async function search_knos(param, options) {
@@ -2910,7 +3035,6 @@
   }
 
   function sync_brace_dln_buttons() {
-    sync_brace_knm_buttons();
     if (!enabled) {
       remove_brace_dln_buttons();
       remove_brace_dln_style();
@@ -2953,157 +3077,6 @@
     });
   }
 
-  function ensure_brace_knm_style() {
-    if (document.getElementById("dlt-util-brace-knm-style")) return;
-    const style = document.createElement("style");
-    style.id = "dlt-util-brace-knm-style";
-    style.textContent = `
-      .dlt-util-brace-knm {
-        position: absolute;
-        top: 50%;
-        right: -18px;
-        width: 24px;
-        height: 24px;
-        padding: 0;
-        border: 0;
-        border-radius: 50%;
-        background: #8ccbbb;
-        color: #000;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        font-family: Consolas, Menlo, Monaco, monospace, sans-serif;
-        font-size: 11px;
-        font-weight: 700;
-        line-height: 1;
-        letter-spacing: -0.08em;
-        cursor: pointer;
-        pointer-events: auto !important;
-        z-index: 13;
-        transform: translateY(-50%);
-      }
-      .dlt-util-brace-knm:hover {
-        background: #90ee90;
-      }
-      .dlt-util-brace-knm:focus-visible {
-        outline: 2px solid #ffefaa;
-        outline-offset: 2px;
-      }
-    `;
-    (document.head || document.documentElement || document).appendChild(
-      style
-    );
-  }
-
-  function remove_brace_knm_style() {
-    const style = document.getElementById("dlt-util-brace-knm-style");
-    if (style) style.remove();
-  }
-
-  function remove_brace_knm_buttons() {
-    document
-      .querySelectorAll(".dlt-util-brace-knm")
-      .forEach((button) => button.remove());
-  }
-
-  function create_brace_knm_button() {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "dlt-util-brace-knm";
-    button.title = "選択範囲を {} で囲む／解除（Tab）";
-    button.setAttribute(
-      "aria-label",
-      "選択範囲を {} で囲む／解除"
-    );
-    button.textContent = "{}";
-    button.style.setProperty("pointer-events", "auto", "important");
-
-    const remember = () => {
-      const parent = button.parentElement;
-      const input = parent && parent.querySelector(":scope > input.knm");
-      if (!input) return;
-      remember_dln_selection(input);
-      input._dltUtilLastSelection = {
-        start: input.selectionStart,
-        end: input.selectionEnd,
-      };
-      input._dltUtilButtonSelection = {
-        start: input.selectionStart,
-        end: input.selectionEnd,
-      };
-    };
-    button._dltUtilBraceKnm = true;
-    button.addEventListener("mousedown", (event) => {
-      // 知名欄の選択状態を保ったままクリックする。
-      event.preventDefault();
-    });
-    button.addEventListener("pointerdown", remember, true);
-    button.addEventListener("touchstart", remember, {
-      capture: true,
-      passive: true,
-    });
-    button.addEventListener("click", (event) => {
-      if (Date.now() - (button._dltUtilTouchHandledAt || 0) < 800) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        return;
-      }
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      const parent = button.parentElement;
-      const input = parent && parent.querySelector(":scope > input.knm");
-      if (!input) return;
-      remember_dln_selection(input);
-      toggle_brace_selection(input);
-    });
-    button.addEventListener(
-      "touchstart",
-      (event) => {
-        event.preventDefault();
-        const parent = button.parentElement;
-        const input = parent && parent.querySelector(":scope > input.knm");
-        if (!input) return;
-        remember_dln_selection(input);
-        toggle_brace_selection(input);
-        button._dltUtilTouchHandledAt = Date.now();
-      },
-      { capture: true, passive: false }
-    );
-
-    return button;
-  }
-
-  function sync_brace_knm_buttons() {
-    if (!enabled || !enabled_knm) {
-      remove_brace_knm_buttons();
-      remove_brace_knm_style();
-      return;
-    }
-
-    ensure_brace_knm_style();
-    const targets = document.querySelectorAll(
-      "#drw .ikon input.knm, .ikon.ed input.knm"
-    );
-    targets.forEach((input) => {
-      if (!(input instanceof HTMLInputElement)) return;
-      remember_dln_selection(input);
-      const parent = input.parentElement;
-      if (!parent) return;
-      parent.style.position = "relative";
-      if (parent.querySelector(":scope > .dlt-util-brace-knm")) return;
-      parent.appendChild(create_brace_knm_button());
-    });
-
-    document.querySelectorAll(".dlt-util-brace-knm").forEach((button) => {
-      const parent = button.parentElement;
-      const input =
-        parent && parent.querySelector(":scope > input.knm");
-      if (!input || (!parent.closest("#drw") && !parent.classList.contains("ed"))) {
-        button.remove();
-      }
-    });
-  }
-
   function handle_brace_tab_key(event) {
     if (!enabled) return;
     if (
@@ -3115,33 +3088,17 @@
     ) {
       return;
     }
-    const field = event.target;
-    if (
-      !(field instanceof HTMLTextAreaElement) &&
-      !(field instanceof HTMLInputElement)
-    ) {
+    const textarea = event.target;
+    if (!(textarea instanceof HTMLTextAreaElement)) return;
+    if (!textarea.matches("textarea.src") || !textarea.closest(".dln")) {
       return;
     }
-    if (field instanceof HTMLInputElement) {
-      if (
-        !enabled_knm ||
-        !field.matches("input.knm") ||
-        !field.closest("#drw .ikon, .ikon.ed")
-      ) {
-        return;
-      }
-    } else if (
-      !field.matches("textarea.src") ||
-      !field.closest(".dln")
-    ) {
-      return;
-    }
-    if (field.readOnly || field.disabled) return;
-    if (field.selectionStart === field.selectionEnd) return;
+    if (textarea.readOnly || textarea.disabled) return;
+    if (textarea.selectionStart === textarea.selectionEnd) return;
     event.preventDefault();
     event.stopPropagation();
     event.stopImmediatePropagation();
-    toggle_brace_selection(field);
+    toggle_brace_selection(textarea);
   }
 
   function ensure_draw_ball_style() {
