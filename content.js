@@ -99,7 +99,6 @@
     }
     enhance_draw_form_ui();
     sync_copy_dln_buttons();
-    sync_brace_dln_buttons();
     sync_draw_form_position();
   }, 500);
   if (typeof enabled_fallback_timer.unref === "function") {
@@ -288,7 +287,6 @@
     sync_draw_form_links();
     sync_are_buttons();
     sync_copy_dln_buttons();
-    sync_brace_dln_buttons();
     sync_draw_form_position();
     strip_nameless_edit_markers();
     mark_invisible_nameless_dlns();
@@ -1470,7 +1468,6 @@
     sync_draw_form_links();
     sync_are_buttons();
     sync_copy_dln_buttons();
-    sync_brace_dln_buttons();
     sync_draw_form_position();
     mark_invisible_nameless_dlns();
 
@@ -1484,8 +1481,7 @@
         sync_draw_form_links();
         sync_are_buttons();
         sync_copy_dln_buttons();
-        sync_brace_dln_buttons();
-            sync_draw_form_position();
+                sync_draw_form_position();
         strip_nameless_edit_markers();
         mark_invisible_nameless_dlns();
         snapshot_edit_articles();
@@ -2818,101 +2814,11 @@
     });
   }
 
-  function ensure_brace_dln_style() {
-    if (document.getElementById("dlt-util-brace-dln-style")) return;
-    const style = document.createElement("style");
-    style.id = "dlt-util-brace-dln-style";
-    style.textContent = `
-      .dlt-util-brace-dln {
-        position: absolute;
-        top: 54px;
-        right: -18px;
-        width: 24px;
-        height: 24px;
-        padding: 0;
-        border: 0;
-        border-radius: 50%;
-        background: #8ccbbb;
-        color: #000;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        font-family: Consolas, Menlo, Monaco, monospace, sans-serif;
-        font-size: 11px;
-        font-weight: 700;
-        line-height: 1;
-        letter-spacing: -0.08em;
-        cursor: pointer;
-        pointer-events: auto !important;
-        z-index: 13;
-      }
-      .dlt-util-brace-dln:hover {
-        background: #90ee90;
-      }
-      .dlt-util-brace-dln:focus-visible {
-        outline: 2px solid #ffefaa;
-        outline-offset: 2px;
-      }
-    `;
-    (document.head || document.documentElement || document).appendChild(
-      style
-    );
-  }
-
-  function remove_brace_dln_style() {
-    const style = document.getElementById("dlt-util-brace-dln-style");
-    if (style) style.remove();
-  }
-
-  function remove_brace_dln_buttons() {
-    document
-      .querySelectorAll(".dlt-util-brace-dln")
-      .forEach((button) => button.remove());
-  }
-
-  function remember_dln_selection(textarea) {
-    if (!textarea || textarea._dltUtilSelectionTracked) return;
-    textarea._dltUtilSelectionTracked = true;
-    const save = () => {
-      textarea._dltUtilLastSelection = {
-        start: textarea.selectionStart,
-        end: textarea.selectionEnd,
-      };
-    };
-    for (const name of [
-      "focus",
-      "blur",
-      "keyup",
-      "mouseup",
-      "touchend",
-      "select",
-      "input",
-    ]) {
-      textarea.addEventListener(name, save);
-    }
-  }
-
   function toggle_brace_selection(textarea) {
     if (!textarea) return;
     const value = textarea.value;
-    const saved = textarea._dltUtilLastSelection;
-    const pinned = textarea._dltUtilButtonSelection;
-    let start;
-    let end;
-    if (document.activeElement === textarea) {
-      start = textarea.selectionStart;
-      end = textarea.selectionEnd;
-    } else if (pinned) {
-      start = pinned.start;
-      end = pinned.end;
-      delete textarea._dltUtilButtonSelection;
-    } else if (saved) {
-      start = saved.start;
-      end = saved.end;
-    } else {
-      start = value.length;
-      end = start;
-    }
+    let start = textarea.selectionStart;
+    let end = textarea.selectionEnd;
     if (!Number.isInteger(start) || start < 0) start = value.length;
     if (!Number.isInteger(end) || end < start) end = start;
     start = Math.min(start, value.length);
@@ -2932,10 +2838,6 @@
           value.slice(0, start) + inner + value.slice(end);
         textarea.focus();
         textarea.setSelectionRange(start, start + inner.length);
-        textarea._dltUtilLastSelection = {
-          start,
-          end: start + inner.length,
-        };
       } else {
         textarea.value =
           value.slice(0, start) +
@@ -2948,133 +2850,15 @@
           start,
           start + selected.length + 2
         );
-        textarea._dltUtilLastSelection = {
-          start,
-          end: start + selected.length + 2,
-        };
       }
     } else {
       textarea.value =
         value.slice(0, start) + "{}" + value.slice(end);
       textarea.focus();
       textarea.setSelectionRange(start + 1, start + 1);
-      textarea._dltUtilLastSelection = {
-        start: start + 1,
-        end: start + 1,
-      };
     }
     textarea.scrollTop = scroll_top;
     textarea.dispatchEvent(new Event("input", { bubbles: true }));
-  }
-
-  function create_brace_dln_button() {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "dlt-util-brace-dln";
-    button.title = "選択範囲を {} で囲む／解除（Tab）";
-    button.setAttribute(
-      "aria-label",
-      "選択範囲を {} で囲む／解除"
-    );
-    button.textContent = "{}";
-    button.style.setProperty("pointer-events", "auto", "important");
-
-    const remember = () => {
-      const dln = button.closest(".dln");
-      const textarea = dln && dln.querySelector("textarea.src");
-      if (!textarea) return;
-      remember_dln_selection(textarea);
-      textarea._dltUtilLastSelection = {
-        start: textarea.selectionStart,
-        end: textarea.selectionEnd,
-      };
-      textarea._dltUtilButtonSelection = {
-        start: textarea.selectionStart,
-        end: textarea.selectionEnd,
-      };
-    };
-    button._dltUtilBraceDln = true;
-    button.addEventListener("mousedown", (event) => {
-      // 描写欄の選択状態を保ったままクリックする。
-      event.preventDefault();
-    });
-    button.addEventListener("pointerdown", remember, true);
-    button.addEventListener("touchstart", remember, {
-      capture: true,
-      passive: true,
-    });
-    button.addEventListener("click", (event) => {
-      if (Date.now() - (button._dltUtilTouchHandledAt || 0) < 800) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        return;
-      }
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      const dln = button.closest(".dln");
-      const textarea = dln && dln.querySelector("textarea.src");
-      if (!textarea) return;
-      remember_dln_selection(textarea);
-      toggle_brace_selection(textarea);
-    });
-    button.addEventListener(
-      "touchstart",
-      (event) => {
-        event.preventDefault();
-        const dln = button.closest(".dln");
-        const textarea = dln && dln.querySelector("textarea.src");
-        if (!textarea) return;
-        remember_dln_selection(textarea);
-        toggle_brace_selection(textarea);
-        button._dltUtilTouchHandledAt = Date.now();
-      },
-      { capture: true, passive: false }
-    );
-
-    return button;
-  }
-
-  function sync_brace_dln_buttons() {
-    if (!enabled) {
-      remove_brace_dln_buttons();
-      remove_brace_dln_style();
-      return;
-    }
-
-    ensure_brace_dln_style();
-    const targets = document.querySelectorAll(".dln.ed, #drw .dln");
-    targets.forEach((dln) => {
-      const textarea = dln.querySelector("textarea.src");
-      if (textarea) remember_dln_selection(textarea);
-      const copy = dln.querySelector(":scope > .dlt-util-copy-dln");
-      const existing = dln.querySelector(":scope > .dlt-util-brace-dln");
-      const top = copy ? "54px" : "26px";
-      if (existing && existing._dltUtilBraceDln) {
-        existing.style.top = top;
-        return;
-      }
-      if (existing) existing.remove();
-      const button = create_brace_dln_button();
-      button.style.top = top;
-      if (copy) {
-        copy.after(button);
-      } else {
-        const cnc = dln.querySelector(":scope > button.cnc");
-        if (cnc) cnc.after(button);
-        else dln.appendChild(button);
-      }
-    });
-
-    document.querySelectorAll(".dlt-util-brace-dln").forEach((button) => {
-      const dln = button.closest(".dln");
-      if (!dln) {
-        button.remove();
-        return;
-      }
-      if (!dln.classList.contains("ed") && !dln.closest("#drw")) {
-        button.remove();
-      }
-    });
   }
 
   function handle_brace_tab_key(event) {
