@@ -2318,9 +2318,9 @@
         hide_mini();
         hide_custom_hover();
       }
-      for (const direction of ["fg", "bg"]) {
-        close_field(direction, false);
-      }
+      // サイトと同じく、欄の外側をタップしても欄は閉じず、
+      // フォーカスだけを外す。
+      blur_fields();
       return;
     }
 
@@ -2376,15 +2376,14 @@
     }
     if (target && target.closest(".po-mini-wrap")) return;
 
-    // 吹き描きの外側（バーや余白、ホスト自体）をタップしたら閉じる。
+    // 吹き描きの外側（バーや余白、ホスト自体）をタップしても、
+    // サイトと同じく欄は閉じず、フォーカスだけを外す。
     cancel_pending_description_hovers();
     if (state.els.mini || state.drawBallLayers.length) {
       hide_mini();
       hide_custom_hover();
     }
-    for (const direction of ["fg", "bg"]) {
-      close_field(direction, false);
-    }
+    blur_fields();
   }
 
   function handle_touch_cancel() {
@@ -2862,6 +2861,14 @@
       apply_focus();
       setTimeout(apply_focus, 0);
       setTimeout(apply_focus, 60);
+    }
+  }
+
+  function blur_fields() {
+    for (const direction of ["fg", "bg"]) {
+      const els = state.els && state.els[direction];
+      if (!els || !state.fieldOpen[direction]) continue;
+      els.input.blur();
     }
   }
 
