@@ -4434,12 +4434,10 @@
     if (!state.visible || !state.pageUrl) return;
     const next = currentPageUrl();
     if (state.pageUrl === next) return;
-    hide_mini();
-    resetPageState();
+    // SPAの画面遷移では、前のページの輪郭表示をそのまま残さない。
     state.drawBallCache.clear();
     state.previewCache.clear();
-    render();
-    ensurePageOutline().catch(() => {});
+    hide_overlay();
   }
 
   function start_page_url_watch() {
