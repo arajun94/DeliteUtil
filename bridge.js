@@ -49,6 +49,7 @@
     prevent_self: true,
     field_hover_focus: true,
   };
+  const DEFAULTS = Object.assign({}, current);
 
   let storage_ready = false;
   let pending_patch = null;
@@ -152,7 +153,11 @@
     const patch = {};
     for (const key of Object.keys(STORAGE_KEYS)) {
       const change = changes[STORAGE_KEYS[key]];
-      if (change) patch[key] = change.newValue !== false;
+      if (!change) continue;
+      patch[key] =
+        typeof change.newValue === "boolean"
+          ? change.newValue
+          : DEFAULTS[key];
     }
     if (Object.keys(patch).length > 0) {
       if (!storage_ready) {

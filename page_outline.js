@@ -15,7 +15,7 @@
     '"Hiragino Kaku Gothic ProN", "Meiryo", sans-serif';
   if (document.getElementById(HOST_ID)) return;
   const KNO_RE =
-    /K#(?:[0-9A-Z]{1,4})?\/[0-9A-Z]{4}(?:-[0-9A-Z]{4})?/i;
+    /K#(?:[0-9A-Z]+(?:-[0-9A-Z]+)*)?\/[0-9A-Z]+(?:-[0-9A-Z]+)*/i;
   const TIMESTAMP = () => String(Date.now());
 
   const SETTING_KEYS = {
@@ -81,6 +81,10 @@
     drawBallCache: new Map(),
     drawBallLayers: [],
     drawBallChildHideTimers: new Map(),
+    relationsRefreshing: false,
+    relationsRefreshPending: false,
+    lastRelationsRefreshAt: 0,
+    pageUrlTimer: null,
     copyTipEl: null,
     copyTipTimer: null,
     linkStatusEl: null,
@@ -97,10 +101,19 @@
   // ---------------------------------------------------------------------
   // Chrome API helpers
 
-  function runtimeMessage(message) {
+  function runtimeMessage(message, timeout_ms = 20000) {
     return new Promise((resolve, reject) => {
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        reject(new Error("デライトの応答がタイムアウトしました"));
+      }, timeout_ms);
       try {
         chrome.runtime.sendMessage(message, (response) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
           const error = chrome.runtime.lastError;
           if (error) {
             reject(new Error(error.message));
@@ -109,7 +122,11 @@
           }
         });
       } catch (error) {
-        reject(error);
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          reject(error);
+        }
       }
     });
   }
@@ -126,16 +143,6 @@
         });
       } catch (error) {
         resolve(Object.assign({}, defaults));
-      }
-    });
-  }
-
-  function storageSet(values) {
-    return new Promise((resolve) => {
-      try {
-        chrome.storage.local.set(values, () => resolve());
-      } catch (error) {
-        resolve();
       }
     });
   }
@@ -159,6 +166,9 @@
     if (!settings.enabled && state.visible) {
       hide_overlay();
     } else if (state.visible) {
+      if (!settings.hover && state.drawBallLayers.length > 0) {
+        close_draw_ball_from(0, true);
+      }
       render();
     }
     return settings;
@@ -199,7 +209,7 @@
 
   function normalizeEgo(raw) {
     if (!raw) return "";
-    const match = String(raw).match(/K#[0-9A-Z]+/i);
+    const match = String(raw).match(/K#[0-9A-Z]+(?:-[0-9A-Z]+)*/i);
     if (!match) return "";
     return "K#" + match[0].slice(2).toUpperCase();
   }
@@ -229,7 +239,7 @@
       const url = new URL(href, DLT_ORIGIN);
       if (url.origin !== DLT_ORIGIN) return null;
       const pathMatch = url.pathname.match(
-        /^\/KNo\.([0-9A-Z]{1,4})\/([0-9A-Z]{4}(?:-[0-9A-Z]{4})?)\/?$/i
+        /^\/KNo\.([0-9A-Z-]+)\/([0-9A-Z-]+)\/?$/i
       );
       if (pathMatch) {
         return `K#${pathMatch[1].toUpperCase()}/${pathMatch[2].toUpperCase()}`;
@@ -237,7 +247,7 @@
       for (const key of ["fg", "bg"]) {
         const value = url.searchParams.get(key) || "";
         const match = value.match(
-          /^KNo\.([0-9A-Z]{1,4})\/([0-9A-Z]{4}(?:-[0-9A-Z]{4})?)/i
+          /^KNo\.([0-9A-Z-]+)\/([0-9A-Z-]+)/i
         );
         if (match) {
           return `K#${match[1].toUpperCase()}/${match[2].toUpperCase()}`;
@@ -254,7 +264,7 @@
     try {
       const url = new URL(href, DLT_ORIGIN);
       const keyword = url.searchParams.get("kw") || "";
-      const match = keyword.match(/K#([0-9A-Z]{1,4})/i);
+      const match = keyword.match(/K#([0-9A-Z]+(?:-[0-9A-Z]+)*)/i);
       if (match) return `K#${match[1].toUpperCase()}`;
     } catch (error) {
       // 解釈できない URL は対象外
@@ -266,8 +276,62 @@
     return (document.title || "").trim().slice(0, 480);
   }
 
+  const TRACKING_QUERY_KEYS = new Set([
+    "fbclid",
+    "gclid",
+    "yclid",
+    "mc_cid",
+    "mc_eid",
+    "utm_campaign",
+    "utm_content",
+    "utm_medium",
+    "utm_source",
+    "utm_term",
+  ]);
+
+  function canonical_page_url(raw) {
+    let url;
+    try {
+      url = new URL(String(raw || location.href), location.href);
+    } catch (error) {
+      return String(raw || "");
+    }
+    url.hash = "";
+    for (const key of Array.from(url.searchParams.keys())) {
+      if (
+        TRACKING_QUERY_KEYS.has(key) ||
+        /^utm_/i.test(key)
+      ) {
+        url.searchParams.delete(key);
+      }
+    }
+    const params = Array.from(url.searchParams.entries()).sort(
+      (a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1])
+    );
+    url.search = "";
+    for (const [key, value] of params) {
+      url.searchParams.append(key, value);
+    }
+    return url.href;
+  }
+
   function currentPageUrl() {
-    return location.href;
+    return canonical_page_url(location.href);
+  }
+
+  function page_url_matches(value, target) {
+    if (!value || !target) return false;
+    let text = String(value);
+    try {
+      text = htmlToText(text);
+    } catch (error) {
+      // そのまま使う
+    }
+    const urls = text.match(/https?:\/\/[^\s<>"']+/gi) || [];
+    if (urls.length > 0) {
+      return urls.some((url) => canonical_page_url(url) === target);
+    }
+    return canonical_page_url(text) === target;
   }
 
   function pageLabel() {
@@ -426,6 +490,70 @@
     };
   }
 
+  function article_timestamp_key(article) {
+    if (!article) return "";
+    const values = Array.from(
+      article.querySelectorAll("time[datetime]")
+    ).map((time) => time.getAttribute("datetime") || "");
+    const meta = article.querySelector(
+      'meta[itemprop*="dateCreated"]'
+    );
+    if (meta) values.push(meta.getAttribute("content") || "");
+    return values.filter(Boolean).sort().pop() || "";
+  }
+
+  function find_created_outline_kno(
+    text,
+    ego,
+    expectedName,
+    requireNameless
+  ) {
+    let data = null;
+    try {
+      data = JSON.parse(text || "{}");
+    } catch (error) {
+      data = null;
+    }
+    if (data && data.kno) {
+      const kno = normalizeKno(data.kno, ego);
+      if (kno && knoOwner(kno) === ego) {
+        if (
+          expectedName == null ||
+          !data.knm ||
+          data.knm === expectedName
+        ) {
+          if (!requireNameless || !data.knm) return kno;
+        }
+      }
+    }
+
+    let doc;
+    try {
+      doc = new DOMParser().parseFromString(
+        String(text || ""),
+        "text/html"
+      );
+    } catch (error) {
+      return null;
+    }
+    let best = null;
+    let bestKey = "";
+    for (const article of doc.querySelectorAll(
+      "article.mg.oln[data-kno]"
+    )) {
+      const item = parseArticle(article, ego);
+      if (!item || knoOwner(item.kno) !== ego) continue;
+      if (requireNameless && !item.nameless) continue;
+      if (expectedName != null && item.name !== expectedName) continue;
+      const key = article_timestamp_key(article);
+      if (!best || key > bestKey) {
+        best = item.kno;
+        bestKey = key;
+      }
+    }
+    return best;
+  }
+
   async function fetchListByKeyword(keyword, page = 1) {
     const pn = page > 1 ? `&pn=${page}` : "";
     const query = `/?kw=%26${encodeURIComponent(
@@ -434,7 +562,12 @@
     const response = await dltFetch(query, {
       headers: { Accept: "text/html" },
     });
-    if (response.status < 200 || response.status >= 400) return [];
+    if (response.status === 404) return [];
+    if (response.status < 200 || response.status >= 400) {
+      throw new Error(
+        `ページ輪郭の一覧を取得できませんでした (HTTP ${response.status})`
+      );
+    }
     const doc = new DOMParser().parseFromString(
       response.text || "",
       "text/html"
@@ -552,14 +685,14 @@
   }
 
   async function fetchRelations(kno, direction) {
-    const response = await dltFetch(
-      `/${knoToPath(kno)}?${direction}&_=${TIMESTAMP()}`,
-      { headers: { Accept: "application/json" } }
-    );
-    if (response.status < 200 || response.status >= 300) {
-      return { cnt: 0, oln: [] };
-    }
     try {
+      const response = await dltFetch(
+        `/${knoToPath(kno)}?${direction}&_=${TIMESTAMP()}`,
+        { headers: { Accept: "application/json" } }
+      );
+      if (response.status < 200 || response.status >= 300) {
+        return { ok: false, cnt: 0, oln: [] };
+      }
       const data = JSON.parse(response.text || "{}");
       const oln = Array.isArray(data.oln) ? data.oln : [];
       const ego = state.session && state.session.ego;
@@ -567,11 +700,12 @@
         (one) => normalizeKno(one && one.kno, ego) === kno
       );
       return {
+        ok: true,
         cnt: Math.max(0, (Number(data.cnt) || 0) - (hasSelf ? 1 : 0)),
         oln,
       };
     } catch (error) {
-      return { cnt: 0, oln: [] };
+      return { ok: false, cnt: 0, oln: [] };
     }
   }
 
@@ -604,19 +738,41 @@
   }
 
   async function refreshRelations() {
-    if (!state.pageKno) {
-      state.fg = [];
-      state.bg = [];
-      render();
+    if (state.relationsRefreshing) {
+      state.relationsRefreshPending = true;
       return;
     }
-    const [fgData, bgData] = await Promise.all([
-      fetchRelations(state.pageKno, "fg"),
-      fetchRelations(state.pageKno, "bg"),
-    ]);
-    state.fg = relationItems(fgData, state.pageKno);
-    state.bg = relationItems(bgData, state.pageKno);
-    render();
+    state.relationsRefreshing = true;
+    try {
+      do {
+        state.relationsRefreshPending = false;
+        const pageKno = state.pageKno;
+        if (!pageKno) {
+          state.fg = [];
+          state.bg = [];
+          render();
+          break;
+        }
+        const [fgData, bgData] = await Promise.all([
+          fetchRelations(pageKno, "fg"),
+          fetchRelations(pageKno, "bg"),
+        ]);
+        if (state.pageKno !== pageKno) {
+          state.relationsRefreshPending = true;
+          continue;
+        }
+        if (fgData.ok) {
+          state.fg = relationItems(fgData, pageKno);
+        }
+        if (bgData.ok) {
+          state.bg = relationItems(bgData, pageKno);
+        }
+        state.lastRelationsRefreshAt = Date.now();
+        render();
+      } while (state.relationsRefreshPending && state.pageKno);
+    } finally {
+      state.relationsRefreshing = false;
+    }
   }
 
   // ---------------------------------------------------------------------
@@ -630,6 +786,7 @@
     maxPages = 2
   ) {
     const name = currentPageName();
+    const targetUrl = url ? canonical_page_url(url) : null;
     const found = [];
     const seen = new Set();
     for (let page = 1; page <= maxPages; page++) {
@@ -640,10 +797,8 @@
         if (item.name !== name) continue;
         if (baseline && baseline.has(item.kno)) continue;
         if (
-          url &&
-          item.dln &&
-          !item.dln.includes(url) &&
-          !item.dlnHtml.includes(url)
+          targetUrl &&
+          !page_url_matches(item.dlnHtml || item.dln, targetUrl)
         ) {
           continue;
         }
@@ -685,7 +840,10 @@
 
   async function ensurePageOutline() {
     resetPageStateIfUrlChanged();
-    if (state.pageKno) return state.pageKno;
+    if (state.pageKno) {
+      await refreshRelations();
+      return state.pageKno;
+    }
     if (state.pagePromise) return state.pagePromise;
 
     state.pagePromise = (async () => {
@@ -807,6 +965,94 @@
   // ---------------------------------------------------------------------
   // 前景・後景の解決と引き入れ
 
+  function split_outline_field_links(value) {
+    const segments = [];
+    const opens = new Set(["{", "｛", "[", "［"]);
+    const closes = new Set(["}", "｝", "]", "］"]);
+    let layer = 0;
+    let link = "";
+    let last = 0;
+    for (let i = 0; i < value.length; i++) {
+      const ch = value[i];
+      if (opens.has(ch)) {
+        if (layer === 0) {
+          if (i > last) {
+            segments.push({ type: "text", text: value.slice(last, i) });
+          }
+        } else {
+          link += ch;
+        }
+        layer++;
+      } else if (closes.has(ch)) {
+        layer -= 1;
+        if (layer === 0) {
+          segments.push({ type: "braced", raw: link });
+          link = "";
+          last = i + 1;
+        } else if (layer > 0) {
+          link += ch;
+        } else {
+          layer = 0;
+        }
+      } else if (layer > 0) {
+        link += ch;
+      }
+    }
+    if (last < value.length) {
+      segments.push({ type: "text", text: value.slice(last) });
+    }
+    return segments;
+  }
+
+  function parse_outline_field_entries(value, ego) {
+    const text = String(value || "").trim();
+    if (!text) return [];
+
+    const entries = [];
+    const seen = new Set();
+    const add_kno = (raw) => {
+      const kno = normalizeKno(raw, ego);
+      if (!kno || seen.has(kno)) return;
+      seen.add(kno);
+      entries.push({ kno, name: "" });
+    };
+    const add_name = (raw) => {
+      const name = stripSingleLink(raw);
+      if (!name || seen.has(name)) return;
+      seen.add(name);
+      entries.push({ kno: "", name });
+    };
+
+    const segments = split_outline_field_links(text);
+    const has_braced = segments.some(
+      (segment) => segment.type === "braced"
+    );
+    for (const segment of segments) {
+      if (segment.type === "braced") {
+        const raw = segment.raw.trim();
+        if (!raw) continue;
+        const kno = normalizeKno(raw, ego);
+        if (kno) {
+          add_kno(kno);
+        } else {
+          add_name(raw);
+        }
+        continue;
+      }
+
+      const trimmed = segment.text.trim();
+      if (!trimmed) continue;
+      const knos = extract_drop_knos(trimmed);
+      if (knos.length > 0) {
+        knos.forEach(add_kno);
+        continue;
+      }
+      if (has_braced) continue;
+      add_name(trimmed);
+    }
+    return entries;
+  }
+
   function stripSingleLink(value) {
     const text = String(value || "").trim();
     if (!text) return "";
@@ -877,6 +1123,7 @@
   async function createTargetByName(name) {
     const session = await getSession();
     const baseline = new Set();
+    let baseline_ok = true;
     try {
       const before = await fetchListByKeyword(name, 1);
       for (const item of before) {
@@ -888,7 +1135,7 @@
         }
       }
     } catch (error) {
-      // 基準が取れなくても作成する
+      baseline_ok = false;
     }
 
     const body = new URLSearchParams({
@@ -910,16 +1157,29 @@
       );
     }
 
+    const created = find_created_outline_kno(
+      response.text,
+      session.ego,
+      name,
+      false
+    );
+    if (created) return { kno: created, name };
+
     for (let attempt = 0; attempt < 8; attempt++) {
       await delay(attempt === 0 ? 250 : 350 * attempt);
       try {
         const searched = await searchByName(name);
-        if (searched.kno && !baseline.has(searched.kno)) {
+        if (
+          searched.kno &&
+          knoOwner(searched.kno) === session.ego &&
+          !baseline.has(searched.kno)
+        ) {
           return { kno: searched.kno, name: searched.name || name };
         }
       } catch (error) {
         // 再試行する
       }
+      if (!baseline_ok) continue;
       try {
         const list = await fetchListByKeyword(name, 1);
         for (const item of list) {
@@ -942,11 +1202,16 @@
   async function createNamelessTarget() {
     const session = await getSession();
     const baseline = new Set();
+    let baseline_ok = true;
     try {
       const before = await fetchNamelessList();
-      for (const item of before) baseline.add(item.kno);
+      for (const item of before) {
+        if (knoOwner(item.kno) === session.ego) {
+          baseline.add(item.kno);
+        }
+      }
     } catch (error) {
-      // 基準が取れなくても作成する
+      baseline_ok = false;
     }
 
     const body = new URLSearchParams({
@@ -968,20 +1233,55 @@
       );
     }
 
-    for (let attempt = 0; attempt < 8; attempt++) {
-      await delay(attempt === 0 ? 250 : 350 * attempt);
-      try {
-        const list = await fetchNamelessList();
-        const found = list.find((item) => !baseline.has(item.kno));
-        if (found) {
-          return { kno: found.kno, name: "あれ" };
+    const created = find_created_outline_kno(
+      response.text,
+      session.ego,
+      null,
+      true
+    );
+    if (created) return { kno: created, name: "あれ" };
+
+    if (baseline_ok) {
+      for (let attempt = 0; attempt < 8; attempt++) {
+        await delay(attempt === 0 ? 250 : 350 * attempt);
+        try {
+          const list = await fetchNamelessList();
+          const found = list.find(
+            (item) =>
+              knoOwner(item.kno) === session.ego &&
+              !baseline.has(item.kno)
+          );
+          if (found) {
+            return { kno: found.kno, name: "あれ" };
+          }
+        } catch (error) {
+          // 再試行する
         }
-      } catch (error) {
-        // 再試行する
       }
     }
 
     throw new Error("無名無描写輪郭の知番を取得できませんでした");
+  }
+
+  async function post_relation(fg, bg, out = false) {
+    const body = new URLSearchParams({
+      [out ? "drg_out" : "drg_in"]: bg,
+    });
+    const response = await dltFetch(`/${knoToPath(fg)}`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
+      body: body.toString(),
+    });
+    if (response.status < 200 || response.status >= 300) {
+      throw new Error(
+        `${out ? "引き外し" : "引き入れ"}できませんでした (HTTP ${
+          response.status
+        })`
+      );
+    }
+    return response;
   }
 
   async function linkRelation(direction, targetKno, pageKno) {
@@ -1261,262 +1561,6 @@
     }
     .po-draw-ball .po-draw-ball-status.is-error {
       color: #d33;
-    }
-    .po-custom-hover {
-      position: fixed;
-      z-index: 4;
-      width: min(440px, calc(100vw - 24px));
-      max-height: min(70vh, 640px);
-      overflow: auto;
-      padding: 10px 12px 12px;
-      border: 1px solid var(--bdr-col-mini);
-      border-radius: 8px;
-      background-color: var(--bg-col-mini);
-      color: var(--col);
-      box-shadow: 2px 2px 5px 2px var(--shdw-col-mini);
-      font-size: 14.4px;
-      line-height: 1.5;
-      pointer-events: auto;
-    }
-    .po-custom-hover .icn_ {
-      display: inline-block;
-      width: var(--icn-wdt, var(--icn-sz, 16px));
-      height: var(--icn-hgt, var(--icn-sz, 16px));
-      line-height: 0;
-      --icn-sz: 16px;
-    }
-    .po-custom-hover .icn_ > svg {
-      width: 100%;
-      height: 100%;
-      display: block;
-    }
-    .po-custom-hover .po-hover-close {
-      --icn-col: var(--col);
-      position: absolute;
-      top: 8px;
-      right: 8px;
-      width: 24px;
-      height: 24px;
-      padding: 0;
-      border: 1px solid var(--bdr-col-mini);
-      border-radius: 50%;
-      background-color: var(--bg-col-mini-fbg);
-      color: var(--col);
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-    }
-    .po-custom-hover .po-hover-close:hover {
-      background-color: var(--bg-col-seld);
-      color: #000;
-    }
-    .po-custom-hover .po-hover-title {
-      display: flex;
-      align-items: baseline;
-      flex-wrap: wrap;
-      gap: 4px;
-      padding-right: 30px;
-      font-size: 16px;
-      font-weight: bold;
-      color: var(--col);
-    }
-    .po-custom-hover .po-hover-title .knob {
-      color: gray;
-      cursor: pointer;
-      user-select: none;
-    }
-    .po-custom-hover .po-hover-name {
-      color: var(--col-lnk);
-      font-weight: bold;
-      text-decoration: none;
-      border-bottom: 1px dotted var(--bdr-col-lnk-oln);
-      overflow-wrap: anywhere;
-    }
-    .po-custom-hover .po-hover-kno {
-      margin-left: auto;
-      color: gray;
-      font-family: Consolas, Menlo, Monaco, monospace;
-      font-size: 12px;
-      font-weight: normal;
-      white-space: nowrap;
-      text-decoration: none;
-    }
-    .po-custom-hover .po-hover-dln {
-      max-height: 10em;
-      margin-top: 8px;
-      padding: 4px 6px;
-      overflow: auto;
-      border-top: 1px solid var(--bdr-col-mini);
-      border-bottom: 1px solid var(--bdr-col-mini);
-      font-size: 14px;
-      line-height: 1.6;
-    }
-    .po-custom-hover .po-hover-empty {
-      color: gray;
-      font-size: 12px;
-    }
-    .po-custom-hover .po-hover-zone {
-      margin-top: 8px;
-      padding-top: 6px;
-      border-top: 1px dashed var(--bdr-col-mini);
-    }
-    .po-custom-hover .po-hover-zone-head {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      min-height: 24px;
-      font-size: 12px;
-      color: var(--col);
-    }
-    .po-custom-hover .po-hover-zone-label {
-      font-weight: bold;
-    }
-    .po-custom-hover .po-hover-cnt {
-      color: gray;
-      font-family: Consolas, Menlo, Monaco, monospace;
-      font-size: 12px;
-    }
-    .po-custom-hover .po-hover-link {
-      --icn-col: var(--icn-col-lnk, #36d);
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      width: 22px;
-      height: 22px;
-      color: var(--icn-col-lnk, #36d);
-      cursor: pointer;
-      text-decoration: none;
-    }
-    .po-custom-hover .po-hover-link svg {
-      width: 16px;
-      height: 16px;
-    }
-    .po-custom-hover .po-hover-chips {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 3px 6px;
-      margin: 4px 0;
-    }
-    .po-custom-hover .po-hover-chip {
-      display: inline-flex;
-      align-items: center;
-      gap: 1px;
-      max-width: 100%;
-      font-size: 14px;
-      line-height: 1.5;
-    }
-    .po-custom-hover .po-hover-chip .knob {
-      color: gray;
-      cursor: pointer;
-      user-select: none;
-    }
-    .po-custom-hover .po-hover-chip-name {
-      color: var(--col-lnk);
-      text-decoration: none;
-      border-bottom: 1px dotted var(--bdr-col-lnk-oln);
-      overflow-wrap: anywhere;
-    }
-    .po-custom-hover .po-hover-minus {
-      --icn-col: var(--col);
-      width: 18px;
-      height: 18px;
-      padding: 0;
-      border: 0;
-      border-radius: 4px;
-      background: transparent;
-      color: var(--col);
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-    }
-    .po-custom-hover .po-hover-minus:hover {
-      background-color: var(--bg-col-seld);
-      color: #000;
-    }
-    .po-custom-hover .po-hover-minus svg {
-      width: 14px;
-      height: 14px;
-    }
-    .po-custom-hover .po-hover-input {
-      display: block !important;
-      width: 100% !important;
-      height: auto !important;
-      margin: 4px 0 0 !important;
-      padding: 4px 8px !important;
-      border-radius: 16px 0 !important;
-      font-size: 14px !important;
-      line-height: 1.4 !important;
-    }
-    .po-custom-hover .po-hover-are {
-      height: 22px;
-      padding: 0 7px;
-      border: 0;
-      border-radius: 11px 0;
-      background-color: var(--bg-col-bln-mg);
-      color: var(--col);
-      font-size: 11px;
-      line-height: 20px;
-      cursor: pointer;
-    }
-    .po-custom-hover .po-hover-are:hover {
-      background-color: var(--bg-col-seld);
-      color: #000;
-    }
-    .po-custom-hover .po-hover-status {
-      min-height: 1.2em;
-      margin-top: 4px;
-      color: var(--col);
-      font-size: 12px;
-    }
-    .po-custom-hover .po-hover-status.is-error {
-      color: #d33;
-    }
-    .po-custom-hover .po-hover-close svg {
-      width: 12px;
-      height: 12px;
-    }
-    .po-custom-hover .po-hover-busy {
-      opacity: 0.6;
-    }
-    .po-copy-tip.is-error {
-      background-color: var(--bg-col-err);
-    }
-    .po-copy-tip {
-      position: fixed;
-      z-index: 100;
-      padding: 2px 6px;
-      border: 1px solid var(--bdr-col-mini);
-      border-radius: 4px;
-      background-color: var(--bg-col-tip);
-      color: #000;
-      font-size: 11px;
-      line-height: 1.4;
-      white-space: nowrap;
-      pointer-events: none;
-    }
-    .po-status {
-      position: fixed;
-      left: 50%;
-      top: 50%;
-      transform: translate(-50%, -50%);
-      z-index: 1000;
-      max-width: min(520px, calc(100vw - 32px));
-      padding: 0.6em 1em;
-      border: 1px solid var(--bdr-col-mini);
-      border-radius: 8px;
-      background-color: var(--bg-col-mini);
-      color: var(--col);
-      box-shadow: 2px 2px 5px 2px var(--shdw-col-mini);
-      font-size: 14px;
-      line-height: 1.6;
-      text-align: center;
-      pointer-events: none;
-    }
-    .po-status.is-error {
-      border-color: var(--bg-col-err);
-      background-color: var(--bg-col-err);
     }
     .po-mini-wrap {
       position: fixed;
@@ -1812,12 +1856,12 @@
       out.push(kno);
     };
     for (const match of value.matchAll(
-      /K#(?:[0-9A-Z]{1,4})?\/[0-9A-Z]{4}(?:-[0-9A-Z]{4})?/gi
+      new RegExp(KNO_RE.source, "gi")
     )) {
       add(match[0]);
     }
     for (const match of value.matchAll(
-      /KNo\.([0-9A-Z]{1,4}\/[0-9A-Z]{4}(?:-[0-9A-Z]{4})?)/gi
+      /KNo\.([0-9A-Z-]+\/[0-9A-Z-]+)/gi
     )) {
       add(`K#${match[1]}`);
     }
@@ -2448,18 +2492,37 @@
     const url = `${DLT_ORIGIN}/?kw=${encodeURIComponent(
       label
     )}&${view}=${encodeURIComponent(parent)}`;
+
+    const open_fallback = () => {
+      try {
+        const link = document.createElement("a");
+        link.href = url;
+        link.target = "_blank";
+        link.rel = "noopener";
+        link.style.display = "none";
+        (document.body || document.documentElement).appendChild(link);
+        link.click();
+        link.remove();
+        return true;
+      } catch (error) {
+        return false;
+      }
+    };
+
     try {
-      const link = document.createElement("a");
-      link.href = url;
-      link.target = "_blank";
-      link.rel = "noopener";
-      link.style.display = "none";
-      (document.body || document.documentElement).appendChild(link);
-      link.click();
-      link.remove();
+      // ページ輪郭作成の await 後でも、ユーザー操作切れでポップアップ
+      // ブロックされないよう、拡張機能側でタブを開く。
+      chrome.runtime.sendMessage(
+        { type: "dlt-util-open-tab", url },
+        (response) => {
+          if (chrome.runtime.lastError || !response || response.error) {
+            open_fallback();
+          }
+        }
+      );
       return true;
     } catch (error) {
-      return false;
+      return open_fallback();
     }
   }
 
@@ -2809,39 +2872,59 @@
     if (!value) return;
 
     const ego = state.session && state.session.ego;
-    const direct = normalizeKno(value, ego);
-    if (!direct && !settings.link_field) {
-      const name = stripSingleLink(value);
-      if (name) {
-        set_busy(true);
-        try {
-          // ページ輪郭がまだ無い場合は、サイトの現在の輪郭に相当する
-          // ページ輪郭を作ってから、公式UIと同じ検索・新規描出画面を開く。
-          const pageKno = await ensurePageOutline();
-          set_busy(false);
-          if (open_delite_field_search(direction, name, pageKno)) {
-            els.input.value = "";
-            close_field(direction, true);
-            return;
-          }
-        } catch (error) {
-          set_busy(false);
-          open_field(direction, true);
-          set_status_direction(
-            direction,
-            error && error.message ? error.message : String(error),
-            true
-          );
+    const entries = parse_outline_field_entries(value, ego);
+    if (entries.length === 0) {
+      set_status_direction(
+        direction,
+        "輪郭名または知番を入力してください",
+        true
+      );
+      return;
+    }
+
+    const name_entries = entries.filter((entry) => !entry.kno);
+    if (!settings.link_field && name_entries.length > 0) {
+      if (entries.length !== 1) {
+        set_status_direction(
+          direction,
+          "前景・後景の欄の自動引き入れがオフのときは、輪郭名を1つずつ入力してください",
+          true
+        );
+        return;
+      }
+      const name = name_entries[0].name;
+      set_busy(true);
+      try {
+        // ページ輪郭がまだ無い場合は、サイトの現在の輪郭に相当する
+        // ページ輪郭を作ってから、公式UIと同じ検索・新規描出画面を開く。
+        const pageKno = await ensurePageOutline();
+        set_busy(false);
+        if (open_delite_field_search(direction, name, pageKno)) {
+          els.input.value = "";
+          close_field(direction, true);
           return;
         }
+      } catch (error) {
+        set_busy(false);
+        open_field(direction, true);
+        set_status_direction(
+          direction,
+          error && error.message ? error.message : String(error),
+          true
+        );
+        return;
       }
     }
 
     set_busy(true);
     try {
       const pageKno = await ensurePageOutline();
-      const target = await resolveTarget(value);
-      await linkRelation(direction, target.kno, pageKno);
+      for (const entry of entries) {
+        const target = entry.kno
+          ? await resolveTarget(entry.kno)
+          : await resolveTarget(entry.name);
+        await linkRelation(direction, target.kno, pageKno);
+      }
       els.input.value = "";
       set_busy(false);
       open_field(direction, true);
@@ -3082,12 +3165,31 @@
     return info;
   }
 
+  function strip_unsafe_preview_attributes(root) {
+    if (!root) return;
+    root.querySelectorAll("*").forEach((el) => {
+      for (const attr of Array.from(el.attributes)) {
+        if (/^on/i.test(attr.name)) {
+          el.removeAttribute(attr.name);
+          continue;
+        }
+        if (
+          ["href", "src", "xlink:href"].includes(attr.name) &&
+          /^\s*javascript:/i.test(attr.value)
+        ) {
+          el.removeAttribute(attr.name);
+        }
+      }
+    });
+  }
+
   function absolutize_html(html) {
     const template = document.createElement("template");
     template.innerHTML = String(html || "");
     template.content
       .querySelectorAll("script, iframe, object, embed")
       .forEach((el) => el.remove());
+    strip_unsafe_preview_attributes(template.content);
     template.content.querySelectorAll("a[href]").forEach((a) => {
       const href = a.getAttribute("href");
       if (href && !/^(?:https?:|mailto:|#)/i.test(href)) {
@@ -3334,462 +3436,6 @@
   // ---------------------------------------------------------------------
   // dlt_util custom hover (hover replacement).
 
-  function create_custom_hover_title(item, info) {
-    const title = document.createElement("div");
-    title.className = "po-hover-title";
-    const name = (info && info.name) || item.name || "あれ";
-
-    const left = document.createElement("span");
-    left.className = "knob l";
-    left.textContent = "{";
-    bind_knob_copy(left, item, name);
-    title.appendChild(left);
-
-    const nameLink = document.createElement("a");
-    nameLink.className = "po-hover-name";
-    nameLink.href = `${DLT_ORIGIN}/?kw=${encodeURIComponent(name)}`;
-    nameLink.target = "_blank";
-    nameLink.rel = "noopener";
-    nameLink.textContent = name;
-    title.appendChild(nameLink);
-
-    const right = document.createElement("span");
-    right.className = "knob r";
-    right.textContent = "}";
-    bind_knob_copy(right, item, name);
-    title.appendChild(right);
-
-    const knoLink = document.createElement("a");
-    knoLink.className = "po-hover-kno";
-    knoLink.href = `${DLT_ORIGIN}/${knoToPath(item.kno)}`;
-    knoLink.target = "_blank";
-    knoLink.rel = "noopener";
-    knoLink.textContent = item.kno;
-    title.appendChild(knoLink);
-    return title;
-  }
-
-  function create_custom_hover_chip(panel, parentItem, direction, one) {
-    const chip = document.createElement("span");
-    chip.className = "po-hover-chip";
-    chip.dataset.kno = one.kno;
-
-    const left = document.createElement("span");
-    left.className = "knob l";
-    left.textContent = "{";
-    bind_knob_copy(left, one);
-    chip.appendChild(left);
-
-    if (state.session && knoOwner(one.kno) !== state.session.ego) {
-      const img = document.createElement("img");
-      img.className = "icon";
-      img.width = 16;
-      img.height = 16;
-      img.decoding = "async";
-      img.src = `${DLT_ORIGIN}/${knoToPath(
-        knoOwner(one.kno)
-      )}?icon&${TIMESTAMP()}`;
-      chip.appendChild(img);
-    }
-
-    const link = document.createElement("a");
-    link.className = "po-hover-chip-name";
-    link.href = `${DLT_ORIGIN}/?fg=${knoToPath(one.kno)}`;
-    link.target = "_blank";
-    link.rel = "noopener";
-    link.textContent = one.name || "あれ";
-    chip.appendChild(link);
-
-    const right = document.createElement("span");
-    right.className = "knob r";
-    right.textContent = "}";
-    bind_knob_copy(right, one);
-    chip.appendChild(right);
-
-    const minus = document.createElement("button");
-    minus.type = "button";
-    minus.className = "po-hover-minus";
-    minus.title =
-      direction === "fg" ? "前景から引き外す" : "後景から引き外す";
-    minus.setAttribute(
-      "aria-label",
-      `${one.name || one.kno} を${
-        direction === "fg" ? "前景" : "後景"
-      }から引き外す`
-    );
-    minus.appendChild(icon_svg("btn_mns"));
-    minus.addEventListener("click", (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      remove_custom_relation(panel, parentItem, direction, one.kno);
-    });
-    chip.appendChild(minus);
-    return chip;
-  }
-
-  function create_custom_hover_zone(
-    panel,
-    parentItem,
-    direction,
-    items
-  ) {
-    const isFg = direction === "fg";
-    const zone = document.createElement("div");
-    zone.className = "po-hover-zone";
-
-    const head = document.createElement("div");
-    head.className = "po-hover-zone-head";
-
-    const label = document.createElement("span");
-    label.className = "po-hover-zone-label";
-    label.textContent = isFg ? "前景" : "後景";
-    head.appendChild(label);
-
-    const cnt = document.createElement("span");
-    cnt.className = "po-hover-cnt";
-    cnt.textContent = `(${items.length})`;
-    head.appendChild(cnt);
-
-    const link = document.createElement("a");
-    link.className = "po-hover-link";
-    const view = isFg ? "bg" : "fg";
-    link.href = `${DLT_ORIGIN}/?${view}=${knoToPath(parentItem.kno)}`;
-    link.target = "_blank";
-    link.rel = "noopener";
-    link.title = isFg ? "前景一覧を開く" : "後景一覧を開く";
-    link.appendChild(icon_svg("lkl_r"));
-    head.appendChild(link);
-
-    const are = document.createElement("button");
-    are.type = "button";
-    are.className = "po-hover-are";
-    are.textContent = "あれ";
-    are.title = isFg
-      ? "無名無描写輪郭を前景に引き入れる"
-      : "無名無描写輪郭を後景に引き入れる";
-    are.hidden = !(
-      settings.link_field &&
-      settings.are_button &&
-      settings.nameless
-    );
-    are.addEventListener("click", (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      add_custom_nameless(panel, parentItem, direction);
-    });
-    head.appendChild(are);
-    zone.appendChild(head);
-
-    const chips = document.createElement("div");
-    chips.className = "po-hover-chips";
-    if (items.length === 0) {
-      const empty = document.createElement("span");
-      empty.className = "po-hover-empty";
-      empty.textContent = "（なし）";
-      chips.appendChild(empty);
-    } else {
-      for (const one of items) {
-        chips.appendChild(
-          create_custom_hover_chip(panel, parentItem, direction, one)
-        );
-      }
-    }
-    zone.appendChild(chips);
-
-    const input = document.createElement("input");
-    input.type = "text";
-    input.className = "drg_in po-hover-input";
-    input.size = 20;
-    input.placeholder = isFg
-      ? "引き入れられたい輪郭"
-      : "引き入れたい輪郭";
-    input.autocomplete = "off";
-    input.spellcheck = false;
-    let composing = false;
-    input.addEventListener("compositionstart", () => {
-      composing = true;
-    });
-    input.addEventListener("compositionend", () => {
-      composing = false;
-    });
-    input.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopPropagation();
-        hide_custom_hover();
-        return;
-      }
-      if (event.key !== "Enter" || event.isComposing || composing) {
-        return;
-      }
-      event.preventDefault();
-      event.stopPropagation();
-      add_custom_relation(panel, parentItem, direction, input.value);
-    });
-    zone.appendChild(input);
-    return { zone, input, are };
-  }
-
-  function render_custom_hover(panel, item, info, fg, bg) {
-    panel.textContent = "";
-    panel._poInfo = info;
-
-    const close = document.createElement("button");
-    close.type = "button";
-    close.className = "po-hover-close";
-    close.title = "閉じる";
-    close.setAttribute("aria-label", "閉じる");
-    close.appendChild(icon_span("crs", "icn_ crs sz16"));
-    close.addEventListener("click", (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      hide_custom_hover();
-    });
-    panel.appendChild(close);
-
-    panel.appendChild(create_custom_hover_title(item, info));
-
-    const dln = document.createElement("div");
-    dln.className = "dln po-hover-dln";
-    if (info && info.dlnHtml) {
-      dln.innerHTML = absolutize_html(info.dlnHtml);
-    } else {
-      dln.classList.add("po-hover-empty");
-      dln.textContent = info ? "（描写なし）" : "（取得できませんでした）";
-    }
-    panel.appendChild(dln);
-
-    const fgZone = create_custom_hover_zone(panel, item, "fg", fg);
-    const bgZone = create_custom_hover_zone(panel, item, "bg", bg);
-    panel.appendChild(fgZone.zone);
-    panel.appendChild(bgZone.zone);
-
-    const status = document.createElement("div");
-    status.className = "po-hover-status";
-    panel.appendChild(status);
-
-    panel._poInputs = { fg: fgZone.input, bg: bgZone.input };
-    panel._poStatus = status;
-    panel.classList.remove("po-hover-busy");
-  }
-
-  function position_custom_hover(panel, chip, direction) {
-    if (!panel || !chip || !chip.isConnected) return;
-    const rect = chip.getBoundingClientRect();
-    const width = panel.offsetWidth || 440;
-    const height = panel.offsetHeight || 320;
-    const mouseX = state.previewMouseX;
-    let left =
-      Number.isFinite(mouseX) && mouseX !== null
-        ? mouseX - 32
-        : rect.left - 8;
-    left = Math.max(8, Math.min(left, window.innerWidth - width - 8));
-    let top;
-    if (direction === "fg") {
-      top = rect.bottom + 4;
-      if (top + height > window.innerHeight - 8) {
-        top = Math.max(8, window.innerHeight - height - 8);
-      }
-    } else {
-      top = rect.top - height - 8;
-      if (top < 8) top = 8;
-    }
-    panel.style.left = `${Math.round(left)}px`;
-    panel.style.top = `${Math.round(top)}px`;
-  }
-
-  function set_custom_busy(panel, busy) {
-    state.customHoverBusy = !!busy;
-    if (!panel) return;
-    panel.classList.toggle("po-hover-busy", !!busy);
-    panel
-      .querySelectorAll(
-        ".po-hover-input, .po-hover-minus, .po-hover-are"
-      )
-      .forEach((el) => {
-        el.disabled = !!busy;
-      });
-  }
-
-  function set_custom_status(panel, message, isError = false) {
-    if (!panel || !panel._poStatus) return;
-    panel._poStatus.textContent = message || "";
-    panel._poStatus.classList.toggle("is-error", !!isError);
-  }
-
-  async function post_relation(fg, bg, out = false) {
-    const body = new URLSearchParams({
-      [out ? "drg_out" : "drg_in"]: bg,
-    });
-    const response = await dltFetch(`/${knoToPath(fg)}`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/x-www-form-urlencoded",
-      },
-      body: body.toString(),
-    });
-    if (response.status < 200 || response.status >= 300) {
-      throw new Error(
-        `${out ? "引き外し" : "引き入れ"}できませんでした (HTTP ${
-          response.status
-        })`
-      );
-    }
-  }
-
-  async function reload_custom_hover(panel, item, focusDirection) {
-    const [fgData, bgData] = await Promise.all([
-      fetchRelations(item.kno, "fg").catch(() => ({ cnt: 0, oln: [] })),
-      fetchRelations(item.kno, "bg").catch(() => ({ cnt: 0, oln: [] })),
-    ]);
-    if (!panel.isConnected || state.customHover !== panel) return;
-    const fg = relationItems(fgData, item.kno);
-    const bg = relationItems(bgData, item.kno);
-    render_custom_hover(panel, item, panel._poInfo || null, fg, bg);
-    if (focusDirection && panel._poInputs[focusDirection]) {
-      panel._poInputs[focusDirection].focus();
-    }
-    position_custom_hover(panel, panel._poChip, panel._poDirection);
-  }
-
-  async function add_custom_relation(
-    panel,
-    parentItem,
-    direction,
-    raw
-  ) {
-    if (state.customHoverBusy || !settings.enabled) return;
-    const value = String(raw || "").trim();
-    if (!value) return;
-    set_custom_busy(panel, true);
-    set_custom_status(panel, "");
-    try {
-      const target = await resolveTarget(value);
-      if (settings.prevent_self && target.kno === parentItem.kno) {
-        throw new Error(
-          "自分自身を前景・後景に引き入れることはできません"
-        );
-      }
-      if (direction === "fg") {
-        await post_relation(target.kno, parentItem.kno, false);
-      } else {
-        await post_relation(parentItem.kno, target.kno, false);
-      }
-      set_custom_busy(panel, false);
-      await reload_custom_hover(panel, parentItem, direction);
-    } catch (error) {
-      set_custom_busy(panel, false);
-      set_custom_status(
-        panel,
-        error && error.message ? error.message : String(error),
-        true
-      );
-    }
-  }
-
-  async function add_custom_nameless(panel, parentItem, direction) {
-    if (state.customHoverBusy || !settings.enabled) return;
-    if (!settings.link_field || !settings.are_button || !settings.nameless) {
-      return;
-    }
-    set_custom_busy(panel, true);
-    set_custom_status(panel, "");
-    try {
-      const target = await createNamelessTarget();
-      if (direction === "fg") {
-        await post_relation(target.kno, parentItem.kno, false);
-      } else {
-        await post_relation(parentItem.kno, target.kno, false);
-      }
-      set_custom_busy(panel, false);
-      await reload_custom_hover(panel, parentItem);
-    } catch (error) {
-      set_custom_busy(panel, false);
-      set_custom_status(
-        panel,
-        error && error.message ? error.message : String(error),
-        true
-      );
-    }
-  }
-
-  async function remove_custom_relation(
-    panel,
-    parentItem,
-    direction,
-    targetKno
-  ) {
-    if (state.customHoverBusy || !settings.enabled) return;
-    set_custom_busy(panel, true);
-    set_custom_status(panel, "");
-    try {
-      if (direction === "fg") {
-        await post_relation(targetKno, parentItem.kno, true);
-      } else {
-        await post_relation(parentItem.kno, targetKno, true);
-      }
-      set_custom_busy(panel, false);
-      await reload_custom_hover(panel, parentItem);
-    } catch (error) {
-      set_custom_busy(panel, false);
-      set_custom_status(
-        panel,
-        error && error.message ? error.message : String(error),
-        true
-      );
-    }
-  }
-
-  async function show_custom_hover(chip, item, direction) {
-    if (!state.visible || !chip.isConnected) return;
-    hide_mini();
-    state.previewKno = item.kno;
-
-    const panel = document.createElement("div");
-    panel.className = "po-custom-hover";
-    panel.dataset.kno = item.kno;
-    panel._poChip = chip;
-    panel._poDirection = direction;
-    const loading = document.createElement("div");
-    loading.className = "po-hover-empty";
-    loading.textContent = "読み込み中…";
-    panel.appendChild(loading);
-    state.shadow.appendChild(panel);
-    state.customHover = panel;
-    state.customHoverBusy = false;
-
-    panel.addEventListener("mouseenter", () => {
-      if (state.previewHideTimer) {
-        clearTimeout(state.previewHideTimer);
-        state.previewHideTimer = null;
-      }
-    });
-    panel.addEventListener("mouseleave", () => {
-      if (is_touch_mode()) return;
-      schedule_mini_hide();
-    });
-    panel.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopPropagation();
-        hide_custom_hover();
-      }
-    });
-
-    position_custom_hover(panel, chip, direction);
-
-    const [info, fgData, bgData] = await Promise.all([
-      fetch_mini_info(item.kno),
-      fetchRelations(item.kno, "fg").catch(() => ({ cnt: 0, oln: [] })),
-      fetchRelations(item.kno, "bg").catch(() => ({ cnt: 0, oln: [] })),
-    ]);
-    if (!panel.isConnected || state.customHover !== panel) return;
-    const fg = relationItems(fgData, item.kno);
-    const bg = relationItems(bgData, item.kno);
-    render_custom_hover(panel, item, info, fg, bg);
-    position_custom_hover(panel, chip, direction);
-  }
-
   // ---------------------------------------------------------------------
   // Official draw-ball hover (same markup/CSS as the Delite outline).
 
@@ -3927,11 +3573,14 @@
       clone.classList.remove("hng", "xpd");
     }
     clone
-      .querySelectorAll("script, style, .fixbl, nav.misc")
+      .querySelectorAll(
+        "script, style, .fixbl, nav.misc, iframe, object, embed"
+      )
       .forEach((el) => el.remove());
     clone
       .querySelectorAll("article.mg.oln > .etc button.ed")
       .forEach((el) => el.remove());
+    strip_unsafe_preview_attributes(clone);
     clone.querySelectorAll("[id]").forEach((el) => el.removeAttribute("id"));
     // 前景を上、後景を下に統一する（後景チップのホバーも同じ向き）。
     normalize_draw_ball_layout(clone, "top");
@@ -4102,7 +3751,6 @@
           (link.getAttribute("data-src") || link.textContent || "")
         ).trim() || "あれ";
         bind_name_drag(link, name, knownKno || "");
-        let hoverToken = null;
         let openTimer = null;
 
         const cancel_pending = () => {
@@ -4154,7 +3802,6 @@
           }
           const started = Date.now();
           const token = {};
-          hoverToken = token;
           link._poDescHoverToken = token;
           (async () => {
             let targetKno = null;
@@ -4476,12 +4123,24 @@
     const value = String(raw || "").trim();
     if (!value) return;
 
-    const direct = normalizeKno(
-      value,
-      state.session && state.session.ego
-    );
-    if (!direct && !settings.link_field) {
-      const name = stripSingleLink(value);
+    const ego = state.session && state.session.ego;
+    const entries = parse_outline_field_entries(value, ego);
+    if (entries.length === 0) {
+      set_draw_ball_status(layer, "輪郭名または知番を入力してください", true);
+      return;
+    }
+
+    const name_entries = entries.filter((entry) => !entry.kno);
+    if (!settings.link_field && name_entries.length > 0) {
+      if (entries.length !== 1) {
+        set_draw_ball_status(
+          layer,
+          "前景・後景の欄の自動引き入れがオフのときは、輪郭名を1つずつ入力してください",
+          true
+        );
+        return;
+      }
+      const name = name_entries[0].name;
       if (open_delite_field_search(zone, name, item.kno)) {
         const input = Array.from(
           layer.querySelectorAll("input.drg_in")
@@ -4501,16 +4160,20 @@
     set_draw_ball_busy(layer, true);
     set_draw_ball_status(layer, "");
     try {
-      const target = await resolveTarget(value);
-      if (settings.prevent_self && target.kno === item.kno) {
-        throw new Error(
-          "自分自身を前景・後景に引き入れることはできません"
-        );
-      }
-      if (zone === "fg") {
-        await post_relation(target.kno, item.kno, false);
-      } else {
-        await post_relation(item.kno, target.kno, false);
+      for (const entry of entries) {
+        const target = entry.kno
+          ? await resolveTarget(entry.kno)
+          : await resolveTarget(entry.name);
+        if (settings.prevent_self && target.kno === item.kno) {
+          throw new Error(
+            "自分自身を前景・後景に引き入れることはできません"
+          );
+        }
+        if (zone === "fg") {
+          await post_relation(target.kno, item.kno, false);
+        } else {
+          await post_relation(item.kno, target.kno, false);
+        }
       }
       state.drawBallCache.clear();
       set_draw_ball_busy(layer, false);
@@ -4702,6 +4365,57 @@
   // ---------------------------------------------------------------------
   // Show / hide.
 
+  function notify_overlay_visibility() {
+    try {
+      chrome.runtime.sendMessage(
+        {
+          type: "dlt-page-outline:visibility",
+          visible: state.visible,
+        },
+        () => {
+          void chrome.runtime.lastError;
+        }
+      );
+    } catch (error) {
+      // ツールバーの表示状態を更新できなくても動作は続ける
+    }
+  }
+
+  function check_page_url_change() {
+    if (!state.visible || !state.pageUrl) return;
+    const next = currentPageUrl();
+    if (state.pageUrl === next) return;
+    hide_mini();
+    resetPageState();
+    state.drawBallCache.clear();
+    state.previewCache.clear();
+    render();
+    ensurePageOutline().catch(() => {});
+  }
+
+  function start_page_url_watch() {
+    if (state.pageUrlTimer) return;
+    state.pageUrlTimer = setInterval(check_page_url_change, 500);
+    if (typeof state.pageUrlTimer.unref === "function") {
+      state.pageUrlTimer.unref();
+    }
+  }
+
+  function stop_page_url_watch() {
+    if (!state.pageUrlTimer) return;
+    clearInterval(state.pageUrlTimer);
+    state.pageUrlTimer = null;
+  }
+
+  function refresh_relations_on_focus() {
+    if (!state.visible || !state.pageKno || document.hidden) return;
+    const now = Date.now();
+    if (now - state.lastRelationsRefreshAt < 2000) return;
+    state.drawBallCache.clear();
+    state.previewCache.clear();
+    refreshRelations().catch(() => {});
+  }
+
   async function show_overlay() {
     await loadSettings();
     if (!settings.enabled) {
@@ -4713,13 +4427,18 @@
     state.visible = true;
     state.host.hidden = false;
     state.host.style.display = "block";
+    notify_overlay_visibility();
     render();
+    start_page_url_watch();
     // 表示ボタンを押した時点でページ輪郭を検索し、無ければ描出する。
+    // 既存のページ輪郭でも関係一覧は最新化する。
     ensurePageOutline().catch(() => {});
   }
 
   function hide_overlay() {
     state.visible = false;
+    stop_page_url_watch();
+    notify_overlay_visibility();
     if (state.host) {
       state.host.hidden = true;
       state.host.style.display = "none";
@@ -4812,7 +4531,18 @@
     loadSettings();
   });
 
+  window.addEventListener("popstate", check_page_url_change);
+  window.addEventListener("focus", refresh_relations_on_focus);
+  document.addEventListener(
+    "visibilitychange",
+    refresh_relations_on_focus
+  );
+
   window.addEventListener("pagehide", () => {
+    stop_page_url_watch();
     hide_mini();
+  });
+  window.addEventListener("pageshow", () => {
+    if (state.visible) start_page_url_watch();
   });
 })();

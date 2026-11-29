@@ -43,7 +43,6 @@
     "page-outline-options"
   );
   const pagePublic = document.getElementById("page-public");
-  const shareFormButton = document.getElementById("share-form");
   const PAGE_PUBLIC_KEY = "dltUtilPagePublic";
   const RELOAD_HINT_KEY = "dltUtilReloadedForScripting";
 
@@ -73,6 +72,7 @@
     prevent_self: true,
     field_hover_focus: true,
   };
+  const DEFAULTS = Object.assign({}, state);
 
   // 初期読み込み中にユーザーが操作した項目は、その操作を優先する
   let settings_inactive = true;
@@ -389,25 +389,6 @@
     });
   }
 
-  if (shareFormButton) {
-    shareFormButton.addEventListener("click", () => {
-      set_share_status(null);
-      chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-        const error = chrome.runtime.lastError;
-        const tab = tabs && tabs[0];
-        if (error || !tab || !/^https?:/i.test(tab.url || "")) {
-          set_share_status(
-            error
-              ? "現在のページを取得できませんでした。"
-              : "このページはシェアできません。"
-          );
-          return;
-        }
-        open_share_form(tab);
-      });
-    });
-  }
-
   function refresh_active_tab() {
     chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
       const error = chrome.runtime.lastError;
@@ -598,7 +579,10 @@
     for (const key of Object.keys(STORAGE_KEYS)) {
       const change = changes[STORAGE_KEYS[key]];
       if (!change) continue;
-      state[key] = change.newValue !== false;
+      state[key] =
+        typeof change.newValue === "boolean"
+          ? change.newValue
+          : DEFAULTS[key];
       changed = true;
     }
     if (changed) {

@@ -222,28 +222,6 @@ body {
   line-height: 1.55;
 }
 
-.link-button {
-  margin: 7px 0 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--link);
-  font-family: var(--font);
-  font-size: 10.5px;
-  line-height: 1.5;
-  text-decoration: underline;
-  cursor: pointer;
-}
-
-.link-button:hover {
-  color: var(--accent-strong);
-}
-
-.link-button:focus-visible {
-  outline: 2px solid var(--sel);
-  outline-offset: 2px;
-}
-
 .card {
   /* カードの背景・枠線は表示せず、中身だけを並べる。 */
   position: relative;

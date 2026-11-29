@@ -27,12 +27,12 @@
   // 何らかの知番（EGO のみ・相対を含む）を含む輪符かどうか。
   // 描写内の知番付き輪括はデライト本体が処理するため、拡張機能では扱わない。
   const KNO_PATTERN =
-    /K#(?:[0-9A-Z]{1,4}(?:\/[0-9A-Z]{4}(?:-[0-9A-Z]{4})?)?|\/[0-9A-Z]{4}(?:-[0-9A-Z]{4})?)/i;
+    /K#(?:[0-9A-Z]+(?:-[0-9A-Z]+)*\/[0-9A-Z]+(?:-[0-9A-Z]+)*|[0-9A-Z]+(?:-[0-9A-Z]+)*|\/[0-9A-Z]+(?:-[0-9A-Z]+)*)/i;
 
   // 輪括から、引き入れ対象となる完全な知番を取り出す。
   // 相対知番 K#/XXXX も含む（EGO のみの参照は対象外）。
   const KNO_EXTRACT_PATTERN =
-    /K#(?:[0-9A-Z]{1,4})?\/[0-9A-Z]{4}(?:-[0-9A-Z]{4})?/i;
+    /K#(?:[0-9A-Z]+(?:-[0-9A-Z]+)*)?\/[0-9A-Z]+(?:-[0-9A-Z]+)*/i;
 
   // 起動直後は bridge から届く保存済み設定を待つ。localStorage が古い
   // 状態で残っていても、一瞬だけ拡張UIが有効になるのを防ぐ。
@@ -80,6 +80,7 @@
   let draw_warning_arm_timer = null;
   let field_status_unlock_timer = null;
   const search_create_locks = new Map();
+  const edited_name_watchers = new Map();
   let are_resize_observer = null;
   let delite_ae_cache = null;
   enabled_fallback_timer = setTimeout(() => {
@@ -108,6 +109,8 @@
   let restored_drw = null;
   let draw_form_links_cleared = false;
   let draw_form_moved_node = null;
+  let draw_form_parent = null;
+  let draw_form_next_sibling = null;
   let last_saved_draw_links = "";
   const DRAW_BALL_ID = "dlt-util-draw-ball";
   const draw_ball_cache = new Map();
@@ -494,12 +497,14 @@
         return [];
       });
 
+    const post_ego = normalize_ego(param.get("ego"));
+
     // 投稿直後の記事から、投稿先の知番と、既にサーバー側で
     // 解釈されている輪括（知名・描写の両方）を取得する。
     // 知名のない輪郭は、描写内の輪括名が一致する最新の記事から特定する。
     const pstd_kno_and_link_promise =
       lookup_names.length > 0
-        ? get_pstd_kno_and_link(lookup_names)
+        ? get_pstd_kno_and_link(lookup_names, post_ego)
         : get_pstd_kno_by_content(param, bracket_names);
 
     const [search_links, [kno, links_kno]] = await Promise.all([
@@ -508,7 +513,6 @@
     ]);
 
     const kno_ego = typeof kno === "string" ? kno.split("/")[0] : "";
-    const post_ego = normalize_ego(param.get("ego"));
 
     // 同名の他人の輪郭を拾ってしまった場合は、書き込みを行わない
     if (kno_ego && kno_ego !== "K#" && normalize_ego(kno_ego) !== post_ego) {
@@ -575,9 +579,15 @@
       return false;
     }
 
+    const stripped_knm = remove_links(raw_knm);
+    let sent_stripped = false;
+
     // 知名の変更でも、知名内の輪括を検索・作成して引き入れる。
     // 描写の自動処理は従来どおり新規描出時だけに限定する。
-    const search_promise = search_knos(param, {
+    // 新しいリンク先の公開設定は、編集中の輪郭の設定を使う。
+    const search_param = new URLSearchParams(param);
+    search_param.set("upub", resolve_edit_upub(kno));
+    const search_promise = search_knos(search_param, {
       knm: true,
       dln: false,
     }).catch((error) => {
@@ -594,10 +604,18 @@
     }
 
     const wrapper = function (event) {
-      const finish = (preserve_position = false) => {
+      const finish = (preserve_position = false, saved = false) => {
         if (preserve_position) preserve_list_position_after_draw();
-        if (typeof originalOnloadend === "function") {
-          originalOnloadend.call(this, event);
+        try {
+          if (typeof originalOnloadend === "function") {
+            originalOnloadend.call(this, event);
+          }
+        } finally {
+          if (saved && sent_stripped) {
+            watch_edited_name_local(kno, stripped_knm);
+            draw_ball_cache.clear();
+            draw_ball_page_cache.clear();
+          }
         }
       };
 
@@ -613,7 +631,7 @@
         .catch((error) => {
           console.warn("[Delite Util] 自動処理に失敗しました", error);
         })
-        .finally(() => finish(true));
+        .finally(() => finish(true, true));
     };
     wrapper._dltUtilWrapper = true;
     wrapper._dltUtilOriginal = originalOnloadend;
@@ -623,10 +641,12 @@
       .enqueue(() => {
         // 送信待ちの間に切り替えられた場合は、その時点の設定で本文を組み立てる
         if (!enabled || !enabled_knm) {
+          sent_stripped = false;
           return originalSend.apply(xhr, [body]);
         }
+        sent_stripped = true;
         const new_param = new URLSearchParams(param);
-        new_param.set("knm", remove_links(param.get("knm")));
+        new_param.set("knm", stripped_knm);
         return originalSend.apply(xhr, [new_param.toString()]);
       })
       .catch((error) => {
@@ -657,6 +677,9 @@
 
   async function search_knos(param, options) {
     const ego = normalize_ego(param.get("ego"));
+    const final_name = options.knm
+      ? remove_links(param.get("knm")).trim()
+      : "";
     const name_links = [];
     const direct_links = [];
 
@@ -671,7 +694,10 @@
         if (kno) {
           direct_links.push(complete_relative_kno(kno, ego));
         } else if (!KNO_PATTERN.test(trimmed)) {
-          // 知番のない EGO 参照などは対象外
+          // 知番のない EGO 参照などは対象外。
+          // 知名そのものと同じ名前の輪括は、自分自身の前景リンクを
+          // 新しく作らない（同名輪郭の重複防止）。
+          if (final_name && trimmed === final_name) continue;
           name_links.push(trimmed);
         }
       }
@@ -755,7 +781,19 @@
     }, wait);
   }
 
-  async function get_pstd_kno_and_link(knms) {
+  function article_timestamp_key(article) {
+    if (!article) return "";
+    const values = Array.from(
+      article.querySelectorAll(".etc time[datetime]")
+    ).map((time) => time.getAttribute("datetime") || "");
+    const meta = article.querySelector(
+      '.etc meta[itemprop*="dateCreated"], meta[itemprop*="dateCreated"]'
+    );
+    if (meta) values.push(meta.getAttribute("content") || "");
+    return values.filter(Boolean).sort().pop() || "";
+  }
+
+  async function get_pstd_kno_and_link(knms, ego) {
     const candidates = Array.from(
       new Set(knms.filter((knm) => typeof knm === "string" && knm.length > 0))
     );
@@ -773,13 +811,33 @@
             xhr.responseText,
             "text/html"
           );
-          // 部分一致の検索結果から、投稿した知名と完全一致する記事だけを選ぶ。
-          const article = Array.from(
-            doc.querySelectorAll("article.mg.oln[data-kno]")
-          ).find((el) => article_name(el) === knm);
+          // 部分一致の検索結果から、投稿した知名と完全一致し、かつ
+          // 自分の輪郭である記事だけを選ぶ。同名が複数ある場合は
+          // 最新の描出日時のものを投稿直後の記事として扱う。
+          let article = null;
+          let best_key = "";
+          for (const el of doc.querySelectorAll(
+            "article.mg.oln[data-kno]"
+          )) {
+            if (article_name(el) !== knm) continue;
+            const raw_kno = el.dataset ? el.dataset.kno : "";
+            if (!raw_kno) continue;
+            const full_kno = complete_relative_kno(raw_kno, ego);
+            if (
+              normalize_ego(full_kno.split("/")[0]) !==
+              normalize_ego(ego)
+            ) {
+              continue;
+            }
+            const key = article_timestamp_key(el);
+            if (!article || key > best_key) {
+              article = el;
+              best_key = key;
+            }
+          }
           if (!article) continue;
 
-          const kno = article.dataset ? article.dataset.kno : null;
+          const kno = complete_relative_kno(article.dataset.kno, ego);
           if (!kno) continue;
 
           // 投稿本文（描写）内でサーバーが解釈したリンクだけを対象にする。
@@ -899,31 +957,65 @@
     return result.knos;
   }
 
-  async function search_or_create_knos_by_knms(knms, param) {
-    if (knms.length === 0) return { knos: [], created: [] };
+  function shared_search_task(name, ego, param) {
+    const lock_key = `${ego}\u0000${name}`;
+    const pending = search_create_locks.get(lock_key);
+    if (pending) return pending;
 
-    // 同じ名前の検索・作成が同時に走ると同名輪郭を二重作成するため、
-    // 単一名の処理は進行中のPromiseを共有する。
-    const lock_key =
-      knms.length === 1
-        ? `${normalize_ego(param.get("ego"))}\u0000${knms[0]}`
-        : null;
-    if (lock_key) {
-      const pending = search_create_locks.get(lock_key);
-      if (pending) return pending;
+    const task = search_or_create_knos_by_knms_inner([name], param);
+    search_create_locks.set(lock_key, task);
+    task.then(
+      () => {
+        if (search_create_locks.get(lock_key) === task) {
+          search_create_locks.delete(lock_key);
+        }
+      },
+      () => {
+        if (search_create_locks.get(lock_key) === task) {
+          search_create_locks.delete(lock_key);
+        }
+      }
+    );
+    return task;
+  }
+
+  async function search_or_create_knos_by_knms(knms, param) {
+    const names = Array.from(
+      new Set(
+        knms.filter(
+          (name) => typeof name === "string" && name.length > 0
+        )
+      )
+    );
+    if (names.length === 0) {
+      return { knos: [], created: [], multiple: [] };
     }
 
-    const task = search_or_create_knos_by_knms_inner(knms, param);
-    if (!lock_key) return task;
+    // 名前ごとに進行中の検索・作成を共有する。複数名の一括処理でも
+    // 同じ名前を同時に作成して重複しないようにする。
+    const ego = normalize_ego(param.get("ego"));
+    const results = await Promise.all(
+      names.map((name) => shared_search_task(name, ego, param))
+    );
 
-    search_create_locks.set(lock_key, task);
-    try {
-      return await task;
-    } finally {
-      if (search_create_locks.get(lock_key) === task) {
-        search_create_locks.delete(lock_key);
+    const knos = [];
+    const created = [];
+    const multiple = [];
+    const seen = new Set();
+    for (const result of results) {
+      for (const kno of (result && result.knos) || []) {
+        if (!kno || seen.has(kno)) continue;
+        seen.add(kno);
+        knos.push(kno);
+      }
+      for (const name of (result && result.created) || []) {
+        if (!created.includes(name)) created.push(name);
+      }
+      for (const name of (result && result.multiple) || []) {
+        if (!multiple.includes(name)) multiple.push(name);
       }
     }
+    return { knos, created, multiple };
   }
 
   async function search_or_create_knos_by_knms_inner(knms, param) {
@@ -1162,7 +1254,9 @@
 
   function normalize_kno(kno) {
     if (typeof kno !== "string") return null;
-    const match = kno.match(/^K#([0-9A-Z]+)\/([0-9A-Z-]+)$/i);
+    const match = kno.match(
+      /^K#([0-9A-Z]+(?:-[0-9A-Z]+)*)\/([0-9A-Z]+(?:-[0-9A-Z]+)*)$/i
+    );
     if (!match) return null;
     return `K#${match[1].toUpperCase()}/${match[2].toUpperCase()}`;
   }
@@ -1427,8 +1521,17 @@
       if (draw_form_moved_node && draw_form_moved_node.isConnected) {
         const parent = draw_form_moved_node.parentElement;
         const sgn = document.getElementById("sgn_drw");
+        const next =
+          draw_form_parent === parent ? draw_form_next_sibling : null;
+        const has_next =
+          next && next.isConnected && next.parentElement === parent;
         if (parent) {
-          if (sgn && sgn.parentElement === parent) {
+          if (has_next) {
+            if (sgn && sgn.parentElement === parent && sgn !== next) {
+              parent.insertBefore(sgn, next);
+            }
+            parent.insertBefore(draw_form_moved_node, next);
+          } else if (sgn && sgn.parentElement === parent) {
             parent.append(sgn, draw_form_moved_node);
           } else {
             parent.append(draw_form_moved_node);
@@ -1436,20 +1539,32 @@
         }
       }
       draw_form_moved_node = null;
+      draw_form_parent = null;
+      draw_form_next_sibling = null;
       return;
     }
 
     const drw = document.getElementById("drw");
     if (!drw || !drw.parentElement) {
       draw_form_moved_node = null;
+      draw_form_parent = null;
+      draw_form_next_sibling = null;
       return;
     }
     const parent = drw.parentElement;
     const sgn = document.getElementById("sgn_drw");
     const has_sgn = sgn && sgn.parentElement === parent;
+    if (
+      !draw_form_parent ||
+      draw_form_parent !== parent ||
+      draw_form_moved_node !== drw
+    ) {
+      draw_form_parent = parent;
+      draw_form_next_sibling = drw.nextSibling;
+    }
     const first = parent.firstElementChild;
     if (first !== drw && (!has_sgn || first !== sgn)) {
-      if (sgn && sgn.parentElement === parent) {
+      if (has_sgn) {
         parent.prepend(sgn, drw);
       } else {
         parent.prepend(drw);
@@ -2987,10 +3102,17 @@
       const matched = url.pathname.match(
         /^\/KNo\.([A-Za-z0-9-]+)\/([A-Za-z0-9-]+)\/?$/
       );
-      if (matched) return `K#${matched[1]}/${matched[2]}`;
+      if (matched) {
+        return `K#${matched[1].toUpperCase()}/${matched[2].toUpperCase()}`;
+      }
       for (const key of ["fg", "bg"]) {
-        const value = url.searchParams.get(key);
-        if (value && /^KNo\./.test(value)) return hash_kno(value);
+        const value = url.searchParams.get(key) || "";
+        const query = value.match(
+          /^KNo\.([0-9A-Z-]+)\/([0-9A-Z-]+)/i
+        );
+        if (query) {
+          return `K#${query[1].toUpperCase()}/${query[2].toUpperCase()}`;
+        }
       }
     } catch (error) {
       // 解釈できないURLは対象外
@@ -3004,7 +3126,7 @@
       const url = new URL(href, location.href);
       if (url.origin !== location.origin) return null;
       const keyword = url.searchParams.get("kw") || "";
-      const matched = keyword.match(/K#([0-9A-Z]{1,4})/i);
+      const matched = keyword.match(/K#([0-9A-Z]+(?:-[0-9A-Z]+)*)/i);
       return matched ? `K#${matched[1].toUpperCase()}` : null;
     } catch (error) {
       // 解釈できないURLは対象外
@@ -3465,8 +3587,22 @@
   function sanitize_ball_preview(ball) {
     ball.querySelectorAll("[id]").forEach((el) => el.removeAttribute("id"));
     ball
-      .querySelectorAll(".fixbl, script, style")
+      .querySelectorAll(".fixbl, script, style, iframe, object, embed")
       .forEach((el) => el.remove());
+    ball.querySelectorAll("*").forEach((el) => {
+      for (const attr of Array.from(el.attributes)) {
+        if (/^on/i.test(attr.name)) {
+          el.removeAttribute(attr.name);
+          continue;
+        }
+        if (
+          ["href", "src", "xlink:href"].includes(attr.name) &&
+          /^\s*javascript:/i.test(attr.value)
+        ) {
+          el.removeAttribute(attr.name);
+        }
+      }
+    });
     // ホバー内からは「描き直す」ボタンを出さない。
     ball
       .querySelectorAll("article.mg.oln > .etc button.ed")
@@ -7177,7 +7313,26 @@
     }
     if (event.isComposing) return;
     const target = event.target;
-    if (!(target instanceof Element) || !target.closest("#drw")) return;
+    if (!(target instanceof Element)) return;
+
+    // 既存輪郭の書き直しでも、Ctrl+Enter を通常の「完了」クリックと
+    // 同じ警告フローへ通す。公式クライアントは Ctrl+Enter で
+    // rdrw / rdrw_knm を直接呼ぶため、クリック監視だけでは警告を
+    // 迂回できてしまう。
+    const article = target.closest("article.mg.oln[data-kno]");
+    if (article) {
+      if (!target.closest(".ikon.ed, .dln.ed")) return;
+      const article_save = article.querySelector(
+        ":scope > .etc button.sv:not(.dlt-util-delete)"
+      );
+      if (!article_save) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      article_save.click();
+      return;
+    }
+
+    if (!target.closest("#drw")) return;
 
     // Ctrl+Enter の公式保存を止め、通常の「描き出す」クリックと同じ
     // 警告フローへ通す。
@@ -7232,6 +7387,115 @@
     } catch (error) {
       return "14";
     }
+  }
+
+  function resolve_edit_upub(kno) {
+    const target = normalize_kno(kno);
+    if (!target) return "14";
+
+    try {
+      const ae = get_delite_ae();
+      if (ae && ae.DG && typeof ae.DG.oln === "function") {
+        const oln = ae.DG.oln(target);
+        if (oln && typeof oln.upub === "function") {
+          const value = String(oln.upub());
+          if (value === "0" || value === "14") return value;
+        }
+      }
+    } catch (error) {
+      // DOM から読む
+    }
+
+    const article = Array.from(
+      document.querySelectorAll("article.mg.oln[data-kno]")
+    ).find((el) => normalize_kno(el.getAttribute("data-kno")) === target);
+    const selected =
+      article &&
+      article.querySelector(
+        ":scope > .upub button.seld, :scope > .upub .seld, .upub button.seld"
+      );
+    if (selected && (selected.value === "0" || selected.value === "14")) {
+      return selected.value;
+    }
+    // 取得できない場合は、誤って公開しない側に倒す。
+    return "14";
+  }
+
+  function update_edited_name_local(kno, name) {
+    const target = normalize_kno(kno);
+    if (!target || typeof name !== "string") return;
+
+    try {
+      const ae = get_delite_ae();
+      for (const dg of [ae && ae.DG && ae.DG.hng, ae && ae.DG && ae.DG.main]) {
+        if (!dg || !dg.own_oln || !dg.own_oln[target]) continue;
+        if (typeof dg.oln !== "function") continue;
+        const oln = dg.oln(target);
+        if (!oln) continue;
+        try {
+          oln.own_knm = name;
+        } catch (error) {
+          // DOM 側だけ更新する
+        }
+      }
+    } catch (error) {
+      // 公式モデルを更新できなくても表示は直す
+    }
+
+    document.querySelectorAll("article.mg.oln[data-kno]").forEach((article) => {
+      if (normalize_kno(article.getAttribute("data-kno")) !== target) return;
+      const knm = article.querySelector(":scope > .ikon .knm");
+      if (!knm || knm.tagName === "INPUT") return;
+      if (knm.getAttribute("data-src") !== name) {
+        knm.setAttribute("data-src", name);
+      }
+      article.dataset.dltUtilOrigName = name;
+    });
+  }
+
+  function watch_edited_name_local(kno, name) {
+    const target = normalize_kno(kno);
+    if (!target) return;
+    const previous = edited_name_watchers.get(target);
+    if (previous) {
+      if (previous.observer) previous.observer.disconnect();
+      for (const timer of previous.timers) clearTimeout(timer);
+    }
+
+    const record = { observer: null, timers: [] };
+    edited_name_watchers.set(target, record);
+    const update = () => update_edited_name_local(target, name);
+    update();
+    for (const delay of [0, 100, 300, 1000, 2500]) {
+      record.timers.push(setTimeout(update, delay));
+    }
+    if (typeof MutationObserver !== "function") {
+      setTimeout(() => {
+        if (edited_name_watchers.get(target) === record) {
+          edited_name_watchers.delete(target);
+        }
+      }, 3000);
+      return;
+    }
+    const observer = new MutationObserver(update);
+    record.observer = observer;
+    try {
+      observer.observe(document.documentElement, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["data-src"],
+      });
+    } catch (error) {
+      observer.disconnect();
+      record.observer = null;
+    }
+    setTimeout(() => {
+      observer.disconnect();
+      if (edited_name_watchers.get(target) === record) {
+        edited_name_watchers.delete(target);
+      }
+    }, 3000);
   }
 
   function notify_link_error(error) {

@@ -17,6 +17,31 @@
     return DELITE_URL_RE.test(String(url || ""));
   }
 
+  function set_action_title(tabId, title) {
+    chrome.action.setTitle({ tabId, title }, () => {
+      void chrome.runtime.lastError;
+    });
+  }
+
+  function sync_action_title(tabId, url) {
+    if (!is_http_url(url) || is_delite_url(url)) {
+      set_action_title(tabId, "Delite Util");
+      return;
+    }
+    send_to_tab(tabId, { type: "dlt-page-outline:state" })
+      .then((response) => {
+        set_action_title(
+          tabId,
+          response && response.visible
+            ? "ページ輪郭を非表示"
+            : "ページ輪郭を表示"
+        );
+      })
+      .catch(() => {
+        set_action_title(tabId, "ページ輪郭を表示");
+      });
+  }
+
   function set_action_popup(tabId, url) {
     if (typeof tabId !== "number") return;
     // デライト以外の http(s) ページではポップアップを出さず、
@@ -26,6 +51,7 @@
     chrome.action.setPopup({ tabId, popup }, () => {
       void chrome.runtime.lastError;
     });
+    sync_action_title(tabId, url);
   }
 
   function sync_all_tabs() {
@@ -121,6 +147,44 @@
     }, 6000);
   }
 
+  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (
+      message &&
+      message.type === "dlt-page-outline:visibility" &&
+      sender &&
+      sender.tab &&
+      typeof sender.tab.id === "number"
+    ) {
+      set_action_title(
+        sender.tab.id,
+        message.visible ? "ページ輪郭を非表示" : "ページ輪郭を表示"
+      );
+      sendResponse({ ok: true });
+      return;
+    }
+    if (!message || message.type !== "dlt-util-open-tab") return;
+    let target;
+    try {
+      target = new URL(String(message.url || ""), DLT_ORIGIN);
+    } catch (error) {
+      sendResponse({ error: "URL を解釈できませんでした" });
+      return;
+    }
+    if (target.origin !== DLT_ORIGIN) {
+      sendResponse({ error: "デライト以外のURLは開けません" });
+      return;
+    }
+    chrome.tabs.create({ url: target.href }, (tab) => {
+      const error = chrome.runtime.lastError;
+      if (error) {
+        sendResponse({ error: error.message });
+      } else {
+        sendResponse({ ok: true, tabId: tab && tab.id });
+      }
+    });
+    return true;
+  });
+
   chrome.runtime.onInstalled.addListener(sync_all_tabs);
   chrome.runtime.onStartup.addListener(sync_all_tabs);
   chrome.tabs.onActivated.addListener(({ tabId }) => {
@@ -180,8 +244,17 @@
         };
         if (message.body != null) init.body = String(message.body);
 
-        const response = await fetch(url.href, init);
-        const text = await response.text();
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 15000);
+        init.signal = controller.signal;
+        let response;
+        let text;
+        try {
+          response = await fetch(url.href, init);
+          text = await response.text();
+        } finally {
+          clearTimeout(timeout);
+        }
         const headers = {};
         response.headers.forEach((value, key) => {
           headers[key] = value;

@@ -481,10 +481,11 @@
     for (const item of ITEMS) {
       const change = changes[storageKey(item)];
       if (!change) continue;
-      state[item.key] =
-        item.key === "page_public"
-          ? change.newValue === true
-          : change.newValue !== false;
+      if (typeof change.newValue === "boolean") {
+        state[item.key] = change.newValue;
+      } else {
+        state[item.key] = DEFAULTS[item.key];
+      }
       changed = true;
     }
     if (changed) {
