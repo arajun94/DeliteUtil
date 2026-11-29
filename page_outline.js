@@ -1530,6 +1530,46 @@
     .po-bar.po-busy .drg_in {
       opacity: 0.6;
     }
+    /* set_status() が使う中央メッセージ。未使用に見えても削除しない。 */
+    .po-status {
+      position: fixed;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      z-index: 1000;
+      max-width: min(520px, calc(100vw - 32px));
+      padding: 0.6em 1em;
+      border: 1px solid var(--bdr-col-mini, rgba(128, 128, 128, 0.4));
+      border-radius: 8px;
+      background-color: var(--bg-col-mini, #fff);
+      color: var(--col, #333);
+      box-shadow: 2px 2px 5px 2px var(--shdw-col-mini, rgba(0, 0, 0, 0.2));
+      font-size: 14px;
+      line-height: 1.6;
+      text-align: center;
+      pointer-events: none;
+    }
+    .po-status.is-error {
+      border-color: var(--bg-col-err, mistyrose);
+      background-color: var(--bg-col-err, mistyrose);
+    }
+    /* show_copy_tip() が使うチップそばのメッセージ。 */
+    .po-copy-tip {
+      position: fixed;
+      z-index: 100;
+      padding: 2px 6px;
+      border: 1px solid var(--bdr-col-mini, rgba(128, 128, 128, 0.4));
+      border-radius: 4px;
+      background-color: var(--bg-col-tip, #ffefaa);
+      color: #000;
+      font-size: 11px;
+      line-height: 1.4;
+      white-space: nowrap;
+      pointer-events: none;
+    }
+    .po-copy-tip.is-error {
+      background-color: var(--bg-col-err, mistyrose);
+    }
     .po-are-btn {
       position: absolute;
       z-index: 6;
