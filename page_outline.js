@@ -27,6 +27,7 @@
     field_hover_focus: "dltUtilFieldHoverFocus",
     prevent_self: "dltUtilPreventSelf",
     page_public: "dltUtilPagePublic",
+    chip_copy: "dltUtilChipCopy",
   };
   const SETTING_DEFAULTS = {
     [SETTING_KEYS.enabled]: true,
@@ -37,6 +38,7 @@
     [SETTING_KEYS.field_hover_focus]: true,
     [SETTING_KEYS.prevent_self]: true,
     [SETTING_KEYS.page_public]: false,
+    [SETTING_KEYS.chip_copy]: true,
   };
 
   const settings = {
@@ -48,6 +50,7 @@
     field_hover_focus: true,
     prevent_self: true,
     page_public: false,
+    chip_copy: true,
   };
 
   const state = {
@@ -158,6 +161,7 @@
       data[SETTING_KEYS.field_hover_focus] !== false;
     settings.prevent_self = data[SETTING_KEYS.prevent_self] !== false;
     settings.page_public = data[SETTING_KEYS.page_public] === true;
+    settings.chip_copy = data[SETTING_KEYS.chip_copy] !== false;
   }
 
   async function loadSettings() {
@@ -1842,13 +1846,19 @@
   }
 
   function bind_knob_copy(knob, item, name) {
+    if (!settings.chip_copy) {
+      knob.title = "";
+      return;
+    }
     knob.title = "クリックでコピー";
     knob.addEventListener("click", (event) => {
+      if (!settings.chip_copy) return;
       event.preventDefault();
       event.stopPropagation();
       const label = String(name || item.name || "あれ").trim() || "あれ";
       const text = `{${label} ${item.kno}}`;
       copy_text_to_clipboard(text).then((ok) => {
+        if (!settings.chip_copy) return;
         // コピー完了はサイト実装のチップと同じく、チップのそばに表示する。
         show_copy_tip(
           knob,
@@ -1892,7 +1902,6 @@
     const available =
       state.visible &&
       settings.enabled &&
-      settings.link_field &&
       settings.are_button &&
       settings.nameless &&
       state.fieldOpen[direction] &&
@@ -2683,7 +2692,6 @@
       event.stopPropagation();
       if (
         event.shiftKey &&
-        settings.link_field &&
         settings.are_button &&
         settings.nameless
       ) {
@@ -3160,7 +3168,7 @@
 
   async function add_nameless(direction) {
     if (state.busy || !settings.enabled) return;
-    if (!settings.link_field || !settings.are_button || !settings.nameless) {
+    if (!settings.are_button || !settings.nameless) {
       return;
     }
     set_busy(true);
@@ -4410,7 +4418,7 @@
 
   async function add_draw_ball_nameless(layer, item, zone) {
     if (state.customHoverBusy || !settings.enabled) return;
-    if (!settings.link_field || !settings.are_button || !settings.nameless) {
+    if (!settings.are_button || !settings.nameless) {
       return;
     }
     set_draw_ball_busy(layer, true);

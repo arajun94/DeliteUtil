@@ -17,6 +17,10 @@
     warn_duplicate: "dltUtilWarnDuplicate",
     prevent_self: "dltUtilPreventSelf",
     field_hover_focus: "dltUtilFieldHoverFocus",
+    delete_button: "dltUtilDeleteButton",
+    brace_tab: "dltUtilBraceTab",
+    chip_copy: "dltUtilChipCopy",
+    relation_sync: "dltUtilRelationSync",
   };
   const LOCAL_STORAGE_KEYS = {
     enabled: "dlt_util_enabled",
@@ -32,6 +36,10 @@
     warn_duplicate: "dlt_util_warn_duplicate",
     prevent_self: "dlt_util_prevent_self",
     field_hover_focus: "dlt_util_field_hover_focus",
+    delete_button: "dlt_util_delete_button",
+    brace_tab: "dlt_util_brace_tab",
+    chip_copy: "dlt_util_chip_copy",
+    relation_sync: "dlt_util_relation_sync",
   };
 
   const current = {
@@ -48,6 +56,10 @@
     warn_duplicate: true,
     prevent_self: true,
     field_hover_focus: true,
+    delete_button: true,
+    brace_tab: true,
+    chip_copy: true,
+    relation_sync: true,
   };
   const DEFAULTS = Object.assign({}, current);
 
@@ -87,6 +99,10 @@
         warn_duplicate: current.warn_duplicate,
         prevent_self: current.prevent_self,
         field_hover_focus: current.field_hover_focus,
+        delete_button: current.delete_button,
+        brace_tab: current.brace_tab,
+        chip_copy: current.chip_copy,
+        relation_sync: current.relation_sync,
       },
       "*"
     );
@@ -119,6 +135,10 @@
       [STORAGE_KEYS.warn_duplicate]: true,
       [STORAGE_KEYS.prevent_self]: true,
       [STORAGE_KEYS.field_hover_focus]: true,
+      [STORAGE_KEYS.delete_button]: true,
+      [STORAGE_KEYS.brace_tab]: true,
+      [STORAGE_KEYS.chip_copy]: true,
+      [STORAGE_KEYS.relation_sync]: true,
     },
     (values) => {
       if (chrome.runtime.lastError) {
@@ -141,6 +161,10 @@
         prevent_self: values[STORAGE_KEYS.prevent_self] !== false,
         field_hover_focus:
           values[STORAGE_KEYS.field_hover_focus] !== false,
+        delete_button: values[STORAGE_KEYS.delete_button] !== false,
+        brace_tab: values[STORAGE_KEYS.brace_tab] !== false,
+        chip_copy: values[STORAGE_KEYS.chip_copy] !== false,
+        relation_sync: values[STORAGE_KEYS.relation_sync] !== false,
       };
       apply(Object.assign(initial, pending_patch || {}));
       pending_patch = null;
@@ -190,6 +214,10 @@
       warn_duplicate: current.warn_duplicate,
       prevent_self: current.prevent_self,
       field_hover_focus: current.field_hover_focus,
+      delete_button: current.delete_button,
+      brace_tab: current.brace_tab,
+      chip_copy: current.chip_copy,
+      relation_sync: current.relation_sync,
     });
   });
 

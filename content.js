@@ -17,6 +17,10 @@
   const WARN_DUPLICATE_STORAGE_KEY = "dlt_util_warn_duplicate";
   const FIELD_HOVER_FOCUS_STORAGE_KEY = "dlt_util_field_hover_focus";
   const PREVENT_SELF_STORAGE_KEY = "dlt_util_prevent_self";
+  const DELETE_BUTTON_STORAGE_KEY = "dlt_util_delete_button";
+  const BRACE_TAB_STORAGE_KEY = "dlt_util_brace_tab";
+  const CHIP_COPY_STORAGE_KEY = "dlt_util_chip_copy";
+  const RELATION_SYNC_STORAGE_KEY = "dlt_util_relation_sync";
   const DEFAULT_ENABLED = true;
 
   // 知名にこの名前を入れると、知名・描写とも空の輪郭として描出する。
@@ -55,6 +59,10 @@
     true
   );
   let enabled_prevent_self = load_flag(PREVENT_SELF_STORAGE_KEY, true);
+  let enabled_delete_button = load_flag(DELETE_BUTTON_STORAGE_KEY);
+  let enabled_brace_tab = load_flag(BRACE_TAB_STORAGE_KEY);
+  let enabled_chip_copy = load_flag(CHIP_COPY_STORAGE_KEY);
+  let enabled_relation_sync = load_flag(RELATION_SYNC_STORAGE_KEY);
   // 起動直後の bridge メッセージでも参照できるよう、UI状態は先に初期化する。
   let copy_tip_el = null;
   let copy_tip_hide_timer = null;
@@ -280,6 +288,32 @@
     if (typeof data.prevent_self === "boolean") {
       enabled_prevent_self = data.prevent_self;
       persist_flag(PREVENT_SELF_STORAGE_KEY, enabled_prevent_self);
+    }
+    if (typeof data.delete_button === "boolean") {
+      enabled_delete_button = data.delete_button;
+      persist_flag(DELETE_BUTTON_STORAGE_KEY, enabled_delete_button);
+      if (enabled_delete_button) {
+        install_delete_buttons();
+      } else {
+        if (delete_ui_timer) {
+          clearTimeout(delete_ui_timer);
+          delete_ui_timer = null;
+        }
+        remove_delete_ui();
+      }
+    }
+    if (typeof data.brace_tab === "boolean") {
+      enabled_brace_tab = data.brace_tab;
+      persist_flag(BRACE_TAB_STORAGE_KEY, enabled_brace_tab);
+    }
+    if (typeof data.chip_copy === "boolean") {
+      enabled_chip_copy = data.chip_copy;
+      persist_flag(CHIP_COPY_STORAGE_KEY, enabled_chip_copy);
+      if (!enabled_chip_copy) remove_copy_tip();
+    }
+    if (typeof data.relation_sync === "boolean") {
+      enabled_relation_sync = data.relation_sync;
+      persist_flag(RELATION_SYNC_STORAGE_KEY, enabled_relation_sync);
     }
 
     sync_draw_form_links();
@@ -1343,11 +1377,11 @@
     install_delete_buttons();
 
     const observer = new MutationObserver(() => {
-      if (!enabled) return;
+      if (!enabled || !enabled_delete_button) return;
       if (delete_ui_timer) return;
       delete_ui_timer = setTimeout(() => {
         delete_ui_timer = null;
-        if (!enabled) return;
+        if (!enabled || !enabled_delete_button) return;
         install_delete_buttons();
       }, 80);
     });
@@ -1357,12 +1391,9 @@
   }
 
   function are_button_available() {
-    return !!(
-      enabled &&
-      enabled_nameless &&
-      enabled_link_field &&
-      enabled_are_button
-    );
+    // 「あれ」ボタンは無名無描写輪郭を作る機能なので、前提は
+    // 無名無描写だけにする（前景・後景の欄の自動引き入れとは独立）。
+    return !!(enabled && enabled_nameless && enabled_are_button);
   }
 
   function handle_are_button_visibility(event) {
@@ -2663,7 +2694,7 @@
   }
 
   function handle_copy_knob_touch_start(event) {
-    if (!enabled) return;
+    if (!enabled || !enabled_chip_copy) return;
     const found = find_copy_target(event.target, true);
     if (!found) return;
     show_copy_tip(found.knob, "クリックでコピー");
@@ -2674,7 +2705,7 @@
   }
 
   function handle_copy_knob_click(event) {
-    if (!enabled) return;
+    if (!enabled || !enabled_chip_copy) return;
     const from_touch = is_touch_click(event);
     const found = find_copy_target(event.target, from_touch);
     if (!found) return;
@@ -2684,7 +2715,7 @@
     event.preventDefault();
     event.stopImmediatePropagation();
     copy_text_to_clipboard(text, (ok) => {
-      if (!enabled || !enabled_hover) return;
+      if (!enabled || !enabled_chip_copy) return;
       show_copy_tip(
         found.knob,
         ok ? "コピー完了" : "コピーできませんでした",
@@ -2902,7 +2933,7 @@
   }
 
   function handle_brace_tab_key(event) {
-    if (!enabled) return;
+    if (!enabled || !enabled_brace_tab) return;
     if (
       event.key !== "Tab" ||
       event.altKey ||
@@ -4529,29 +4560,18 @@
     const value = target.value.trim();
     if (!value) return;
 
-    // 前景・後景の欄の自動処理がオフのときは、描出フォームの
-    // メニューは表示しても、名前からの検索・作成・引き入れは行わない。
-    // 輪符（K#...）は描出フォームのチップとして引き入れる。
-    if (!enabled_link_field) {
-      const in_draw_form = !!target.closest("#drw") && enabled_draw_form;
-      if (!in_draw_form || !extract_kno(value)) {
-        if (in_draw_form) {
-          event.preventDefault();
-          event.stopImmediatePropagation();
-        }
-        return;
-      }
-    }
-
     const preview_panel = target.closest(".dlt-util-draw-ball");
     const in_draw_form = !!target.closest("#drw");
+    // 各画面の欄は、その画面の機能だけで動作させる。
+    // 通常の輪郭は link_field、描出フォームは draw_form、
+    // 吹き描き内は hover がそれぞれ担当する。
     const should_handle =
       preview_panel
         ? enabled_hover
         : in_draw_form
-        ? enabled_draw_form &&
-          (enabled_link_field || !!extract_kno(value))
+        ? enabled_draw_form
         : enabled_link_field;
+    if (!should_handle) return;
 
     // スマホでは、既に文字が入っている欄が黄色（フォーカス）になって
     // いない場合、最初のタップはフォーカスだけにする。もう一度
@@ -4605,7 +4625,6 @@
     // 描出時の fg / bg として送信されるようにする。
     if (target.closest("#drw")) {
       if (!enabled_draw_form) return;
-      if (!enabled_link_field && !extract_kno(value)) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       resolve_draw_form_link(target, value);
@@ -5182,11 +5201,7 @@
 
     const direction = input.closest(".bg") ? "bg" : "fg";
     const original = input.value;
-    const names_allowed = enabled_link_field;
-    const all_entries = parse_field_links(value);
-    const entries = enabled_link_field
-      ? all_entries
-      : all_entries.filter((entry) => entry.kno);
+    const entries = parse_field_links(value);
     if (entries.length === 0) return;
 
     remember_list_refresh_anchor(input.closest("#drw"));
@@ -5207,11 +5222,7 @@
         ego
       );
 
-      if (
-        !enabled ||
-        !enabled_draw_form ||
-        (names_allowed && !enabled_link_field)
-      ) {
+      if (!enabled || !enabled_draw_form) {
         input.value = original;
         input.removeAttribute("aria-busy");
         input.style.opacity = "";
@@ -5250,12 +5261,10 @@
         );
       }
 
-      const remaining = all_entries
-        .filter((entry) => !entries.includes(entry))
-        .concat(ambiguous, failed);
+      const remaining = ambiguous.concat(failed);
       input.value = format_remaining_field_entries(
         value,
-        all_entries,
+        entries,
         remaining
       );
       input.removeAttribute("aria-busy");
@@ -5271,7 +5280,7 @@
   }
 
   async function resolve_ball_preview_link(input, value) {
-    if (!enabled || !enabled_link_field) return;
+    if (!enabled || !enabled_hover) return;
 
     const ball = input.closest(".dlt-util-draw-ball .bln");
     const article = ball && ball.querySelector("article.mg.oln[data-kno]");
@@ -5295,7 +5304,7 @@
         ego
       );
 
-      if (!enabled || !enabled_hover || !enabled_link_field) {
+      if (!enabled || !enabled_hover) {
         input.value = original;
         input.removeAttribute("aria-busy");
         input.style.opacity = "";
@@ -5379,7 +5388,7 @@
       input.removeAttribute("aria-busy");
       input.style.opacity = "";
       focus_link_field(input);
-      if (enabled && enabled_link_field) notify_link_error(error);
+      if (enabled && enabled_hover) notify_link_error(error);
     }
   }
 
@@ -5731,6 +5740,7 @@
 
   // 前景・後景の関係が変わったとき、現在の一覧に関係する場合だけ更新する。
   function note_relation_change(ae, fg, bg) {
+    if (!enabled || !enabled_relation_sync) return;
     const view = current_view_outline();
     if (!view) return;
 
@@ -5755,6 +5765,7 @@
   }
 
   function note_relation_change_pl(ae, fgs, bgs) {
+    if (!enabled || !enabled_relation_sync) return;
     const view = current_view_outline();
     if (!view) return;
 
@@ -6382,7 +6393,12 @@
 
   function name_drag_source(target) {
     if (!(target instanceof Element)) return null;
-    if (!enabled || !enabled_link_field) return null;
+    if (
+      !enabled ||
+      (!enabled_link_field && !enabled_draw_form && !enabled_hover)
+    ) {
+      return null;
+    }
     const link = target.closest("a.oln_unk, a.oln");
     if (!link) return null;
     if (link.closest(".ikon, .bln.mini")) return null;
@@ -6494,15 +6510,25 @@
     const data = read_draw_form_drag_data(event.dataTransfer);
     if (!data || !data.entries || data.entries.length === 0) return;
 
+    // 名前のドロップは、その画面の引き入れ機能がオンのときだけ扱う。
+    const names_allowed =
+      in_drw ||
+      !!zone.closest(".dlt-util-draw-ball") ||
+      enabled_link_field;
+    const entries = names_allowed
+      ? data.entries
+      : data.entries.filter((entry) => entry.kno);
+    if (entries.length === 0) return;
+
     event.preventDefault();
     event.stopPropagation();
     zone.classList.remove("hl");
 
     const direction = zone.classList.contains("bg") ? "bg" : "fg";
     if (in_drw) {
-      resolve_draw_form_drop_entries(direction, data.entries, zone);
+      resolve_draw_form_drop_entries(direction, entries, zone);
     } else {
-      resolve_outline_drop_entries(direction, data.entries, zone);
+      resolve_outline_drop_entries(direction, entries, zone);
     }
   }
 
@@ -6660,10 +6686,8 @@
     );
     if (parsed.length === 0) return null;
 
-    // 知番の無い名前は、文字列での引き入れがオンのときだけ扱う。
-    const entries = enabled_link_field
-      ? parsed
-      : parsed.filter((entry) => entry.kno);
+    // 描出フォームは draw_form 単独で名前の引き入れを扱う。
+    const entries = parsed;
     if (entries.length === 0) return null;
 
     // 括弧付きリンクや複数リンクを含む文字列は、入力欄と同じように
@@ -7556,7 +7580,7 @@
   }
 
   function install_delete_buttons() {
-    if (!enabled) {
+    if (!enabled || !enabled_delete_button) {
       remove_delete_ui();
       return;
     }

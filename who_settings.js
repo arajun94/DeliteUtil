@@ -19,6 +19,10 @@
     prevent_self: "dltUtilPreventSelf",
     field_hover_focus: "dltUtilFieldHoverFocus",
     page_public: "dltUtilPagePublic",
+    delete_button: "dltUtilDeleteButton",
+    brace_tab: "dltUtilBraceTab",
+    chip_copy: "dltUtilChipCopy",
+    relation_sync: "dltUtilRelationSync",
   };
 
   const DEFAULTS = {
@@ -36,6 +40,19 @@
     prevent_self: true,
     field_hover_focus: true,
     page_public: false,
+    delete_button: true,
+    brace_tab: true,
+    chip_copy: true,
+    relation_sync: true,
+  };
+
+  // 機能の前提。前提が満たされない間はスイッチを無効化する。
+  // 同じカテゴリ内の機能だけを前提にし、別カテゴリへは依存させない。
+  const FEATURE_DEPENDENCIES = {
+    are_button: ["nameless"],
+  };
+  const FEATURE_LABELS = {
+    nameless: "無名無描写",
   };
 
   const CATEGORIES = [
@@ -71,9 +88,21 @@
             "書き直し画面と新規描出フォームに、描写全文をコピーするボタンを表示します。",
         },
         {
+          key: "brace_tab",
+          label: "描写に {} を挿入",
+          desc:
+            "描写欄で文字列を選択して Tab キーを押すと、選択範囲を「{}」で囲む／解除します。",
+        },
+        {
           key: "nameless",
           label: "無名無描写",
           desc: "知名・描写が空でも輪郭を描出できます。",
+        },
+        {
+          key: "are_button",
+          label: "「あれ」ボタン",
+          desc:
+            "前景・後景欄の右端に、新しい無名無描写輪郭を引き入れるボタンを表示します。「無名無描写」がオンのときだけ有効化できます。",
         },
         {
           key: "warn_duplicate",
@@ -84,12 +113,13 @@
       ],
     },
     {
-      title: "前景・後景",
+      title: "引き入れ欄",
       items: [
         {
           key: "link_field",
           label: "前景・後景の欄に文字列で引き入れ",
-          desc: "前景・後景の欄に入れた文字列を自動で引き入れます。",
+          desc:
+            "通常の輪郭（とページ輪郭）の前景・後景欄に入れた文字列を自動で引き入れます。描出フォームは「描出フォームに引き入れ」、吹き描き内は「ホバー置き換え」がそれぞれ担当します。",
         },
         {
           key: "prevent_self",
@@ -104,10 +134,10 @@
             "欄にマウスを合わせるとフォーカスし、離すと黄色い枠を解除します。",
         },
         {
-          key: "are_button",
-          label: "「あれ」ボタン",
+          key: "relation_sync",
+          label: "関係変更時に一覧を同期",
           desc:
-            "前景・後景欄の右端に、無名無描写輪郭を引き入れるボタンを表示します。",
+            "公式の引き入れ・引き外しで、開いている前景・後景の一覧や件数を更新します。",
         },
       ],
     },
@@ -117,7 +147,8 @@
         {
           key: "draw_form",
           label: "描出フォームに引き入れ",
-          desc: "描出フォームでも通常の輪郭と同じように引き入れます。",
+          desc:
+            "描出フォームの引き入れ欄・チップ・ドラッグ＆ドロップ・保存を有効にします。欄の名前／K# の自動処理と、描出後の一覧更新時の画面位置保持を含みます。",
         },
         {
           key: "draw_top",
@@ -133,7 +164,24 @@
           key: "hover",
           label: "ホバー置き換え",
           desc:
-            "前景・後景・描写内輪括のホバーを、吹き描き表示に置き換えます。オフのときは公式ミニを表示します。",
+            "前景・後景・描写内輪括のホバーを、吹き描き表示に置き換えます。吹き描き内の欄の名前／K# の自動処理も含みます。オフのときは公式ミニを表示します。",
+        },
+        {
+          key: "chip_copy",
+          label: "チップの輪符コピー",
+          desc:
+            "チップの「{」「}」をクリック／タップして輪符をコピーします。",
+        },
+      ],
+    },
+    {
+      title: "輪郭の編集",
+      items: [
+        {
+          key: "delete_button",
+          label: "この輪郭を削除",
+          desc:
+            "書き直し画面の「完了」横に、輪郭を削除するボタンを表示します。",
         },
       ],
     },
@@ -170,6 +218,19 @@
     return STORAGE_KEYS[item.key];
   }
 
+  function dependencies_met(key) {
+    const dependencies = FEATURE_DEPENDENCIES[key] || [];
+    return dependencies.every((dependency) => !!state[dependency]);
+  }
+
+  function dependency_message(key) {
+    const dependencies = FEATURE_DEPENDENCIES[key] || [];
+    if (dependencies.length === 0) return "";
+    return `${dependencies
+      .map((dependency) => FEATURE_LABELS[dependency] || dependency)
+      .join("と")}をオンにすると有効化できます`;
+  }
+
   function create_switch(item) {
     const wrapper = document.createElement("span");
     wrapper.className = "dlt-util-switch";
@@ -189,14 +250,11 @@
     wrapper.appendChild(track);
 
     input.addEventListener("change", () => {
-      if (!loaded) {
+      if (!loaded || !dependencies_met(item.key)) {
         render();
         return;
       }
       state[item.key] = input.checked;
-      if (item.key === "nameless" || item.key === "link_field") {
-        normalize_are_button();
-      }
       render();
       save(item);
     });
@@ -264,7 +322,7 @@
     const intro = document.createElement("p");
     intro.className = "dsc";
     intro.textContent =
-      "Delite Util の設定です。変更はすぐに保存され、デライトの各ページとページ輪郭に反映されます。";
+      "Delite Util の設定です。変更はすぐに保存され、デライトの各ページとページ輪郭に反映されます。各変更点と設定の対応は README の「設定と変更点の対応」にまとめています。";
     section.appendChild(intro);
 
     const save_line = document.createElement("p");
@@ -344,15 +402,6 @@
     }
   }
 
-  function normalize_are_button() {
-    if ((!state.link_field || !state.nameless) && state.are_button) {
-      state.are_button = false;
-      chrome.storage.local.set({
-        [STORAGE_KEYS.are_button]: false,
-      });
-    }
-  }
-
   function is_effective() {
     return (
       state.knm ||
@@ -363,26 +412,27 @@
       state.draw_top ||
       state.copy_dln ||
       state.hover ||
-      state.warn_duplicate
+      state.warn_duplicate ||
+      state.delete_button ||
+      state.brace_tab ||
+      state.chip_copy ||
+      state.relation_sync
     );
   }
 
   function render() {
     for (const [key, record] of inputs) {
       const { input, row } = record;
-      input.checked = !!state[key];
+      const available = dependencies_met(key);
+      input.checked = !!state[key] && available;
 
       let disabled = !loaded;
       if (loaded && key !== "enabled" && key !== "page_public") {
         disabled = !state.enabled;
       }
-      if (
-        key === "are_button" &&
-        (!state.link_field || !state.nameless)
-      ) {
-        disabled = true;
-      }
+      if (!available) disabled = true;
       input.disabled = disabled;
+      input.title = available ? "" : dependency_message(key);
       row.classList.toggle("is-disabled", disabled);
     }
 
@@ -399,14 +449,6 @@
           : "停止中";
         statusEl.dataset.enabled = String(effective);
       }
-    }
-
-    const areRecord = inputs.get("are_button");
-    if (areRecord) {
-      areRecord.input.title =
-        !state.link_field || !state.nameless
-          ? "「前景・後景の欄に文字列で引き入れ」と「無名無描写」をオンにすると有効化できます"
-          : "";
     }
 
     if (hintEl) {
@@ -470,7 +512,6 @@
             : value !== false;
       }
       loaded = true;
-      normalize_are_button();
       render();
     });
   }
@@ -489,7 +530,6 @@
       changed = true;
     }
     if (changed) {
-      normalize_are_button();
       render();
     }
   });

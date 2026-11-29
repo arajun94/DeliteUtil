@@ -15,6 +15,10 @@
     warn_duplicate: "dltUtilWarnDuplicate",
     prevent_self: "dltUtilPreventSelf",
     field_hover_focus: "dltUtilFieldHoverFocus",
+    delete_button: "dltUtilDeleteButton",
+    brace_tab: "dltUtilBraceTab",
+    chip_copy: "dltUtilChipCopy",
+    relation_sync: "dltUtilRelationSync",
   };
 
   const toggle = document.getElementById("toggle");
@@ -32,6 +36,10 @@
     "toggle-field-hover-focus"
   );
   const togglePreventSelf = document.getElementById("toggle-prevent-self");
+  const toggleDeleteButton = document.getElementById("toggle-delete-button");
+  const toggleBraceTab = document.getElementById("toggle-brace-tab");
+  const toggleChipCopy = document.getElementById("toggle-chip-copy");
+  const toggleRelationSync = document.getElementById("toggle-relation-sync");
   const status = document.getElementById("status");
   const options = document.getElementById("options");
   const hint = document.getElementById("hint");
@@ -57,6 +65,13 @@
     hint.textContent = message;
   }
 
+  const FEATURE_DEPENDENCIES = {
+    are_button: ["nameless"],
+  };
+  const FEATURE_LABELS = {
+    nameless: "無名無描写",
+  };
+
   const state = {
     enabled: true,
     knm: true,
@@ -71,6 +86,10 @@
     warn_duplicate: true,
     prevent_self: true,
     field_hover_focus: true,
+    delete_button: true,
+    brace_tab: true,
+    chip_copy: true,
+    relation_sync: true,
   };
   const DEFAULTS = Object.assign({}, state);
 
@@ -91,13 +110,24 @@
     warn_duplicate: false,
     prevent_self: false,
     field_hover_focus: false,
+    delete_button: false,
+    brace_tab: false,
+    chip_copy: false,
+    relation_sync: false,
   };
 
-  function normalizeAreButton() {
-    if ((!state.link_field || !state.nameless) && state.are_button) {
-      state.are_button = false;
-      chrome.storage.local.set({ [STORAGE_KEYS.are_button]: false });
-    }
+  function dependencies_met(key) {
+    return (FEATURE_DEPENDENCIES[key] || []).every(
+      (dependency) => !!state[dependency]
+    );
+  }
+
+  function dependency_message(key) {
+    const dependencies = FEATURE_DEPENDENCIES[key] || [];
+    if (dependencies.length === 0) return "";
+    return `${dependencies
+      .map((dependency) => FEATURE_LABELS[dependency] || dependency)
+      .join("と")}をオンにすると有効化できます`;
   }
 
   function render() {
@@ -106,7 +136,8 @@
     toggleDln.checked = state.dln;
     toggleNameless.checked = state.nameless;
     toggleLinkField.checked = state.link_field;
-    const areAvailable = state.link_field && state.nameless;
+    // 「あれ」ボタンの前提は無名無描写だけ。
+    const areAvailable = dependencies_met("are_button");
     toggleAreButton.checked = state.are_button && areAvailable;
     toggleDrawForm.checked = state.draw_form;
     toggleDrawTop.checked = state.draw_top;
@@ -115,6 +146,10 @@
     toggleWarnDuplicate.checked = state.warn_duplicate;
     toggleFieldHoverFocus.checked = state.field_hover_focus;
     togglePreventSelf.checked = state.prevent_self;
+    toggleDeleteButton.checked = state.delete_button;
+    toggleBraceTab.checked = state.brace_tab;
+    toggleChipCopy.checked = state.chip_copy;
+    toggleRelationSync.checked = state.relation_sync;
 
     const effective =
       state.enabled &&
@@ -126,7 +161,11 @@
         state.draw_top ||
         state.copy_dln ||
         state.hover ||
-        state.warn_duplicate);
+        state.warn_duplicate ||
+        state.delete_button ||
+        state.brace_tab ||
+        state.chip_copy ||
+        state.relation_sync);
     status.textContent = !state.enabled ? "無効" : effective ? "有効" : "停止中";
     status.dataset.enabled = String(effective);
 
@@ -144,9 +183,13 @@
     toggleWarnDuplicate.disabled = disabled;
     toggleFieldHoverFocus.disabled = disabled;
     togglePreventSelf.disabled = disabled;
+    toggleDeleteButton.disabled = disabled;
+    toggleBraceTab.disabled = disabled;
+    toggleChipCopy.disabled = disabled;
+    toggleRelationSync.disabled = disabled;
     toggleAreButton.title = areAvailable
       ? ""
-      : "「前景・後景の欄」と「無名無描写」をオンにすると有効化できます";
+      : dependency_message("are_button");
     toggleAreButton
       .closest(".switch")
       .classList.toggle("is-locked", disabled || !areAvailable);
@@ -176,18 +219,26 @@
       !state.draw_top &&
       !state.copy_dln &&
       !state.hover &&
-      !state.warn_duplicate
+      !state.warn_duplicate &&
+      !state.delete_button &&
+      !state.brace_tab &&
+      !state.chip_copy &&
+      !state.relation_sync
     ) {
       set_hint("すべての項目がオフのため、処理は行われません。");
     } else if (!state.knm && !state.dln) {
       const available = [];
       if (state.nameless) available.push("無名無描写");
-      if (state.link_field) available.push("前景・後景の欄");
+      if (state.link_field) available.push("引き入れ欄");
       if (state.draw_form) available.push("描出フォーム関連");
       if (state.draw_top) available.push("描出フォームを一番上に");
       if (state.copy_dln) available.push("描写の全コピー");
       if (state.hover) available.push("ホバー置き換え");
       if (state.warn_duplicate) available.push("同名輪郭の警告");
+      if (state.delete_button) available.push("この輪郭を削除");
+      if (state.brace_tab) available.push("描写に {} を挿入");
+      if (state.chip_copy) available.push("チップの輪符コピー");
+      if (state.relation_sync) available.push("関係変更時の一覧同期");
       set_hint(
         `知名・描写の自動処理はオフです。${available.join(
           "と"
@@ -197,12 +248,16 @@
       const available = [];
       if (state.knm) available.push("知名の自動引き入れ");
       if (state.nameless) available.push("無名無描写");
-      if (state.link_field) available.push("前景・後景の欄");
+      if (state.link_field) available.push("引き入れ欄");
       if (state.draw_form) available.push("描出フォーム関連");
       if (state.draw_top) available.push("描出フォームを一番上に");
       if (state.copy_dln) available.push("描写の全コピー");
       if (state.hover) available.push("ホバー置き換え");
       if (state.warn_duplicate) available.push("同名輪郭の警告");
+      if (state.delete_button) available.push("この輪郭を削除");
+      if (state.brace_tab) available.push("描写に {} を挿入");
+      if (state.chip_copy) available.push("チップの輪符コピー");
+      if (state.relation_sync) available.push("関係変更時の一覧同期");
       set_hint(
         `描写の自動処理はオフです。${available.join("と")}のみ利用できます。`
       );
@@ -459,6 +514,10 @@
       [STORAGE_KEYS.warn_duplicate]: true,
       [STORAGE_KEYS.prevent_self]: true,
       [STORAGE_KEYS.field_hover_focus]: true,
+      [STORAGE_KEYS.delete_button]: true,
+      [STORAGE_KEYS.brace_tab]: true,
+      [STORAGE_KEYS.chip_copy]: true,
+      [STORAGE_KEYS.relation_sync]: true,
     },
     (values) => {
       if (chrome.runtime.lastError) {
@@ -470,7 +529,6 @@
         if (touched[key]) continue;
         state[key] = values[STORAGE_KEYS[key]] !== false;
       }
-      normalizeAreButton();
       render();
     }
   );
@@ -499,7 +557,6 @@
   toggleNameless.addEventListener("change", () => {
     touched.nameless = true;
     state.nameless = toggleNameless.checked;
-    normalizeAreButton();
     render();
     save("nameless", state.nameless);
   });
@@ -507,13 +564,12 @@
   toggleLinkField.addEventListener("change", () => {
     touched.link_field = true;
     state.link_field = toggleLinkField.checked;
-    normalizeAreButton();
     render();
     save("link_field", state.link_field);
   });
 
   toggleAreButton.addEventListener("change", () => {
-    if (!state.link_field || !state.nameless) {
+    if (!dependencies_met("are_button")) {
       render();
       return;
     }
@@ -572,6 +628,34 @@
     save("prevent_self", state.prevent_self);
   });
 
+  toggleDeleteButton.addEventListener("change", () => {
+    touched.delete_button = true;
+    state.delete_button = toggleDeleteButton.checked;
+    render();
+    save("delete_button", state.delete_button);
+  });
+
+  toggleBraceTab.addEventListener("change", () => {
+    touched.brace_tab = true;
+    state.brace_tab = toggleBraceTab.checked;
+    render();
+    save("brace_tab", state.brace_tab);
+  });
+
+  toggleChipCopy.addEventListener("change", () => {
+    touched.chip_copy = true;
+    state.chip_copy = toggleChipCopy.checked;
+    render();
+    save("chip_copy", state.chip_copy);
+  });
+
+  toggleRelationSync.addEventListener("change", () => {
+    touched.relation_sync = true;
+    state.relation_sync = toggleRelationSync.checked;
+    render();
+    save("relation_sync", state.relation_sync);
+  });
+
   chrome.storage.onChanged.addListener((changes, areaName) => {
     if (areaName !== "local") return;
 
@@ -586,7 +670,6 @@
       changed = true;
     }
     if (changed) {
-      normalizeAreButton();
       render();
     }
   });
