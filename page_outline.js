@@ -2777,6 +2777,11 @@
       if (from_touch && !input._poWasFocusedAtTouch) {
         // スマホの1回目のタップはフォーカスだけを行う。
         event.stopPropagation();
+        try {
+          input.focus({ preventScroll: true });
+        } catch (error) {
+          input.focus();
+        }
         return;
       }
       event.preventDefault();
@@ -2865,6 +2870,8 @@
     state.fieldOpen[direction] = false;
     if (!els) return;
     if (clear) els.input.value = "";
+    els.input.removeAttribute("aria-busy");
+    els.input.style.opacity = "";
     els.input.classList.remove("shw", "lck");
     els.input.style.display = "none";
     els.input.blur();
@@ -2985,13 +2992,25 @@
     if (state.busy || !settings.enabled) return;
     const els = state.els && state.els[direction];
     if (!els) return;
-    const value = String(raw != null ? raw : els.input.value || "").trim();
+    const input = els.input;
+    const value = String(raw != null ? raw : input.value || "").trim();
     if (!value) {
       close_field(direction);
       return;
     }
+    if (input.getAttribute("aria-busy") === "true") return;
 
-    set_busy(true);
+    // 拡張機能を有効化したデライトの欄と同じく、処理中も入力欄を
+    // 無効化せず、フォーカスとスマホのキーボードを維持する。
+    input.setAttribute("aria-busy", "true");
+    input.style.opacity = "0.6";
+
+    const finish = (focus = true) => {
+      input.removeAttribute("aria-busy");
+      input.style.opacity = "";
+      if (focus) open_field(direction, true);
+    };
+
     const session = await getSession().catch(() => null);
     const ego = session && session.ego;
     const directKnos = extract_drop_knos(value);
@@ -3003,7 +3022,7 @@
       if (directKnos.length === 0) {
         const name = stripSingleLink(value);
         if (!name) {
-          set_busy(false);
+          finish(true);
           set_status_direction(
             direction,
             "輪郭名または知番を入力してください",
@@ -3015,20 +3034,20 @@
           // ページ輪郭がまだ無い場合は、サイトの現在の輪郭に相当する
           // ページ輪郭を作ってから、公式UIと同じ検索・新規描出画面を開く。
           const pageKno = await ensurePageOutline();
-          set_busy(false);
           if (open_delite_field_search(direction, name, pageKno)) {
-            els.input.value = "";
+            input.value = "";
+            finish(false);
             close_field(direction, true);
             return;
           }
+          finish(true);
           set_status_direction(
             direction,
             "検索・新規描出画面を開けませんでした",
             true
           );
         } catch (error) {
-          set_busy(false);
-          open_field(direction, true);
+          finish(true);
           set_status_direction(
             direction,
             error && error.message ? error.message : String(error),
@@ -3049,9 +3068,8 @@
             errors.push(error);
           }
         }
-        els.input.value = "";
-        set_busy(false);
-        open_field(direction, true);
+        input.value = "";
+        finish(true);
         if (errors.length > 0) {
           set_status_direction(
             direction,
@@ -3062,8 +3080,7 @@
           );
         }
       } catch (error) {
-        set_busy(false);
-        open_field(direction, true);
+        finish(true);
         set_status_direction(
           direction,
           error && error.message ? error.message : String(error),
@@ -3078,7 +3095,7 @@
     // 引き入れ、複数描出あり・取得できなかった分は欄に残す。
     const entries = parse_outline_field_entries(value, ego);
     if (entries.length === 0) {
-      set_busy(false);
+      finish(true);
       set_status_direction(
         direction,
         "輪郭名または知番を入力してください",
@@ -3100,12 +3117,11 @@
           errors.push(error);
         }
       }
-      els.input.value = format_remaining_field_entries(entries, [
+      input.value = format_remaining_field_entries(entries, [
         ...ambiguous,
         ...failed,
       ]);
-      set_busy(false);
-      open_field(direction, true);
+      finish(true);
       if (ambiguous.length > 0) {
         set_status_direction(direction, "複数描出あり", true);
       } else if (failed.length > 0) {
@@ -3126,8 +3142,7 @@
         );
       }
     } catch (error) {
-      set_busy(false);
-      open_field(direction, true);
+      finish(true);
       set_status_direction(
         direction,
         error && error.message ? error.message : String(error),
@@ -4240,6 +4255,11 @@
         if (from_touch && !input._poWasFocusedAtTouch) {
           // スマホの1回目のタップはフォーカスだけを行う。
           event.stopPropagation();
+          try {
+            input.focus({ preventScroll: true });
+          } catch (error) {
+            input.focus();
+          }
           return;
         }
         event.preventDefault();
@@ -4272,13 +4292,25 @@
     });
   }
 
-  function set_draw_ball_busy(layer, busy) {
+  function set_draw_ball_busy(layer, busy, disableInputs = true) {
     state.customHoverBusy = !!busy;
     if (!layer) return;
     layer.classList.toggle("po-draw-ball-busy", !!busy);
+    if (!disableInputs) return;
     layer.querySelectorAll("input.drg_in").forEach((input) => {
       input.disabled = !!busy;
     });
+  }
+
+  function set_draw_ball_field_busy(input, busy) {
+    if (!input) return;
+    if (busy) {
+      input.setAttribute("aria-busy", "true");
+      input.style.opacity = "0.6";
+    } else {
+      input.removeAttribute("aria-busy");
+      input.style.opacity = "";
+    }
   }
 
   function set_draw_ball_status(layer, message, isError = false) {
@@ -4407,7 +4439,10 @@
       return;
     }
 
-    set_draw_ball_busy(layer, true);
+    // 公式の吹き描き内の欄と同じく、処理中も入力欄を無効化せず、
+    // フォーカスとスマホのキーボードを維持する。
+    set_draw_ball_busy(layer, true, false);
+    set_draw_ball_field_busy(currentInput, true);
     set_draw_ball_status(layer, "");
     const session = await getSession().catch(() => null);
     const ego = session && session.ego;
@@ -4420,7 +4455,8 @@
       if (directKnos.length === 0) {
         const name = stripSingleLink(value);
         if (!name) {
-          set_draw_ball_busy(layer, false);
+          set_draw_ball_busy(layer, false, false);
+          set_draw_ball_field_busy(currentInput, false);
           set_draw_ball_status(
             layer,
             "輪郭名または知番を入力してください",
@@ -4430,9 +4466,11 @@
         }
         if (open_delite_field_search(zone, name, item.kno)) {
           hide_draw_ball_field(layer, zone);
-          set_draw_ball_busy(layer, false);
+          set_draw_ball_busy(layer, false, false);
+          set_draw_ball_field_busy(currentInput, false);
         } else {
-          set_draw_ball_busy(layer, false);
+          set_draw_ball_busy(layer, false, false);
+          set_draw_ball_field_busy(currentInput, false);
           set_draw_ball_status(
             layer,
             "検索・新規描出画面を開けませんでした",
@@ -4457,7 +4495,8 @@
           }
         }
         state.drawBallCache.clear();
-        set_draw_ball_busy(layer, false);
+        set_draw_ball_busy(layer, false, false);
+        set_draw_ball_field_busy(currentInput, false);
         await reload_draw_ball(layer, item);
         show_draw_ball_field(layer, zone, "");
         if (errors.length > 0) {
@@ -4470,7 +4509,8 @@
           );
         }
       } catch (error) {
-        set_draw_ball_busy(layer, false);
+        set_draw_ball_busy(layer, false, false);
+        set_draw_ball_field_busy(currentInput, false);
         show_draw_ball_field(layer, zone, value);
         set_draw_ball_status(
           layer,
@@ -4486,7 +4526,8 @@
     // 引き入れ、複数描出あり・取得できなかった分は欄に残す。
     const entries = parse_outline_field_entries(value, ego);
     if (entries.length === 0) {
-      set_draw_ball_busy(layer, false);
+      set_draw_ball_busy(layer, false, false);
+      set_draw_ball_field_busy(currentInput, false);
       set_draw_ball_status(layer, "輪郭名または知番を入力してください", true);
       return;
     }
@@ -4512,7 +4553,8 @@
         ...failed,
       ]);
       state.drawBallCache.clear();
-      set_draw_ball_busy(layer, false);
+      set_draw_ball_busy(layer, false, false);
+      set_draw_ball_field_busy(currentInput, false);
       if (filtered.length > 0) {
         await reload_draw_ball(layer, item);
       }
@@ -4537,7 +4579,8 @@
         );
       }
     } catch (error) {
-      set_draw_ball_busy(layer, false);
+      set_draw_ball_busy(layer, false, false);
+      set_draw_ball_field_busy(currentInput, false);
       show_draw_ball_field(layer, zone, value);
       set_draw_ball_status(
         layer,
