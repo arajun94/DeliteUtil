@@ -66,6 +66,7 @@
   let plain_status_highlight_el = null;
   let plain_link_status_seen = new WeakSet();
   let touch_hover_target = null;
+  let last_field_pointer_type = "";
   let touch_pending = null;
   let touch_pending_timer = null;
   let touch_gesture = null;
@@ -1383,6 +1384,20 @@
     document.addEventListener("keydown", handle_link_field_event, true);
     document.addEventListener("keydown", handle_brace_tab_key, true);
     document.addEventListener("click", handle_link_field_event, true);
+    document.addEventListener(
+      "pointerdown",
+      (event) => {
+        last_field_pointer_type = event.pointerType || "";
+        const target = event.target;
+        if (!(target instanceof Element)) return;
+        const input = target.closest("input.drg_in");
+        if (input) {
+          input._dltUtilWasFocusedAtTouch =
+            document.activeElement === input;
+        }
+      },
+      true
+    );
     document.addEventListener("click", handle_draw_form_sgn_click, true);
     document.addEventListener(
       "mouseover",
@@ -4528,6 +4543,34 @@
       }
     }
 
+    const preview_panel = target.closest(".dlt-util-draw-ball");
+    const in_draw_form = !!target.closest("#drw");
+    const should_handle =
+      preview_panel
+        ? enabled_hover
+        : in_draw_form
+        ? enabled_draw_form &&
+          (enabled_link_field || !!extract_kno(value))
+        : enabled_link_field;
+
+    // スマホでは、既に文字が入っている欄が黄色（フォーカス）になって
+    // いない場合、最初のタップはフォーカスだけにする。もう一度
+    // タップしたときだけ引き入れ処理へ進む。
+    if (event.type === "click" && should_handle) {
+      const from_touch =
+        last_field_pointer_type === "touch" ||
+        (last_field_pointer_type === "" && is_touch_mode());
+      if (from_touch && !target._dltUtilWasFocusedAtTouch) {
+        event.stopImmediatePropagation();
+        try {
+          target.focus({ preventScroll: true });
+        } catch (error) {
+          target.focus();
+        }
+        return;
+      }
+    }
+
     // 解決中に連続Enter・クリックされても、同じ名前を二重に
     // 検索・作成しない。
     if (target.getAttribute("aria-busy") === "true") {
@@ -4539,7 +4582,6 @@
     }
 
     // ホバー内の引き入れ欄は、前景・後景の欄の自動処理を使う。
-    const preview_panel = target.closest(".dlt-util-draw-ball");
     if (preview_panel) {
       if (!enabled_hover) return;
       if (target.getAttribute("aria-busy") === "true") {

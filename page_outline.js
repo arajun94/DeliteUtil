@@ -2667,6 +2667,25 @@
         open_field(direction, false);
       }
     });
+    input.addEventListener(
+      "pointerdown",
+      (event) => {
+        input._poPointerType = event.pointerType || "";
+        input._poWasFocusedAtTouch = input.matches(":focus");
+      },
+      { capture: true }
+    );
+    input.addEventListener("click", (event) => {
+      if (!is_touch_mode() || state.busy || !settings.enabled) return;
+      if (input._poPointerType && input._poPointerType !== "touch") {
+        return;
+      }
+      const value = input.value.trim();
+      if (!value || !input._poWasFocusedAtTouch) return;
+      event.preventDefault();
+      event.stopPropagation();
+      add_relation(direction, value);
+    });
     input.addEventListener("keydown", (event) => {
       if (event.key === "Escape") {
         event.preventDefault();
@@ -4016,6 +4035,36 @@
         const observer = new ResizeObserver(update_are);
         observer.observe(input);
       }
+      input.addEventListener(
+        "pointerdown",
+        (event) => {
+          input._poPointerType = event.pointerType || "";
+          input._poWasFocusedAtTouch = input.matches(":focus");
+        },
+        { capture: true }
+      );
+      input.addEventListener("click", (event) => {
+        if (
+          !is_touch_mode() ||
+          state.customHoverBusy ||
+          !settings.enabled
+        ) {
+          return;
+        }
+        if (input._poPointerType && input._poPointerType !== "touch") {
+          return;
+        }
+        const value = input.value.trim();
+        if (!value || !input._poWasFocusedAtTouch) return;
+        event.preventDefault();
+        event.stopPropagation();
+        add_draw_ball_relation(
+          layer,
+          item,
+          isBg ? "bg" : "fg",
+          value
+        );
+      });
       input.addEventListener("keydown", (event) => {
         if (event.key === "Escape") {
           event.preventDefault();
