@@ -1010,17 +1010,17 @@
 
     const entries = [];
     const seen = new Set();
-    const add_kno = (raw) => {
+    const add_kno = (raw, braced = false) => {
       const kno = normalizeKno(raw, ego);
       if (!kno || seen.has(kno)) return;
       seen.add(kno);
-      entries.push({ kno, name: "" });
+      entries.push({ kno, name: "", raw, braced });
     };
-    const add_name = (raw) => {
+    const add_name = (raw, braced = false) => {
       const name = stripSingleLink(raw);
       if (!name || seen.has(name)) return;
       seen.add(name);
-      entries.push({ kno: "", name });
+      entries.push({ kno: "", name, raw, braced });
     };
 
     const segments = split_outline_field_links(text);
@@ -1033,9 +1033,9 @@
         if (!raw) continue;
         const kno = normalizeKno(raw, ego);
         if (kno) {
-          add_kno(kno);
+          add_kno(kno, true);
         } else {
-          add_name(raw);
+          add_name(raw, true);
         }
         continue;
       }
@@ -1044,13 +1044,101 @@
       if (!trimmed) continue;
       const knos = extract_drop_knos(trimmed);
       if (knos.length > 0) {
-        knos.forEach(add_kno);
+        knos.forEach((kno) => add_kno(kno, false));
         continue;
       }
       if (has_braced) continue;
-      add_name(trimmed);
+      add_name(trimmed, false);
     }
     return entries;
+  }
+
+  function format_remaining_field_entries(entries, remaining) {
+    if (remaining.length === 0) return "";
+    const remaining_set = new Set(remaining);
+    return entries
+      .filter((entry) => remaining_set.has(entry))
+      .map((entry) => (entry.braced ? `{${entry.raw}}` : entry.raw))
+      .join(" ");
+  }
+
+  async function resolve_outline_field_name(name) {
+    try {
+      const searched = await searchByName(name);
+      if (searched.kno) {
+        return {
+          kno: searched.kno,
+          name: searched.name || name,
+          created: false,
+        };
+      }
+      if (searched.multiple) {
+        return { multiple: true };
+      }
+      if (searched.missing) {
+        try {
+          const created = await createTargetByName(name);
+          return {
+            kno: created.kno,
+            name: created.name || name,
+            created: true,
+          };
+        } catch (error) {
+          return { failed: true, error };
+        }
+      }
+      return { failed: true };
+    } catch (error) {
+      return { failed: true, error };
+    }
+  }
+
+  async function resolve_outline_field_entries(entries) {
+    const resolved = [];
+    const ambiguous = [];
+    const failed = [];
+    const seen = new Set();
+
+    for (const entry of entries) {
+      let kno = entry.kno || null;
+      let name = entry.name || null;
+      let created = false;
+
+      if (!kno && name) {
+        const result = await resolve_outline_field_name(name);
+        if (result.multiple) {
+          ambiguous.push(entry);
+          continue;
+        }
+        if (!result.kno) {
+          failed.push(entry);
+          continue;
+        }
+        kno = result.kno;
+        name = result.name || name;
+        created = !!result.created;
+      }
+
+      if (!kno) {
+        failed.push(entry);
+        continue;
+      }
+      if (seen.has(kno)) continue;
+      seen.add(kno);
+      resolved.push({
+        kno,
+        name: name || kno,
+        raw: entry.raw,
+        created,
+      });
+    }
+
+    return { resolved, ambiguous, failed };
+  }
+
+  function filter_self_outline_entries(entries, selfKno) {
+    if (!settings.prevent_self || !selfKno) return entries;
+    return entries.filter((entry) => entry.kno !== selfKno);
   }
 
   function stripSingleLink(value) {
@@ -1068,56 +1156,6 @@
       }
     }
     return text;
-  }
-
-  async function resolveTarget(raw) {
-    const session = await getSession();
-    const value = String(raw || "").trim();
-    if (!value) {
-      throw new Error("輪郭名または知番を入力してください");
-    }
-
-    const direct = normalizeKno(value, session.ego);
-    if (direct) {
-      const info = await fetchOutlineInfo(direct);
-      return { kno: direct, name: info.name || direct };
-    }
-
-    if (!settings.link_field) {
-      throw new Error(
-        "前景・後景の欄の自動引き入れはオフです。知番を入力してください"
-      );
-    }
-
-    const name = stripSingleLink(value);
-    if (!name) {
-      throw new Error("輪郭名または知番を入力してください");
-    }
-
-    const searched = await searchByName(name);
-    if (searched.kno) {
-      return { kno: searched.kno, name: searched.name || name };
-    }
-    if (searched.multiple) {
-      const list = await fetchListByKeyword(name, 1);
-      const exact = [
-        ...new Set(
-          list
-            .filter((item) => item.name === name)
-            .map((item) => item.kno)
-        ),
-      ];
-      if (exact.length === 1) {
-        return { kno: exact[0], name };
-      }
-      throw new Error(
-        "同名の輪郭が複数あります。知番を入力してください"
-      );
-    }
-    if (searched.missing) {
-      return await createTargetByName(name);
-    }
-    throw new Error(`輪郭「${name}」を検索できませんでした`);
   }
 
   async function createTargetByName(name) {
@@ -2613,6 +2651,11 @@
         add_nameless(direction);
         return;
       }
+      if (is_touch_mode() && !state.fieldOpen[direction]) {
+        // 公式UIと同じく、スマホでリンクアイコンから開いた直後の
+        // 空欄クリックでは閉じず、ロックを解除するだけにする。
+        input.classList.add("lck");
+      }
       open_field(direction, true);
     });
     sgn.addEventListener("dragstart", (event) => {
@@ -2676,12 +2719,26 @@
       { capture: true }
     );
     input.addEventListener("click", (event) => {
-      if (!is_touch_mode() || state.busy || !settings.enabled) return;
-      if (input._poPointerType && input._poPointerType !== "touch") {
+      if (state.busy || !settings.enabled) return;
+      const value = input.value.trim();
+      if (!value) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (input.classList.contains("lck")) {
+          input.classList.remove("lck");
+          return;
+        }
+        close_field(direction);
         return;
       }
-      const value = input.value.trim();
-      if (!value || !input._poWasFocusedAtTouch) return;
+      const pointer = input._poPointerType || "";
+      const from_touch =
+        pointer === "touch" || (pointer === "" && is_touch_mode());
+      if (from_touch && !input._poWasFocusedAtTouch) {
+        // スマホの1回目のタップはフォーカスだけを行う。
+        event.stopPropagation();
+        return;
+      }
       event.preventDefault();
       event.stopPropagation();
       add_relation(direction, value);
@@ -2699,6 +2756,7 @@
       }
       event.preventDefault();
       event.stopPropagation();
+      input.classList.remove("lck");
       add_relation(direction, input.value);
     });
     input.addEventListener("compositionstart", () => {
@@ -2767,7 +2825,7 @@
     state.fieldOpen[direction] = false;
     if (!els) return;
     if (clear) els.input.value = "";
-    els.input.classList.remove("shw");
+    els.input.classList.remove("shw", "lck");
     els.input.style.display = "none";
     els.input.blur();
     update_are_button(direction);
@@ -2887,41 +2945,81 @@
     if (state.busy || !settings.enabled) return;
     const els = state.els && state.els[direction];
     if (!els) return;
-    const value = String(raw || els.input.value || "").trim();
-    if (!value) return;
-
-    const ego = state.session && state.session.ego;
-    const entries = parse_outline_field_entries(value, ego);
-    if (entries.length === 0) {
-      set_status_direction(
-        direction,
-        "輪郭名または知番を入力してください",
-        true
-      );
+    const value = String(raw != null ? raw : els.input.value || "").trim();
+    if (!value) {
+      close_field(direction);
       return;
     }
 
-    const name_entries = entries.filter((entry) => !entry.kno);
-    if (!settings.link_field && name_entries.length > 0) {
-      if (entries.length !== 1) {
-        set_status_direction(
-          direction,
-          "前景・後景の欄の自動引き入れがオフのときは、輪郭名を1つずつ入力してください",
-          true
-        );
+    set_busy(true);
+    const session = await getSession().catch(() => null);
+    const ego = session && session.ego;
+    const directKnos = extract_drop_knos(value);
+
+    // 「前景・後景の欄に文字列で引き入れ」がオフのときは、名前を
+    // 公式UIと同じ検索・新規描出画面へ回し、輪符だけをその場で
+    // 引き入れる。輪符が含まれる場合は、公式と同じく輪符を優先する。
+    if (!settings.link_field) {
+      if (directKnos.length === 0) {
+        const name = stripSingleLink(value);
+        if (!name) {
+          set_busy(false);
+          set_status_direction(
+            direction,
+            "輪郭名または知番を入力してください",
+            true
+          );
+          return;
+        }
+        try {
+          // ページ輪郭がまだ無い場合は、サイトの現在の輪郭に相当する
+          // ページ輪郭を作ってから、公式UIと同じ検索・新規描出画面を開く。
+          const pageKno = await ensurePageOutline();
+          set_busy(false);
+          if (open_delite_field_search(direction, name, pageKno)) {
+            els.input.value = "";
+            close_field(direction, true);
+            return;
+          }
+          set_status_direction(
+            direction,
+            "検索・新規描出画面を開けませんでした",
+            true
+          );
+        } catch (error) {
+          set_busy(false);
+          open_field(direction, true);
+          set_status_direction(
+            direction,
+            error && error.message ? error.message : String(error),
+            true
+          );
+        }
         return;
       }
-      const name = name_entries[0].name;
-      set_busy(true);
+
       try {
-        // ページ輪郭がまだ無い場合は、サイトの現在の輪郭に相当する
-        // ページ輪郭を作ってから、公式UIと同じ検索・新規描出画面を開く。
         const pageKno = await ensurePageOutline();
+        const errors = [];
+        for (const kno of directKnos) {
+          if (settings.prevent_self && kno === pageKno) continue;
+          try {
+            await linkRelation(direction, kno, pageKno);
+          } catch (error) {
+            errors.push(error);
+          }
+        }
+        els.input.value = "";
         set_busy(false);
-        if (open_delite_field_search(direction, name, pageKno)) {
-          els.input.value = "";
-          close_field(direction, true);
-          return;
+        open_field(direction, true);
+        if (errors.length > 0) {
+          set_status_direction(
+            direction,
+            errors[0] && errors[0].message
+              ? errors[0].message
+              : String(errors[0]),
+            true
+          );
         }
       } catch (error) {
         set_busy(false);
@@ -2931,22 +3029,62 @@
           error && error.message ? error.message : String(error),
           true
         );
-        return;
       }
+      return;
     }
 
-    set_busy(true);
+    // 自動引き入れがオンのときは、拡張機能を有効化したデライトの欄と
+    // 同じように、名前と輪符をまとめて解決する。解決できた分だけを
+    // 引き入れ、複数描出あり・取得できなかった分は欄に残す。
+    const entries = parse_outline_field_entries(value, ego);
+    if (entries.length === 0) {
+      set_busy(false);
+      set_status_direction(
+        direction,
+        "輪郭名または知番を入力してください",
+        true
+      );
+      return;
+    }
+
     try {
       const pageKno = await ensurePageOutline();
-      for (const entry of entries) {
-        const target = entry.kno
-          ? await resolveTarget(entry.kno)
-          : await resolveTarget(entry.name);
-        await linkRelation(direction, target.kno, pageKno);
+      const { resolved, ambiguous, failed } =
+        await resolve_outline_field_entries(entries);
+      const filtered = filter_self_outline_entries(resolved, pageKno);
+      const errors = [];
+      for (const entry of filtered) {
+        try {
+          await linkRelation(direction, entry.kno, pageKno);
+        } catch (error) {
+          errors.push(error);
+        }
       }
-      els.input.value = "";
+      els.input.value = format_remaining_field_entries(entries, [
+        ...ambiguous,
+        ...failed,
+      ]);
       set_busy(false);
       open_field(direction, true);
+      if (ambiguous.length > 0) {
+        set_status_direction(direction, "複数描出あり", true);
+      } else if (failed.length > 0) {
+        set_status_direction(
+          direction,
+          `輪郭「${
+            failed[0].name || failed[0].raw || failed[0].kno
+          }」を取得できませんでした`,
+          true
+        );
+      } else if (errors.length > 0) {
+        set_status_direction(
+          direction,
+          errors[0] && errors[0].message
+            ? errors[0].message
+            : String(errors[0]),
+          true
+        );
+      }
     } catch (error) {
       set_busy(false);
       open_field(direction, true);
@@ -4044,18 +4182,26 @@
         { capture: true }
       );
       input.addEventListener("click", (event) => {
-        if (
-          !is_touch_mode() ||
-          state.customHoverBusy ||
-          !settings.enabled
-        ) {
-          return;
-        }
-        if (input._poPointerType && input._poPointerType !== "touch") {
-          return;
-        }
+        if (state.customHoverBusy || !settings.enabled) return;
         const value = input.value.trim();
-        if (!value || !input._poWasFocusedAtTouch) return;
+        if (!value) {
+          event.preventDefault();
+          event.stopPropagation();
+          if (input.classList.contains("lck")) {
+            input.classList.remove("lck");
+            return;
+          }
+          hide_draw_ball_field(layer, isBg ? "bg" : "fg");
+          return;
+        }
+        const pointer = input._poPointerType || "";
+        const from_touch =
+          pointer === "touch" || (pointer === "" && is_touch_mode());
+        if (from_touch && !input._poWasFocusedAtTouch) {
+          // スマホの1回目のタップはフォーカスだけを行う。
+          event.stopPropagation();
+          return;
+        }
         event.preventDefault();
         event.stopPropagation();
         add_draw_ball_relation(
@@ -4069,14 +4215,13 @@
         if (event.key === "Escape") {
           event.preventDefault();
           event.stopPropagation();
-          input.style.display = "none";
-          input.classList.remove("shw");
-          input.blur();
+          hide_draw_ball_field(layer, isBg ? "bg" : "fg");
           return;
         }
         if (event.key !== "Enter" || event.isComposing) return;
         event.preventDefault();
         event.stopPropagation();
+        input.classList.remove("lck");
         add_draw_ball_relation(
           layer,
           item,
@@ -4140,6 +4285,50 @@
     );
   }
 
+  function draw_ball_field_input(layer, zone) {
+    if (!layer) return null;
+    return (
+      Array.from(layer.querySelectorAll("input.drg_in")).find(
+        (one) => (one.closest(".bg") ? "bg" : "fg") === zone
+      ) || null
+    );
+  }
+
+  function focus_draw_ball_input(input) {
+    if (!input) return;
+    const apply = () => {
+      if (!input.isConnected || input.disabled) return;
+      if (getComputedStyle(input).display === "none") return;
+      try {
+        input.focus({ preventScroll: true });
+      } catch (error) {
+        input.focus();
+      }
+    };
+    apply();
+    setTimeout(apply, 0);
+    setTimeout(apply, 60);
+  }
+
+  function show_draw_ball_field(layer, zone, value) {
+    const input = draw_ball_field_input(layer, zone);
+    if (!input) return;
+    input.value = value || "";
+    input.style.display = "inline-block";
+    input.classList.add("shw");
+    input.classList.remove("lck");
+    focus_draw_ball_input(input);
+  }
+
+  function hide_draw_ball_field(layer, zone) {
+    const input = draw_ball_field_input(layer, zone);
+    if (!input) return;
+    input.value = "";
+    input.style.display = "none";
+    input.classList.remove("shw", "lck");
+    input.blur();
+  }
+
   async function add_draw_ball_nameless(layer, item, zone) {
     if (state.customHoverBusy || !settings.enabled) return;
     if (!settings.link_field || !settings.are_button || !settings.nameless) {
@@ -4169,66 +4358,147 @@
 
   async function add_draw_ball_relation(layer, item, zone, raw) {
     if (state.customHoverBusy || !settings.enabled) return;
-    const value = String(raw || "").trim();
-    if (!value) return;
-
-    const ego = state.session && state.session.ego;
-    const entries = parse_outline_field_entries(value, ego);
-    if (entries.length === 0) {
-      set_draw_ball_status(layer, "輪郭名または知番を入力してください", true);
+    const currentInput = draw_ball_field_input(layer, zone);
+    const value = String(
+      raw != null ? raw : currentInput ? currentInput.value : ""
+    ).trim();
+    if (!value) {
+      hide_draw_ball_field(layer, zone);
       return;
-    }
-
-    const name_entries = entries.filter((entry) => !entry.kno);
-    if (!settings.link_field && name_entries.length > 0) {
-      if (entries.length !== 1) {
-        set_draw_ball_status(
-          layer,
-          "前景・後景の欄の自動引き入れがオフのときは、輪郭名を1つずつ入力してください",
-          true
-        );
-        return;
-      }
-      const name = name_entries[0].name;
-      if (open_delite_field_search(zone, name, item.kno)) {
-        const input = Array.from(
-          layer.querySelectorAll("input.drg_in")
-        ).find(
-          (one) => (one.closest(".bg") ? "bg" : "fg") === zone
-        );
-        if (input) {
-          input.value = "";
-          input.style.display = "none";
-          input.classList.remove("shw", "lck");
-          input.blur();
-        }
-        return;
-      }
     }
 
     set_draw_ball_busy(layer, true);
     set_draw_ball_status(layer, "");
-    try {
-      for (const entry of entries) {
-        const target = entry.kno
-          ? await resolveTarget(entry.kno)
-          : await resolveTarget(entry.name);
-        if (settings.prevent_self && target.kno === item.kno) {
-          throw new Error(
-            "自分自身を前景・後景に引き入れることはできません"
+    const session = await getSession().catch(() => null);
+    const ego = session && session.ego;
+    const directKnos = extract_drop_knos(value);
+
+    // 「前景・後景の欄に文字列で引き入れ」がオフのときは、名前を
+    // 公式UIと同じ検索・新規描出画面へ回し、輪符だけをその場で
+    // 引き入れる。輪符が含まれる場合は、公式と同じく輪符を優先する。
+    if (!settings.link_field) {
+      if (directKnos.length === 0) {
+        const name = stripSingleLink(value);
+        if (!name) {
+          set_draw_ball_busy(layer, false);
+          set_draw_ball_status(
+            layer,
+            "輪郭名または知番を入力してください",
+            true
+          );
+          return;
+        }
+        if (open_delite_field_search(zone, name, item.kno)) {
+          hide_draw_ball_field(layer, zone);
+          set_draw_ball_busy(layer, false);
+        } else {
+          set_draw_ball_busy(layer, false);
+          set_draw_ball_status(
+            layer,
+            "検索・新規描出画面を開けませんでした",
+            true
           );
         }
-        if (zone === "fg") {
-          await post_relation(target.kno, item.kno, false);
-        } else {
-          await post_relation(item.kno, target.kno, false);
+        return;
+      }
+
+      try {
+        const errors = [];
+        for (const kno of directKnos) {
+          if (settings.prevent_self && kno === item.kno) continue;
+          try {
+            if (zone === "fg") {
+              await post_relation(kno, item.kno, false);
+            } else {
+              await post_relation(item.kno, kno, false);
+            }
+          } catch (error) {
+            errors.push(error);
+          }
+        }
+        state.drawBallCache.clear();
+        set_draw_ball_busy(layer, false);
+        await reload_draw_ball(layer, item);
+        show_draw_ball_field(layer, zone, "");
+        if (errors.length > 0) {
+          set_draw_ball_status(
+            layer,
+            errors[0] && errors[0].message
+              ? errors[0].message
+              : String(errors[0]),
+            true
+          );
+        }
+      } catch (error) {
+        set_draw_ball_busy(layer, false);
+        show_draw_ball_field(layer, zone, value);
+        set_draw_ball_status(
+          layer,
+          error && error.message ? error.message : String(error),
+          true
+        );
+      }
+      return;
+    }
+
+    // 自動引き入れがオンのときは、拡張機能を有効化したデライトの欄と
+    // 同じように、名前と輪符をまとめて解決する。解決できた分だけを
+    // 引き入れ、複数描出あり・取得できなかった分は欄に残す。
+    const entries = parse_outline_field_entries(value, ego);
+    if (entries.length === 0) {
+      set_draw_ball_busy(layer, false);
+      set_draw_ball_status(layer, "輪郭名または知番を入力してください", true);
+      return;
+    }
+
+    try {
+      const { resolved, ambiguous, failed } =
+        await resolve_outline_field_entries(entries);
+      const filtered = filter_self_outline_entries(resolved, item.kno);
+      const errors = [];
+      for (const entry of filtered) {
+        try {
+          if (zone === "fg") {
+            await post_relation(entry.kno, item.kno, false);
+          } else {
+            await post_relation(item.kno, entry.kno, false);
+          }
+        } catch (error) {
+          errors.push(error);
         }
       }
+      const remaining = format_remaining_field_entries(entries, [
+        ...ambiguous,
+        ...failed,
+      ]);
       state.drawBallCache.clear();
       set_draw_ball_busy(layer, false);
-      await reload_draw_ball(layer, item);
+      if (filtered.length > 0) {
+        await reload_draw_ball(layer, item);
+      }
+      show_draw_ball_field(layer, zone, remaining);
+      if (ambiguous.length > 0) {
+        set_draw_ball_status(layer, "複数描出あり", true);
+      } else if (failed.length > 0) {
+        set_draw_ball_status(
+          layer,
+          `輪郭「${
+            failed[0].name || failed[0].raw || failed[0].kno
+          }」を取得できませんでした`,
+          true
+        );
+      } else if (errors.length > 0) {
+        set_draw_ball_status(
+          layer,
+          errors[0] && errors[0].message
+            ? errors[0].message
+            : String(errors[0]),
+          true
+        );
+      }
     } catch (error) {
       set_draw_ball_busy(layer, false);
+      show_draw_ball_field(layer, zone, value);
       set_draw_ball_status(
         layer,
         error && error.message ? error.message : String(error),
