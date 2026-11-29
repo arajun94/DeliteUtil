@@ -7798,6 +7798,18 @@
         --icn-col: white;
         --icn-col-clp: #ff2f53;
       }
+      /* 公式の .sv:focus が完了ボタンの青い背景を当てるため、
+         削除ボタンはフォーカス中も赤系の配色を保つ。 */
+      button.dlt-util-delete.sv.udrw:focus {
+        background-color: pink !important;
+        color: #000 !important;
+        --icn-col: #ff2f53;
+      }
+      button.dlt-util-delete.sv.udrw:focus:hover {
+        background-color: #ffb6c1 !important;
+        --icn-col: white;
+        --icn-col-clp: #ff2f53;
+      }
       .dlt-util-delete.dlt-util-armed {
         outline: 2px solid #ff2f53;
         outline-offset: 2px;
