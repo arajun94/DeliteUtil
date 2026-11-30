@@ -2587,36 +2587,12 @@
       label
     )}&${view}=${encodeURIComponent(parent)}`;
 
-    const open_fallback = () => {
-      try {
-        const link = document.createElement("a");
-        link.href = url;
-        link.target = "_blank";
-        link.rel = "noopener";
-        link.style.display = "none";
-        (document.body || document.documentElement).appendChild(link);
-        link.click();
-        link.remove();
-        return true;
-      } catch (error) {
-        return false;
-      }
-    };
-
     try {
-      // ページ輪郭作成の await 後でも、ユーザー操作切れでポップアップ
-      // ブロックされないよう、拡張機能側でタブを開く。
-      chrome.runtime.sendMessage(
-        { type: "dlt-util-open-tab", url },
-        (response) => {
-          if (chrome.runtime.lastError || !response || response.error) {
-            open_fallback();
-          }
-        }
-      );
+      // 通常の輪郭の欄と同じく、現在のタブで検索・新規描出画面へ移動する。
+      location.assign(url);
       return true;
     } catch (error) {
-      return open_fallback();
+      return false;
     }
   }
 
@@ -3045,35 +3021,9 @@
     // 引き入れる。輪符が含まれる場合は、公式と同じく輪符を優先する。
     if (!settings.link_field) {
       if (directKnos.length === 0) {
-        const nameEntries = parse_outline_field_entries(value, ego);
-        if (nameEntries.length === 0) {
-          finish(true);
-          set_status_direction(
-            direction,
-            "輪郭名または知番を入力してください",
-            true
-          );
-          return;
-        }
-        if (nameEntries.length !== 1) {
-          finish(true);
-          set_status_direction(
-            direction,
-            "前景・後景の欄の自動引き入れがオフのときは、輪郭名を1つずつ入力してください",
-            true
-          );
-          return;
-        }
-        const name = nameEntries[0].name;
-        if (!name) {
-          finish(true);
-          set_status_direction(
-            direction,
-            "輪郭名または知番を入力してください",
-            true
-          );
-          return;
-        }
+        // 公式の欄と同じく、外側の括弧を削らずに入力値をそのまま
+        // 検索画面へ渡す。{A}{B} のような複数名もサイト側の扱いに任せる。
+        const name = value;
         try {
           // ページ輪郭がまだ無い場合は、サイトの現在の輪郭に相当する
           // ページ輪郭を作ってから、公式UIと同じ検索・新規描出画面を開く。
@@ -4566,38 +4516,9 @@
     // 引き入れる。輪符が含まれる場合は、公式と同じく輪符を優先する。
     if (!settings.link_field) {
       if (directKnos.length === 0) {
-        const nameEntries = parse_outline_field_entries(value, ego);
-        if (nameEntries.length === 0) {
-          set_draw_ball_busy(layer, false, false);
-          set_draw_ball_field_busy(currentInput, false);
-          set_draw_ball_status(
-            layer,
-            "輪郭名または知番を入力してください",
-            true
-          );
-          return;
-        }
-        if (nameEntries.length !== 1) {
-          set_draw_ball_busy(layer, false, false);
-          set_draw_ball_field_busy(currentInput, false);
-          set_draw_ball_status(
-            layer,
-            "前景・後景の欄の自動引き入れがオフのときは、輪郭名を1つずつ入力してください",
-            true
-          );
-          return;
-        }
-        const name = nameEntries[0].name;
-        if (!name) {
-          set_draw_ball_busy(layer, false, false);
-          set_draw_ball_field_busy(currentInput, false);
-          set_draw_ball_status(
-            layer,
-            "輪郭名または知番を入力してください",
-            true
-          );
-          return;
-        }
+        // 公式の欄と同じく、外側の括弧を削らずに入力値をそのまま
+        // 検索画面へ渡す。{A}{B} のような複数名もサイト側の扱いに任せる。
+        const name = value;
         if (open_delite_field_search(zone, name, item.kno)) {
           hide_draw_ball_field(layer, zone);
           set_draw_ball_busy(layer, false, false);
