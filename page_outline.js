@@ -4500,34 +4500,65 @@
     if (!layer) return;
     const dln = layer.querySelector("article.mg.oln > .dln, .dln");
     if (!dln) return;
+    const top = dln.querySelector(":scope > .shdw.top");
     const bottom = dln.querySelector(":scope > .shdw.btm");
     if (!bottom) return;
-    const top = dln.querySelector(":scope > .shdw.top");
-    const expandButton = bottom.querySelector("button.mxmz");
-    if (!expandButton) return;
+    const button = bottom.querySelector("button.mxmz, button.mnmz");
+    if (!button) return;
 
     // 吹き描きを開いた直後は、公式と同じく折りたたんだ状態にする。
     dln.classList.remove("xpd", "shk");
-    bottom.classList.add("hid");
-    bottom.style.display = "none";
-    expandButton.style.display = "none";
-    expandButton.style.opacity = "0.2";
+    button.classList.remove("mnmz");
+    button.classList.add("mxmz");
+    button.setAttribute("aria-label", "描写を展開");
+    button.setAttribute("aria-expanded", "false");
     if (top) {
       top.style.display = "none";
-      const oldMin = top.querySelector("button.mnmz");
-      if (oldMin) oldMin.remove();
+      // 以前の実装で上部に作った折りたたみボタンを除去する。
+      top.querySelectorAll("button").forEach((el) => el.remove());
     }
+    bottom.classList.add("hid");
 
     const is_scrollable = () =>
-      dln.scrollHeight > dln.clientHeight + 2;
+      dln.scrollHeight > dln.clientHeight + 14;
+    const is_at_bottom = () =>
+      dln.clientHeight + dln.scrollTop + 1 >= dln.scrollHeight;
+    const is_expanded = () => dln.classList.contains("xpd");
 
-    const update_expand_button = () => {
-      if (dln.classList.contains("xpd")) return;
-      const overflow = is_scrollable();
-      bottom.classList.toggle("hid", !overflow);
-      bottom.style.display = overflow ? "block" : "none";
-      expandButton.style.display = overflow ? "block" : "none";
-      expandButton.style.opacity = overflow ? "0.5" : "0.2";
+    const update_shadow = () => {
+      if (!dln.isConnected) return;
+      const scrollable = is_scrollable();
+      if (scrollable) {
+        dln.style.paddingBottom = "24px";
+      }
+      if (top) {
+        top.style.display = dln.scrollTop > 0 ? "block" : "none";
+      }
+      // 公式と同じく、展開中もボタンは下部に残す。
+      const show_bottom = scrollable || is_expanded();
+      bottom.style.display = show_bottom ? "block" : "none";
+      button.style.display = show_bottom ? "block" : "none";
+      const show_gradient = scrollable && !is_at_bottom();
+      bottom.classList.toggle("hid", !show_gradient);
+      button.style.opacity = show_gradient ? "0.5" : "0.2";
+    };
+
+    const finish_toggle = () => {
+      update_shadow();
+      const expanded = is_expanded();
+      button.classList.toggle("mxmz", !expanded);
+      button.classList.toggle("mnmz", expanded);
+      button.setAttribute(
+        "aria-label",
+        expanded ? "描写を折りたたむ" : "描写を展開"
+      );
+      button.setAttribute("aria-expanded", expanded ? "true" : "false");
+      position_draw_ball(
+        layer,
+        layer._poChip,
+        layer._poPlacement,
+        layer._poAnchorRect
+      );
     };
 
     const collapse = (event) => {
@@ -4536,20 +4567,10 @@
         event.stopPropagation();
       }
       dln.classList.remove("xpd");
-      dln.scrollTop = 0;
-      expandButton.setAttribute("aria-expanded", "false");
-      if (top) {
-        top.style.display = "none";
-        const min = top.querySelector("button.mnmz");
-        if (min) min.style.display = "none";
-      }
-      update_expand_button();
-      position_draw_ball(
-        layer,
-        layer._poChip,
-        layer._poPlacement,
-        layer._poAnchorRect
-      );
+      dln.classList.add("shk");
+      if (top) top.style.display = "none";
+      bottom.classList.add("hid");
+      setTimeout(finish_toggle, 100);
     };
 
     const expand = (event) => {
@@ -4557,41 +4578,26 @@
         event.preventDefault();
         event.stopPropagation();
       }
+      dln.classList.remove("shk");
       dln.classList.add("xpd");
       dln.scrollTop = 0;
-      expandButton.setAttribute("aria-expanded", "true");
-      bottom.style.display = "none";
+      if (top) top.style.display = "none";
       bottom.classList.add("hid");
-      expandButton.style.display = "none";
-      if (top) {
-        top.style.display = "block";
-        top.textContent = " ";
-        let min = top.querySelector("button.mnmz");
-        if (!min) {
-          min = document.createElement("button");
-          min.type = "button";
-          min.className = "mnmz icn_ btn_mnmz";
-          min.setAttribute("aria-label", "描写を折りたたむ");
-          min.appendChild(icon_svg("btn_mxmz", "0 0 320 32"));
-          min.addEventListener("click", collapse);
-          top.appendChild(min);
-        }
-        min.style.display = "block";
-      }
-      position_draw_ball(
-        layer,
-        layer._poChip,
-        layer._poPlacement,
-        layer._poAnchorRect
-      );
+      setTimeout(finish_toggle, 100);
     };
 
-    expandButton.setAttribute("aria-label", "描写を展開");
-    expandButton.setAttribute("aria-expanded", "false");
-    expandButton.addEventListener("click", expand);
-    update_expand_button();
+    button.addEventListener("click", (event) => {
+      if (button.classList.contains("mnmz")) {
+        collapse(event);
+      } else {
+        expand(event);
+      }
+    });
 
-    // 画像などで高さが変わった場合も、展開ボタンの要否を更新する。
+    dln.addEventListener("scroll", update_shadow);
+    update_shadow();
+
+    // 画像などで高さが変わった場合も、影とボタンの状態を更新する。
     if (dln._poDescResizeObserver) {
       dln._poDescResizeObserver.disconnect();
     }
@@ -4601,7 +4607,7 @@
           observer.disconnect();
           return;
         }
-        update_expand_button();
+        update_shadow();
       });
       observer.observe(dln);
       dln._poDescResizeObserver = observer;
