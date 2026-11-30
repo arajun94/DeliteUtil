@@ -19,7 +19,6 @@
   const PREVENT_SELF_STORAGE_KEY = "dlt_util_prevent_self";
   const DELETE_BUTTON_STORAGE_KEY = "dlt_util_delete_button";
   const BRACE_TAB_STORAGE_KEY = "dlt_util_brace_tab";
-  const CHIP_COPY_STORAGE_KEY = "dlt_util_chip_copy";
   const RELATION_SYNC_STORAGE_KEY = "dlt_util_relation_sync";
   const DEFAULT_ENABLED = true;
 
@@ -61,7 +60,6 @@
   let enabled_prevent_self = load_flag(PREVENT_SELF_STORAGE_KEY, true);
   let enabled_delete_button = load_flag(DELETE_BUTTON_STORAGE_KEY);
   let enabled_brace_tab = load_flag(BRACE_TAB_STORAGE_KEY);
-  let enabled_chip_copy = load_flag(CHIP_COPY_STORAGE_KEY);
   let enabled_relation_sync = load_flag(RELATION_SYNC_STORAGE_KEY);
   // 起動直後の bridge メッセージでも参照できるよう、UI状態は先に初期化する。
   let copy_tip_el = null;
@@ -305,11 +303,6 @@
     if (typeof data.brace_tab === "boolean") {
       enabled_brace_tab = data.brace_tab;
       persist_flag(BRACE_TAB_STORAGE_KEY, enabled_brace_tab);
-    }
-    if (typeof data.chip_copy === "boolean") {
-      enabled_chip_copy = data.chip_copy;
-      persist_flag(CHIP_COPY_STORAGE_KEY, enabled_chip_copy);
-      if (!enabled_chip_copy) remove_copy_tip();
     }
     if (typeof data.relation_sync === "boolean") {
       enabled_relation_sync = data.relation_sync;
@@ -2694,7 +2687,7 @@
   }
 
   function handle_copy_knob_touch_start(event) {
-    if (!enabled || !enabled_chip_copy) return;
+    if (!enabled || !enabled_hover) return;
     const found = find_copy_target(event.target, true);
     if (!found) return;
     show_copy_tip(found.knob, "クリックでコピー");
@@ -2705,7 +2698,7 @@
   }
 
   function handle_copy_knob_click(event) {
-    if (!enabled || !enabled_chip_copy) return;
+    if (!enabled || !enabled_hover) return;
     const from_touch = is_touch_click(event);
     const found = find_copy_target(event.target, from_touch);
     if (!found) return;
@@ -2715,7 +2708,7 @@
     event.preventDefault();
     event.stopImmediatePropagation();
     copy_text_to_clipboard(text, (ok) => {
-      if (!enabled || !enabled_chip_copy) return;
+      if (!enabled || !enabled_hover) return;
       show_copy_tip(
         found.knob,
         ok ? "コピー完了" : "コピーできませんでした",

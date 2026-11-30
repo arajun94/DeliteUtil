@@ -21,7 +21,6 @@
     page_public: "dltUtilPagePublic",
     delete_button: "dltUtilDeleteButton",
     brace_tab: "dltUtilBraceTab",
-    chip_copy: "dltUtilChipCopy",
     relation_sync: "dltUtilRelationSync",
   };
 
@@ -42,7 +41,6 @@
     page_public: false,
     delete_button: true,
     brace_tab: true,
-    chip_copy: true,
     relation_sync: true,
   };
 
@@ -164,13 +162,7 @@
           key: "hover",
           label: "ホバー置き換え",
           desc:
-            "前景・後景・描写内輪括のホバーを、吹き描き表示に置き換えます。吹き描き内の欄の名前／K# の自動処理も含みます。オフのときは公式ミニを表示します。",
-        },
-        {
-          key: "chip_copy",
-          label: "チップの輪符コピー",
-          desc:
-            "チップの「{」「}」をクリック／タップして輪符をコピーします。",
+            "前景・後景・描写内輪括のホバーを、吹き描き表示に置き換えます。吹き描き内の欄の名前／K# の自動処理と、チップの「{」「}」の輪符コピーも含みます。オフのときは公式ミニを表示します。",
         },
       ],
     },
@@ -415,7 +407,6 @@
       state.warn_duplicate ||
       state.delete_button ||
       state.brace_tab ||
-      state.chip_copy ||
       state.relation_sync
     );
   }

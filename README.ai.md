@@ -1,6 +1,6 @@
 # Delite Util — AI / Agent Reference
 
-This file is the machine-oriented reference for AI agents and developers. Human-facing documentation is in [`README.md`](README.md). Change history is in [`CHANGELOG.md`](CHANGELOG.md).
+This file is the machine-oriented reference for AI agents and developers. Human-facing documentation is in [`README.md`](README.md). Detailed feature descriptions with screenshots are in [`FEATURES.md`](FEATURES.md). Change history is in [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Project facts
 
@@ -24,6 +24,8 @@ This file is the machine-oriented reference for AI agents and developers. Human-
 | `who_settings.js` / `who_settings.css` | `https://dlt.kitetu.com/who*` | Categorized settings tab on Delite |
 | `README.md` | Repository | Human documentation |
 | `README.ai.md` | Repository | This AI/agent reference |
+| `FEATURES.md` | Repository | Detailed feature behavior with real screenshots |
+| `docs/images/` | Repository | Screenshots referenced by `FEATURES.md` |
 | `CHANGELOG.md` | Repository | Historical changes |
 
 `tools/`, `dist/`, `references/`, test profiles, `registration.json`, `status.json`, and `*.local.*` are intentionally gitignored. They are local development or secret-bearing files and must not be committed.
@@ -49,7 +51,6 @@ Chrome storage keys (used by popup, `/who`, bridge, and page outline):
 | `draw_form` | `dltUtilDrawForm` | `true` | 描出フォーム |
 | `draw_top` | `dltUtilDrawTop` | `false` | 描出フォーム |
 | `hover` | `dltUtilHover` | `true` | ホバー |
-| `chip_copy` | `dltUtilChipCopy` | `true` | ホバー |
 | `delete_button` | `dltUtilDeleteButton` | `true` | 輪郭の編集 |
 | `page_public` | `dltUtilPagePublic` | `false` | ページ輪郭 |
 
@@ -82,8 +83,7 @@ Chrome storage keys (used by popup, `/who`, bridge, and page outline):
 | 引き入れ欄 | 関係変更時に一覧を同期 | Official `KNEST` relation change list refresh |
 | 描出フォーム | 描出フォームに引き入れ | Draw form fields, chips, D&D, save, link icons, name/K# resolution, list position preservation |
 | 描出フォーム | 描出フォームを一番上に | Move/restore draw form position |
-| ホバー | ホバー置き換え | Draw ball, official mini suppression, draw ball fields/links/chips |
-| ホバー | チップの輪符コピー | Chip `{}` copy on touch and in page outline |
+| ホバー | ホバー置き換え | Draw ball, official mini suppression, draw ball fields/links/chips, chip `{}` copy |
 | 輪郭の編集 | この輪郭を削除 | Delete button in the edit form |
 | ページ輪郭 | ページ輪郭を公開する | Page outline public setting |
 
@@ -110,7 +110,7 @@ Chrome storage keys (used by popup, `/who`, bridge, and page outline):
 - Controlled by `hover`; field name/K# resolution is independent of `link_field`.
 - Insert/remove buttons (`.drg.in` / `.drg.out`) toggle the relation between the draw ball's base outline and the hovered item.
 - The page outline's draw-ball `.drg` buttons are wired in `page_outline.js`; after a successful change, the relation list/count is refreshed and the draw ball is closed.
-- `chip_copy` controls extension chip copy on touch and in the page outline. It cannot disable the official site's own desktop chip copy.
+- Chip `{}` copy is part of `hover`; it is enabled only while hover replacement is on. It cannot disable the official site's own desktop chip copy.
 
 ### Page outline
 

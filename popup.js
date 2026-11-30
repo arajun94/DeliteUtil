@@ -17,7 +17,6 @@
     field_hover_focus: "dltUtilFieldHoverFocus",
     delete_button: "dltUtilDeleteButton",
     brace_tab: "dltUtilBraceTab",
-    chip_copy: "dltUtilChipCopy",
     relation_sync: "dltUtilRelationSync",
   };
 
@@ -38,7 +37,6 @@
   const togglePreventSelf = document.getElementById("toggle-prevent-self");
   const toggleDeleteButton = document.getElementById("toggle-delete-button");
   const toggleBraceTab = document.getElementById("toggle-brace-tab");
-  const toggleChipCopy = document.getElementById("toggle-chip-copy");
   const toggleRelationSync = document.getElementById("toggle-relation-sync");
   const status = document.getElementById("status");
   const options = document.getElementById("options");
@@ -88,7 +86,6 @@
     field_hover_focus: true,
     delete_button: true,
     brace_tab: true,
-    chip_copy: true,
     relation_sync: true,
   };
   const DEFAULTS = Object.assign({}, state);
@@ -112,7 +109,6 @@
     field_hover_focus: false,
     delete_button: false,
     brace_tab: false,
-    chip_copy: false,
     relation_sync: false,
   };
 
@@ -148,7 +144,6 @@
     togglePreventSelf.checked = state.prevent_self;
     toggleDeleteButton.checked = state.delete_button;
     toggleBraceTab.checked = state.brace_tab;
-    toggleChipCopy.checked = state.chip_copy;
     toggleRelationSync.checked = state.relation_sync;
 
     const effective =
@@ -164,7 +159,6 @@
         state.warn_duplicate ||
         state.delete_button ||
         state.brace_tab ||
-        state.chip_copy ||
         state.relation_sync);
     status.textContent = !state.enabled ? "無効" : effective ? "有効" : "停止中";
     status.dataset.enabled = String(effective);
@@ -185,7 +179,6 @@
     togglePreventSelf.disabled = disabled;
     toggleDeleteButton.disabled = disabled;
     toggleBraceTab.disabled = disabled;
-    toggleChipCopy.disabled = disabled;
     toggleRelationSync.disabled = disabled;
     toggleAreButton.title = areAvailable
       ? ""
@@ -222,7 +215,6 @@
       !state.warn_duplicate &&
       !state.delete_button &&
       !state.brace_tab &&
-      !state.chip_copy &&
       !state.relation_sync
     ) {
       set_hint("すべての項目がオフのため、処理は行われません。");
@@ -237,7 +229,6 @@
       if (state.warn_duplicate) available.push("同名輪郭の警告");
       if (state.delete_button) available.push("この輪郭を削除");
       if (state.brace_tab) available.push("描写に {} を挿入");
-      if (state.chip_copy) available.push("チップの輪符コピー");
       if (state.relation_sync) available.push("関係変更時の一覧同期");
       set_hint(
         `知名・描写の自動処理はオフです。${available.join(
@@ -256,7 +247,6 @@
       if (state.warn_duplicate) available.push("同名輪郭の警告");
       if (state.delete_button) available.push("この輪郭を削除");
       if (state.brace_tab) available.push("描写に {} を挿入");
-      if (state.chip_copy) available.push("チップの輪符コピー");
       if (state.relation_sync) available.push("関係変更時の一覧同期");
       set_hint(
         `描写の自動処理はオフです。${available.join("と")}のみ利用できます。`
@@ -516,7 +506,6 @@
       [STORAGE_KEYS.field_hover_focus]: true,
       [STORAGE_KEYS.delete_button]: true,
       [STORAGE_KEYS.brace_tab]: true,
-      [STORAGE_KEYS.chip_copy]: true,
       [STORAGE_KEYS.relation_sync]: true,
     },
     (values) => {
@@ -640,13 +629,6 @@
     state.brace_tab = toggleBraceTab.checked;
     render();
     save("brace_tab", state.brace_tab);
-  });
-
-  toggleChipCopy.addEventListener("change", () => {
-    touched.chip_copy = true;
-    state.chip_copy = toggleChipCopy.checked;
-    render();
-    save("chip_copy", state.chip_copy);
   });
 
   toggleRelationSync.addEventListener("change", () => {

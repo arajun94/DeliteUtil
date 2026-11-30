@@ -27,7 +27,6 @@
     field_hover_focus: "dltUtilFieldHoverFocus",
     prevent_self: "dltUtilPreventSelf",
     page_public: "dltUtilPagePublic",
-    chip_copy: "dltUtilChipCopy",
   };
   const SETTING_DEFAULTS = {
     [SETTING_KEYS.enabled]: true,
@@ -38,7 +37,6 @@
     [SETTING_KEYS.field_hover_focus]: true,
     [SETTING_KEYS.prevent_self]: true,
     [SETTING_KEYS.page_public]: false,
-    [SETTING_KEYS.chip_copy]: true,
   };
 
   const settings = {
@@ -50,7 +48,6 @@
     field_hover_focus: true,
     prevent_self: true,
     page_public: false,
-    chip_copy: true,
   };
 
   const state = {
@@ -163,7 +160,6 @@
       data[SETTING_KEYS.field_hover_focus] !== false;
     settings.prevent_self = data[SETTING_KEYS.prevent_self] !== false;
     settings.page_public = data[SETTING_KEYS.page_public] === true;
-    settings.chip_copy = data[SETTING_KEYS.chip_copy] !== false;
   }
 
   async function loadSettings() {
@@ -1854,19 +1850,20 @@
   }
 
   function bind_knob_copy(knob, item, name) {
-    if (!settings.chip_copy) {
-      knob.title = "";
-      return;
-    }
-    knob.title = "クリックでコピー";
+    // チップの輪符コピーはホバー置き換えの一部として動作する。
+    const update_title = () => {
+      knob.title = settings.hover ? "クリックでコピー" : "";
+    };
+    update_title();
+    knob.addEventListener("mouseenter", update_title);
     knob.addEventListener("click", (event) => {
-      if (!settings.chip_copy) return;
+      if (!settings.hover) return;
       event.preventDefault();
       event.stopPropagation();
       const label = String(name || item.name || "あれ").trim() || "あれ";
       const text = `{${label} ${item.kno}}`;
       copy_text_to_clipboard(text).then((ok) => {
-        if (!settings.chip_copy) return;
+        if (!settings.hover) return;
         // コピー完了はサイト実装のチップと同じく、チップのそばに表示する。
         show_copy_tip(
           knob,
