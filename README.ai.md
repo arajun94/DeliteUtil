@@ -143,6 +143,7 @@ Chrome storage keys (used by popup, `/who`, bridge, and page outline):
 - `tools/edge/` is local-only and gitignored. It contains Windows Edge automation, a dedicated test profile, login/check/draw/delete commands, and a registration command.
 - Do not commit test account credentials, profiles, `registration.json`, `status.json`, or `references/*.local.*`.
 - Test outlines must be created with `upub=14` (private).
+- Before ad hoc Playwright tests, set the test profile's official draw-form default `Aejs_DG_upub__<ego>` to `14`; otherwise the official form can create public test outlines. After testing, audit own outlines from a logged-out context and convert any public test outline back to private with `POST /KNo...` and `upub=14`. The local, gitignored `tools/edge/private_outlines.py --fix` command performs both steps.
 - The public repository contains no test account credentials or account IDs.
 - Typical local checks:
   - `node --check` on all JS files
