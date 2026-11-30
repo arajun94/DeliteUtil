@@ -1566,19 +1566,23 @@
       border-color: var(--bg-col-err, mistyrose);
       background-color: var(--bg-col-err, mistyrose);
     }
-    /* show_copy_tip() が使うチップそばのメッセージ。 */
+    /* show_copy_tip() が使うチップそばのメッセージ。公式の #tip に合わせる。 */
     .po-copy-tip {
       position: fixed;
-      z-index: 100;
-      padding: 2px 6px;
-      border: 1px solid var(--bdr-col-mini, rgba(128, 128, 128, 0.4));
-      border-radius: 4px;
+      z-index: 9999;
+      padding: 6.4px;
+      border: 0;
+      border-radius: 8px;
       background-color: var(--bg-col-tip, #ffefaa);
       color: #000;
-      font-size: 11px;
-      line-height: 1.4;
+      font-family: ${HOST_FONT_FAMILY};
+      font-size: 12.8px;
+      font-weight: 400;
+      line-height: normal;
+      text-align: start;
       white-space: nowrap;
       pointer-events: none;
+      box-shadow: 2px 2px 5px 2px var(--shdw-col-mini, rgba(0, 0, 0, 0.2));
     }
     .po-copy-tip.is-error {
       background-color: var(--bg-col-err, mistyrose);
@@ -1636,7 +1640,7 @@
       margin: 0 !important;
     }
     .po-draw-ball .dln {
-      max-height: 12em;
+      max-height: 15em;
       overflow-y: auto;
       overflow-x: hidden;
     }
@@ -1854,21 +1858,90 @@
     }, 2500);
   }
 
-  function bind_knob_copy(knob, item, name) {
-    // チップの輪符コピーはホバー置き換えの一部として動作する。
-    const update_title = () => {
-      knob.title = settings.hover ? "クリックでコピー" : "";
+  function clear_icon_selection() {
+    if (!state.shadow) return;
+    state.shadow
+      .querySelectorAll(".ikon.seld, .oln.ikon.seld")
+      .forEach((el) => el.classList.remove("seld"));
+    state.shadow
+      .querySelectorAll("[data-po-copy-armed]")
+      .forEach((el) => {
+        delete el.dataset.poCopyArmed;
+      });
+  }
+
+  function drag_payload(name, kno, context) {
+    const ikon = kno ? `{${name} ${kno}}` : `{${name}}`;
+    return {
+      ikon,
+      kno_fg: (context && context.kno_fg) || null,
+      kno_bg: (context && context.kno_bg) || null,
     };
-    update_title();
-    knob.addEventListener("mouseenter", update_title);
-    knob.addEventListener("click", (event) => {
-      if (!settings.hover) return;
-      event.preventDefault();
+  }
+
+  function bind_drag_source(element, label, kno, context, bound_key) {
+    if (!element || element.dataset[bound_key]) return;
+    element.dataset[bound_key] = "1";
+    const anchor = element instanceof HTMLAnchorElement;
+    const make_draggable = () => {
+      // 公式の通常リンクは draggable 属性を持たず、ブラウザ標準の
+      // アンカードラッグを使う。見出しや {} は押下時だけ draggable にする。
+      if (!anchor) element.setAttribute("draggable", "true");
+    };
+    if (!anchor) {
+      element.addEventListener("mousedown", (event) => {
+        if (event.button === 0) make_draggable();
+      });
+    }
+    element.addEventListener("dragstart", (event) => {
+      make_draggable();
+      const name =
+        String(label || element.textContent || "あれ").trim() || "あれ";
+      const payload = drag_payload(name, kno, context);
+      state.dragging = true;
       event.stopPropagation();
-      const label = String(name || item.name || "あれ").trim() || "あれ";
-      const text = `{${label} ${item.kno}}`;
+      if (!event.dataTransfer) return;
+      try {
+        event.dataTransfer.setData(
+          "application/json",
+          JSON.stringify(payload)
+        );
+        event.dataTransfer.setData("text/plain", payload.ikon);
+        event.dataTransfer.effectAllowed = "copyLink";
+      } catch (error) {
+        // ドラッグデータを作れなくても既定の動作を妨げない
+      }
+    });
+    element.addEventListener("dragend", () => {
+      state.dragging = false;
+      if (!anchor) element.removeAttribute("draggable");
+    });
+  }
+
+  function bind_name_drag(link, label, kno, context = null) {
+    bind_drag_source(link, label, kno, context, "poNameDragBound");
+  }
+
+  function bind_knob_drag(knob, label, kno, context = null) {
+    bind_drag_source(knob, label, kno, context, "poKnobDragBound");
+  }
+
+  function bind_knob_copy(knob, item, name, context = null) {
+    // チップの輪符コピーはホバー置き換えの一部として動作する。
+    const chip = knob.closest(".oln.ikon");
+    const heading = knob.closest(".ikon");
+    const target = chip || heading;
+    const is_chip = !!chip;
+    const label = String(name || item.name || "あれ").trim() || "あれ";
+    const text = `{${label} ${item.kno}}`;
+    const copy = () => {
       copy_text_to_clipboard(text).then((ok) => {
         if (!settings.hover) return;
+        if (ok && target) {
+          clear_icon_selection();
+          target.classList.add("cpd", "seld");
+          if (is_chip) chip.dataset.poCopyArmed = "1";
+        }
         // コピー完了はサイト実装のチップと同じく、チップのそばに表示する。
         show_copy_tip(
           knob,
@@ -1876,32 +1949,26 @@
           !ok
         );
       });
-    });
-  }
-
-  function bind_name_drag(link, label, kno) {
-    if (!link || link.dataset.poNameDragBound) return;
-    link.dataset.poNameDragBound = "1";
-    link.setAttribute("draggable", "true");
-    link.addEventListener("dragstart", (event) => {
-      const name = String(label || link.textContent || "あれ").trim() || "あれ";
-      const ikon = kno ? `{${name} ${kno}}` : `{${name}}`;
-      state.dragging = true;
+    };
+    bind_knob_drag(knob, label, item.kno, context);
+    knob.addEventListener("click", (event) => {
+      if (!settings.hover) return;
+      event.preventDefault();
       event.stopPropagation();
-      if (!event.dataTransfer) return;
-      try {
-        event.dataTransfer.setData(
-          "application/json",
-          JSON.stringify({ ikon })
-        );
-        event.dataTransfer.setData("text/plain", ikon);
-        event.dataTransfer.effectAllowed = "copyLink";
-      } catch (error) {
-        // ドラッグデータを作れなくても既定の動作を妨げない
+      if (!is_chip) {
+        copy();
+        return;
       }
-    });
-    link.addEventListener("dragend", () => {
-      state.dragging = false;
+      // 公式のチップは1回目のクリックで選択だけを行い、
+      // 2回目のクリックで輪符をコピーする。
+      if (chip.dataset.poCopyArmed !== "1") {
+        clear_icon_selection();
+        chip.classList.add("mini_b", "seld");
+        chip.dataset.poCopyArmed = "1";
+        return;
+      }
+      chip.classList.add("cpd");
+      copy();
     });
   }
 
@@ -2051,11 +2118,15 @@
     chip.className = "oln ikon III";
     chip.dataset.kno = item.kno;
     chip.dataset.name = item.name || "";
+    const drag_context = {
+      kno_fg: direction === "bg" ? state.pageKno : null,
+      kno_bg: direction === "fg" ? state.pageKno : null,
+    };
 
     const left = document.createElement("span");
     left.className = "knob l";
     left.textContent = "{";
-    bind_knob_copy(left, item);
+    bind_knob_copy(left, item, null, drag_context);
     chip.appendChild(left);
 
     if (
@@ -2080,13 +2151,18 @@
     link.target = "_blank";
     link.rel = "noopener";
     link.textContent = item.name || "あれ";
-    bind_name_drag(link, item.name || "あれ", item.kno);
+    bind_name_drag(
+      link,
+      item.name || "あれ",
+      item.kno,
+      drag_context
+    );
     chip.appendChild(link);
 
     const right = document.createElement("span");
     right.className = "knob r";
     right.textContent = "}";
-    bind_knob_copy(right, item);
+    bind_knob_copy(right, item, null, drag_context);
     chip.appendChild(right);
 
     chip.addEventListener("mouseenter", (event) => {
@@ -3466,6 +3542,7 @@
     nameLink.rel = "noopener";
     nameLink.textContent = name;
     knm.appendChild(nameLink);
+    bind_name_drag(knm, name, item.kno, null);
     h1.appendChild(knm);
 
     const spc = document.createElement("span");
@@ -3827,6 +3904,7 @@
   }
 
   function bind_draw_ball_copy(layer) {
+    const base = layer.dataset.item || layer.dataset.base || "";
     layer.querySelectorAll(".knob").forEach((knob) => {
       if (knob.dataset.poCopyBound) return;
       const chip = knob.closest(".oln.ikon");
@@ -3844,7 +3922,16 @@
         (knm && (knm.getAttribute("data-src") || knm.textContent)) ||
         ""
       ).trim() || "あれ";
-      bind_knob_copy(knob, { kno, name }, name);
+      const drag_context = chip
+        ? {
+            kno_fg: chip.closest(".bg") ? base : null,
+            kno_bg: chip.closest(".bg") ? null : base,
+          }
+        : null;
+      bind_knob_copy(knob, { kno, name }, name, drag_context);
+      if (!chip && knm) {
+        bind_name_drag(knm, name, kno, null);
+      }
       knob.dataset.poCopyBound = "1";
     });
   }
@@ -3861,8 +3948,13 @@
         (knm && (knm.getAttribute("data-src") || knm.textContent)) ||
         ""
       ).trim() || "あれ";
-      if (knm) bind_name_drag(knm, name, kno);
       const inBg = !!chip.closest(".bg");
+      if (knm) {
+        bind_name_drag(knm, name, kno, {
+          kno_fg: inBg ? parentItem.kno : null,
+          kno_bg: inBg ? null : parentItem.kno,
+        });
+      }
       let openTimer = null;
       chip.addEventListener("mouseenter", (event) => {
         event.stopPropagation();
@@ -3982,7 +4074,7 @@
         const name = (
           (link.getAttribute("data-src") || link.textContent || "")
         ).trim() || "あれ";
-        bind_name_drag(link, name, knownKno || "");
+        bind_name_drag(link, name, knownKno || "", null);
         let openTimer = null;
 
         const cancel_pending = () => {
@@ -4130,7 +4222,11 @@
     layer.querySelectorAll(".icn_").forEach((el) => {
       if (el.querySelector("svg")) return;
       const classes = [...el.classList];
-      let id = classes.find((name) => ids.has(name));
+      // 公式の展開ボタンは btn_mxmz の横長アイコンを使う。
+      // mxmz クラスだけを先に拾うと 32x32 の別アイコンになる。
+      let id = classes.includes("btn_mxmz")
+        ? "btn_mxmz"
+        : classes.find((name) => ids.has(name));
       if (!id && classes.includes("arw")) {
         id = classes.includes("top")
           ? "arw_top"
@@ -4139,9 +4235,16 @@
           : "arw";
       }
       if (!id || !ids.has(id)) return;
-      // ell（…）だけは 64x32 の横長アイコン。
+      // ell は 64x32、btn_mxmz は 320x32 の横長アイコン。
       el.appendChild(
-        icon_svg(id, id === "ell" ? "0 0 64 32" : "0 0 32 32")
+        icon_svg(
+          id,
+          id === "ell"
+            ? "0 0 64 32"
+            : id === "btn_mxmz"
+            ? "0 0 320 32"
+            : "0 0 32 32"
+        )
       );
     });
   }
@@ -4309,6 +4412,51 @@
           input.value
         );
       });
+
+      const direction = isBg ? "bg" : "fg";
+      for (const target of [input, parent]) {
+        target.addEventListener("dragover", (event) => {
+          if (!settings.enabled || state.customHoverBusy) return;
+          const source = event.target;
+          if (
+            source instanceof Element &&
+            source !== input &&
+            source.closest(".dln, .ikon")
+          ) {
+            return;
+          }
+          event.preventDefault();
+          if (event.dataTransfer) {
+            event.dataTransfer.dropEffect = "copy";
+          }
+          parent.classList.add("hl");
+        });
+        target.addEventListener("dragleave", (event) => {
+          if (
+            !event.relatedTarget ||
+            !parent.contains(event.relatedTarget)
+          ) {
+            parent.classList.remove("hl");
+          }
+        });
+        target.addEventListener("drop", (event) => {
+          const source = event.target;
+          if (
+            source instanceof Element &&
+            source !== input &&
+            source.closest(".dln, .ikon")
+          ) {
+            return;
+          }
+          event.preventDefault();
+          event.stopPropagation();
+          parent.classList.remove("hl");
+          if (!settings.enabled || state.customHoverBusy) return;
+          const text = drop_text(event.dataTransfer);
+          if (!text) return;
+          add_draw_ball_relation(layer, item, direction, text);
+        });
+      }
     });
   }
 
@@ -4423,9 +4571,8 @@
           min = document.createElement("button");
           min.type = "button";
           min.className = "mnmz icn_ btn_mnmz";
-          min.title = "折りたたむ";
           min.setAttribute("aria-label", "描写を折りたたむ");
-          min.appendChild(icon_svg("mxmz"));
+          min.appendChild(icon_svg("btn_mxmz", "0 0 320 32"));
           min.addEventListener("click", collapse);
           top.appendChild(min);
         }
@@ -4439,7 +4586,6 @@
       );
     };
 
-    expandButton.title = "描写を展開";
     expandButton.setAttribute("aria-label", "描写を展開");
     expandButton.setAttribute("aria-expanded", "false");
     expandButton.addEventListener("click", expand);
