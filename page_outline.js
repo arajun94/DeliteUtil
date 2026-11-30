@@ -4348,6 +4348,120 @@
     status.classList.toggle("is-error", !!isError);
   }
 
+  function setup_draw_ball_description(layer) {
+    if (!layer) return;
+    const dln = layer.querySelector("article.mg.oln > .dln, .dln");
+    if (!dln) return;
+    const bottom = dln.querySelector(":scope > .shdw.btm");
+    if (!bottom) return;
+    const top = dln.querySelector(":scope > .shdw.top");
+    const expandButton = bottom.querySelector("button.mxmz");
+    if (!expandButton) return;
+
+    // 吹き描きを開いた直後は、公式と同じく折りたたんだ状態にする。
+    dln.classList.remove("xpd", "shk");
+    bottom.classList.add("hid");
+    bottom.style.display = "none";
+    expandButton.style.display = "none";
+    expandButton.style.opacity = "0.2";
+    if (top) {
+      top.style.display = "none";
+      const oldMin = top.querySelector("button.mnmz");
+      if (oldMin) oldMin.remove();
+    }
+
+    const is_scrollable = () =>
+      dln.scrollHeight > dln.clientHeight + 2;
+
+    const update_expand_button = () => {
+      if (dln.classList.contains("xpd")) return;
+      const overflow = is_scrollable();
+      bottom.classList.toggle("hid", !overflow);
+      bottom.style.display = overflow ? "block" : "none";
+      expandButton.style.display = overflow ? "block" : "none";
+      expandButton.style.opacity = overflow ? "0.5" : "0.2";
+    };
+
+    const collapse = (event) => {
+      if (event) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      dln.classList.remove("xpd");
+      dln.scrollTop = 0;
+      expandButton.setAttribute("aria-expanded", "false");
+      if (top) {
+        top.style.display = "none";
+        const min = top.querySelector("button.mnmz");
+        if (min) min.style.display = "none";
+      }
+      update_expand_button();
+      position_draw_ball(
+        layer,
+        layer._poChip,
+        layer._poPlacement,
+        layer._poAnchorRect
+      );
+    };
+
+    const expand = (event) => {
+      if (event) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      dln.classList.add("xpd");
+      dln.scrollTop = 0;
+      expandButton.setAttribute("aria-expanded", "true");
+      bottom.style.display = "none";
+      bottom.classList.add("hid");
+      expandButton.style.display = "none";
+      if (top) {
+        top.style.display = "block";
+        top.textContent = " ";
+        let min = top.querySelector("button.mnmz");
+        if (!min) {
+          min = document.createElement("button");
+          min.type = "button";
+          min.className = "mnmz icn_ btn_mnmz";
+          min.title = "折りたたむ";
+          min.setAttribute("aria-label", "描写を折りたたむ");
+          min.appendChild(icon_svg("mxmz"));
+          min.addEventListener("click", collapse);
+          top.appendChild(min);
+        }
+        min.style.display = "block";
+      }
+      position_draw_ball(
+        layer,
+        layer._poChip,
+        layer._poPlacement,
+        layer._poAnchorRect
+      );
+    };
+
+    expandButton.title = "描写を展開";
+    expandButton.setAttribute("aria-label", "描写を展開");
+    expandButton.setAttribute("aria-expanded", "false");
+    expandButton.addEventListener("click", expand);
+    update_expand_button();
+
+    // 画像などで高さが変わった場合も、展開ボタンの要否を更新する。
+    if (dln._poDescResizeObserver) {
+      dln._poDescResizeObserver.disconnect();
+    }
+    if (typeof ResizeObserver !== "undefined") {
+      const observer = new ResizeObserver(() => {
+        if (!dln.isConnected) {
+          observer.disconnect();
+          return;
+        }
+        update_expand_button();
+      });
+      observer.observe(dln);
+      dln._poDescResizeObserver = observer;
+    }
+  }
+
   async function reload_draw_ball(layer, item) {
     const base = layer.dataset.base;
     const direction = layer.dataset.direction;
@@ -4370,6 +4484,7 @@
       item,
       layer._poDepth || 0
     );
+    setup_draw_ball_description(layer);
     position_draw_ball(
       layer,
       layer._poChip,
@@ -4677,6 +4792,7 @@
       anchorRect ||
       (chip && chip.isConnected ? chip.getBoundingClientRect() : null);
     if (!rect) return;
+    const scroll_top = layer.scrollTop;
     const margin = 8;
     const width = layer.offsetWidth || 660;
 
@@ -4724,6 +4840,9 @@
     top = Math.max(margin, top);
     layer.style.left = `${Math.round(left)}px`;
     layer.style.top = `${Math.round(top)}px`;
+    if (layer.scrollTop !== scroll_top) {
+      layer.scrollTop = scroll_top;
+    }
   }
 
   async function show_draw_ball(
@@ -4830,6 +4949,7 @@
       wire_draw_ball_relation_buttons(layer, item);
       wire_draw_ball_chips(layer, item, depth);
       wire_draw_ball_description_links(layer, item, depth);
+      setup_draw_ball_description(layer);
       position_draw_ball(
         layer,
         chip,

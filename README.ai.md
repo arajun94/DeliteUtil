@@ -122,6 +122,8 @@ Chrome storage keys (used by `/who`, bridge, background, and page outline):
 - Insert/remove buttons (`.drg.in` / `.drg.out`) toggle the relation between the draw ball's base outline and the hovered item.
 - The page outline's draw-ball `.drg` buttons are wired in `page_outline.js`; after a successful change, the relation list/count is refreshed and the draw ball is closed.
 - Chip `{}` copy is part of `hover`; it is enabled only while hover replacement is on. It cannot disable the official site's own desktop chip copy.
+- The page outline draw ball adds a `shdw.btm` expand control when the description overflows its 12em viewport. Expanding adds `.xpd` to `.dln` and shows a top `mnmz` collapse control.
+- Opening a child hover must preserve the parent panel's outer `scrollTop`; panel repositioning temporarily clears `max-height`, so `position_panel` captures and restores the scroll position.
 
 ### Page outline
 

@@ -3928,10 +3928,13 @@
   // 基準ボールの上のゾーンのチップは上に、下のゾーンのチップは下に出す。
   function position_panel(layer, rect, placement) {
     if (!layer || !rect) return;
+    const scroll_top = layer.scrollTop;
     const margin = 8;
     const width = layer.offsetWidth || 660;
 
     // 前回の max-height を外して、内容の本来の高さを測る。
+    // 高さを測る間にスクロール位置が 0 に戻ることがあるため、
+    // 配置後に元の位置へ戻す（子ホバーを開いたときの親側のスクロール）。
     layer.style.maxHeight = "none";
     const natural_height = layer.offsetHeight;
 
@@ -3976,6 +3979,9 @@
 
     layer.style.left = `${Math.round(left)}px`;
     layer.style.top = `${Math.round(top)}px`;
+    if (layer.scrollTop !== scroll_top) {
+      layer.scrollTop = scroll_top;
+    }
   }
 
   function reposition_draw_ball_stack() {
