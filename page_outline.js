@@ -2587,12 +2587,36 @@
       label
     )}&${view}=${encodeURIComponent(parent)}`;
 
+    const open_fallback = () => {
+      try {
+        const link = document.createElement("a");
+        link.href = url;
+        link.target = "_blank";
+        link.rel = "noopener";
+        link.style.display = "none";
+        (document.body || document.documentElement).appendChild(link);
+        link.click();
+        link.remove();
+        return true;
+      } catch (error) {
+        return false;
+      }
+    };
+
     try {
-      // 通常の輪郭の欄と同じく、現在のタブで検索・新規描出画面へ移動する。
-      location.assign(url);
+      // ページ輪郭作成の await 後でも、ポップアップブロックされない
+      // よう、拡張機能側で新しいタブを開く。
+      chrome.runtime.sendMessage(
+        { type: "dlt-util-open-tab", url },
+        (response) => {
+          if (chrome.runtime.lastError || !response || response.error) {
+            open_fallback();
+          }
+        }
+      );
       return true;
     } catch (error) {
-      return false;
+      return open_fallback();
     }
   }
 
