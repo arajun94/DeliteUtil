@@ -1,0 +1,162 @@
+# Delite Util — AI / Agent Reference
+
+This file is the machine-oriented reference for AI agents and developers. Human-facing documentation is in [`README.md`](README.md). Change history is in [`CHANGELOG.md`](CHANGELOG.md).
+
+## Project facts
+
+- Manifest V3 Chromium extension, plain JavaScript, no build step.
+- Target site: `https://dlt.kitetu.com/`.
+- Page outline runs on arbitrary `http` / `https` pages.
+- The extension uses unofficial, undocumented Delite endpoints and official UI internals. It is not affiliated with Delite.
+- Version and permissions are authoritative in `manifest.json`.
+- There are no analytics, ads, external servers, or remote code loaders.
+
+## File map and execution context
+
+| File | Context | Responsibility |
+| --- | --- | --- |
+| `manifest.json` | MV3 | Entry points, permissions, content script matches |
+| `content.js` | Delite, `MAIN` world, `document_start` | XHR hooks, official UI patches, auto-insertion, hover/draw ball, delete button, field UI, warnings |
+| `bridge.js` | Delite, isolated content script, `document_start` | Forwards `chrome.storage.local` settings to `content.js` via `window.postMessage` |
+| `background.js` | Service worker | Delite-origin fetch proxy, toolbar action, tab opening, title/popup state |
+| `page_outline.js` | Non-Delite `http` / `https`, content script | Shadow-DOM page outline bars, chips, draw ball, page outline creation/lookup |
+| `popup.html` / `popup.css` / `popup.js` | Extension popup | Global switch and flat settings UI |
+| `who_settings.js` / `who_settings.css` | `https://dlt.kitetu.com/who*` | Categorized settings tab on Delite |
+| `README.md` | Repository | Human documentation |
+| `README.ai.md` | Repository | This AI/agent reference |
+| `CHANGELOG.md` | Repository | Historical changes |
+
+`tools/`, `dist/`, `references/`, test profiles, `registration.json`, `status.json`, and `*.local.*` are intentionally gitignored. They are local development or secret-bearing files and must not be committed.
+
+## Settings storage
+
+Chrome storage keys (used by popup, `/who`, bridge, and page outline):
+
+| Logical key | chrome.storage key | Default | Category |
+| --- | --- | --- | --- |
+| `enabled` | `dltUtilEnabled` | `true` | 全体 |
+| `knm` | `dltUtilKnm` | `true` | 描写 |
+| `dln` | `dltUtilDln` | `false` | 描写 |
+| `copy_dln` | `dltUtilCopyDln` | `true` | 描写 |
+| `brace_tab` | `dltUtilBraceTab` | `true` | 描写 |
+| `nameless` | `dltUtilNameless` | `true` | 描写 |
+| `are_button` | `dltUtilAreButton` | `true` | 描写 |
+| `warn_duplicate` | `dltUtilWarnDuplicate` | `true` | 描写 |
+| `link_field` | `dltUtilLinkField` | `true` | 引き入れ欄 |
+| `prevent_self` | `dltUtilPreventSelf` | `true` | 引き入れ欄 |
+| `field_hover_focus` | `dltUtilFieldHoverFocus` | `true` | 引き入れ欄 |
+| `relation_sync` | `dltUtilRelationSync` | `true` | 引き入れ欄 |
+| `draw_form` | `dltUtilDrawForm` | `true` | 描出フォーム |
+| `draw_top` | `dltUtilDrawTop` | `false` | 描出フォーム |
+| `hover` | `dltUtilHover` | `true` | ホバー |
+| `chip_copy` | `dltUtilChipCopy` | `true` | ホバー |
+| `delete_button` | `dltUtilDeleteButton` | `true` | 輪郭の編集 |
+| `page_public` | `dltUtilPagePublic` | `false` | ページ輪郭 |
+
+`content.js` mirrors the settings into `localStorage` as `dlt_util_*` because it runs in the page's `MAIN` world and cannot read `chrome.storage` directly. `bridge.js` performs the sync.
+
+### Dependencies and independence
+
+- `are_button` requires only `nameless`. Both are in the 描写 category.
+- While `nameless` is off, the `are_button` switch is disabled but its stored value is preserved. Re-enabling `nameless` restores the previous `are_button` value.
+- No other feature has a feature-level prerequisite.
+- `draw_form` handles name/K# resolution inside the draw form; `hover` handles it inside the draw ball; normal outline fields use `link_field`. `draw_form` and `hover` do not depend on `link_field`.
+- `prevent_self` and `field_hover_focus` are shared field policies. Turning them off does not disable the field auto-insertion features.
+- `enabled` is the master switch and gates every feature.
+
+## Modification-to-setting mapping
+
+| Category | Setting | Main changes |
+| --- | --- | --- |
+| 全体 | 自動処理 | XHR hooks, extension UI, official-function patches |
+| 描写 | 知名の自動引き入れ | Name-field `{...}` search/create/foreground insertion, name-change handling |
+| 描写 | 描写の自動引き入れ | `dln` flattening, name-only link search/create/insertion |
+| 描写 | 描写の全コピー | Description copy button |
+| 描写 | 描写に `{}` を挿入 | Tab wrapping/unwrapping of selected description text |
+| 描写 | 無名無描写 | Empty name/description creation, zero-width edit marker |
+| 描写 | 「あれ」ボタン | Nameless creation button in foreground/background fields; prerequisite: `nameless` only |
+| 描写 | 同名輪郭の警告 | Same-name confirmation before save |
+| 引き入れ欄 | 前景・後景の欄に文字列で引き入れ | Normal outline field name/K# resolution (and page outline) |
+| 引き入れ欄 | 自分自身を前景・後景に引き入れない | Self-relation filter |
+| 引き入れ欄 | 前景・後景欄のホバーフォーカス | Field hover/focus policy |
+| 引き入れ欄 | 関係変更時に一覧を同期 | Official `KNEST` relation change list refresh |
+| 描出フォーム | 描出フォームに引き入れ | Draw form fields, chips, D&D, save, link icons, name/K# resolution, list position preservation |
+| 描出フォーム | 描出フォームを一番上に | Move/restore draw form position |
+| ホバー | ホバー置き換え | Draw ball, official mini suppression, draw ball fields/links/chips |
+| ホバー | チップの輪符コピー | Chip `{}` copy on touch and in page outline |
+| 輪郭の編集 | この輪郭を削除 | Delete button in the edit form |
+| ページ輪郭 | ページ輪郭を公開する | Page outline public setting |
+
+## Behavior contracts
+
+### Normal outline fields
+
+- Enter or click resolves names/K# and inserts relations.
+- On mobile, a filled field that is not focused requires a first tap to focus and a second tap to insert (two-tap guard).
+- During insertion, the input stays enabled and focused; only `aria-busy` and opacity change. The mobile keyboard must remain open.
+- Ambiguous names remain in the field with a status; resolved entries are inserted.
+- Self entries are filtered when `prevent_self` is on.
+- If `link_field` is off, the extension lets the official Delite field handler act. `{A}{B}` is passed through raw and opens the Delite search page in the current tab (normal outline behavior).
+
+### Draw form
+
+- Controlled by `draw_form`; name/K# resolution is independent of `link_field`.
+- K# values create official draw-form chips.
+- Name-only drag data is allowed for the draw form; list position is preserved after a successful draw.
+- If `draw_form` is off, the extension does not replace the official form UI.
+
+### Hover / draw ball
+
+- Controlled by `hover`; field name/K# resolution is independent of `link_field`.
+- Insert/remove buttons (`.drg.in` / `.drg.out`) toggle the relation between the draw ball's base outline and the hovered item.
+- The page outline's draw-ball `.drg` buttons are wired in `page_outline.js`; after a successful change, the relation list/count is refreshed and the draw ball is closed.
+- `chip_copy` controls extension chip copy on touch and in the page outline. It cannot disable the official site's own desktop chip copy.
+
+### Page outline
+
+- Created from the current page title and canonicalized URL.
+- URL changes are watched every 500 ms. SPA/path/query changes hide the overlay; hash-only changes do not.
+- Relation chips use the Delite JSON relation endpoint, which returns at most 10 `oln` entries. The displayed count uses the API `cnt` (total relations), not the chip count.
+- If `link_field` is off, name input is passed raw to the Delite search page. The page outline opens that page in a new tab, unlike the normal outline's current-tab navigation.
+- On mobile, tapping outside a field blurs it but does not close it. On desktop, outside pointerdown closes fields.
+- The page outline's page lookup must not adopt a page outline from a previous URL during an SPA transition.
+
+### Delete button
+
+- `delete_button` gates only the extension's delete button.
+- The button is a clone of the official `.sv` save button with `.udrw`.
+- It keeps a pink/red theme on focus; the official `.sv:focus` blue background must not override it.
+- The official empty-name/description deletion flow remains available independently.
+
+## Delite integration points
+
+- `POST /?fmt=stt` with `ego`, `knm`, `dln`, `upub` for creation; with `fg_drg_in` / `bg_drg_in` for plural relation insertion.
+- `POST /KNo.OWNER/ID` with `drg_in` or `drg_out`.
+- `GET /KNo.OWNER/ID?fg` / `?bg` / `?fmt=JSON`.
+- `GET /?kw=...&fmt=JSON` for name search.
+- Official UI selectors: `.bln`, `.mg`, `.oln`, `.ikon`, `.drg_in`, `.sgn_bg`, `.sv`, `.udrw`, `button.drg`, `.mini`.
+- Official client globals used from `MAIN` world: `ae`, `ae.DG`, `ae.KNEST`, `ae.oln`, `ae.bln`.
+- Official CSS/HTML/SVG is fetched at runtime and injected into the page outline shadow DOM; it is not bundled in the repository.
+
+## Testing and local tools
+
+- `tools/edge/` is local-only and gitignored. It contains Windows Edge automation, a dedicated test profile, login/check/draw/delete commands, and a registration command.
+- Do not commit test account credentials, profiles, `registration.json`, `status.json`, or `references/*.local.*`.
+- Test outlines must be created with `upub=14` (private).
+- The public repository contains no test account credentials or account IDs.
+- Typical local checks:
+  - `node --check` on all JS files
+  - ESLint with the local config
+  - `python3 -m json.tool manifest.json`
+  - Playwright smoke probes for settings, fields, page outline, and draw-ball buttons
+
+## Publication and security notes
+
+- No hardcoded API keys, passwords, cookies, or private keys were found in the tracked source at the time of this split.
+- Git history may still contain older author emails, old test-account IDs, or local paths. A full history rewrite is required if those must not be published.
+- `tools/`, `dist/`, `references/`, `*.local.*`, test profiles, `registration.json`, and `status.json` are gitignored.
+- `manifest.json` currently requests all-site host permissions because the page outline runs on arbitrary pages. For store publication, consider switching to `activeTab` + programmatic injection.
+- `content.js` contains a static `window.eval(...)` to access the official `ae` object. It is not remote code, but store review may flag it.
+- Fetched Delite HTML is inserted with `innerHTML` after removing scripts/iframes/event attributes. Re-review the sanitizer for `srcset`, `style`, and other execution/loading paths.
+- The repository does not yet include a `LICENSE`, `PRIVACY.md`, or `SECURITY.md`. Add them before public release.
+- The extension is unofficial and not affiliated with Delite. Keep the disclaimer in `README.md`.
