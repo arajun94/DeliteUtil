@@ -18,9 +18,9 @@ This file is the machine-oriented reference for AI agents and developers. Human-
 | `manifest.json` | MV3 | Entry points, permissions, content script matches |
 | `content.js` | Delite, `MAIN` world, `document_start` | XHR hooks, official UI patches, auto-insertion, hover/draw ball, delete button, field UI, warnings |
 | `bridge.js` | Delite, isolated content script, `document_start` | Forwards `chrome.storage.local` settings to `content.js` via `window.postMessage` |
-| `background.js` | Service worker | Delite-origin fetch proxy, toolbar action, tab opening, title/popup state |
+| `background.js` | Service worker | Delite-origin fetch proxy, toolbar action routing, settings-tab opening, page-outline toggle, title/popup state |
 | `page_outline.js` | Non-Delite `http` / `https`, content script | Shadow-DOM page outline bars, chips, draw ball, page outline creation/lookup |
-| `popup.html` / `popup.css` / `popup.js` | Extension popup | Global switch and flat settings UI |
+| `popup.html` / `popup.css` / `popup.js` | Extension popup | Fallback flat settings UI for non-http pages; not shown on http(s) |
 | `who_settings.js` / `who_settings.css` | `https://dlt.kitetu.com/who*` | Categorized settings tab on Delite |
 | `README.md` | Repository | Human documentation |
 | `README.ai.md` | Repository | This AI/agent reference |
@@ -88,6 +88,12 @@ Chrome storage keys (used by popup, `/who`, bridge, and page outline):
 | ページ輪郭 | ページ輪郭を公開する | Page outline public setting |
 
 ## Behavior contracts
+
+### Toolbar action
+
+- On Delite, the toolbar action opens `https://dlt.kitetu.com/who#dlt-util`. It reuses an existing `/who` tab when one exists, activates it, and switches to the Delite Util tab. It does not open the extension popup.
+- On non-Delite `http` / `https` pages, the toolbar action toggles the page outline overlay.
+- `popup.html` remains a fallback for non-http pages, but http(s) tabs always clear the action popup.
 
 ### Normal outline fields
 

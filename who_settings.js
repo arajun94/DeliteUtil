@@ -551,5 +551,15 @@
     load();
   }
 
+  window.addEventListener("hashchange", () => {
+    if (location.hash !== "#dlt-util") return;
+    if (!initialized) {
+      init();
+      return;
+    }
+    activate();
+    if (section) section.scrollIntoView({ block: "start" });
+  });
+
   init();
 })();

@@ -5,8 +5,10 @@
   "use strict";
 
   const DLT_ORIGIN = "https://dlt.kitetu.com";
+  const SETTINGS_URL = DLT_ORIGIN + "/who#dlt-util";
   const PAGE_OUTLINE_FILE = "page_outline.js";
   const DELITE_URL_RE = /^https:\/\/dlt\.kitetu\.com(?:\/|$)/i;
+  const DELITE_SETTINGS_RE = /^https:\/\/dlt\.kitetu\.com\/who(?:[?#]|$)/i;
   const HTTP_URL_RE = /^https?:\/\//i;
 
   function is_http_url(url) {
@@ -17,6 +19,10 @@
     return DELITE_URL_RE.test(String(url || ""));
   }
 
+  function is_delite_settings_url(url) {
+    return DELITE_SETTINGS_RE.test(String(url || ""));
+  }
+
   function set_action_title(tabId, title) {
     chrome.action.setTitle({ tabId, title }, () => {
       void chrome.runtime.lastError;
@@ -24,7 +30,11 @@
   }
 
   function sync_action_title(tabId, url) {
-    if (!is_http_url(url) || is_delite_url(url)) {
+    if (is_delite_url(url)) {
+      set_action_title(tabId, "Delite Util の設定を開く");
+      return;
+    }
+    if (!is_http_url(url)) {
       set_action_title(tabId, "Delite Util");
       return;
     }
@@ -44,10 +54,9 @@
 
   function set_action_popup(tabId, url) {
     if (typeof tabId !== "number") return;
-    // デライト以外の http(s) ページではポップアップを出さず、
-    // ツールバーのボタンでページ輪郭を直接切り替える。
-    const popup =
-      is_http_url(url) && !is_delite_url(url) ? "" : "popup.html";
+    // http(s) ページではポップアップを出さない。
+    // デライトでは設定ページを開き、それ以外ではページ輪郭を切り替える。
+    const popup = is_http_url(url) ? "" : "popup.html";
     chrome.action.setPopup({ tabId, popup }, () => {
       void chrome.runtime.lastError;
     });
@@ -73,6 +82,69 @@
         reject(error);
       }
     });
+  }
+
+  function query_tabs() {
+    return new Promise((resolve, reject) => {
+      chrome.tabs.query({}, (tabs) => {
+        const error = chrome.runtime.lastError;
+        if (error) reject(new Error(error.message));
+        else resolve(tabs || []);
+      });
+    });
+  }
+
+  function update_tab(tabId, props) {
+    return new Promise((resolve, reject) => {
+      chrome.tabs.update(tabId, props, (tab) => {
+        const error = chrome.runtime.lastError;
+        if (error) reject(new Error(error.message));
+        else resolve(tab);
+      });
+    });
+  }
+
+  function create_tab(props) {
+    return new Promise((resolve, reject) => {
+      chrome.tabs.create(props, (tab) => {
+        const error = chrome.runtime.lastError;
+        if (error) reject(new Error(error.message));
+        else resolve(tab);
+      });
+    });
+  }
+
+  function focus_window(windowId) {
+    if (typeof windowId !== "number") return Promise.resolve();
+    return new Promise((resolve) => {
+      chrome.windows.update(windowId, { focused: true }, () => {
+        void chrome.runtime.lastError;
+        resolve();
+      });
+    });
+  }
+
+  async function open_delite_settings(tab) {
+    const tabs = await query_tabs();
+    const settings_tabs = tabs.filter(
+      (item) =>
+        typeof item.id === "number" && is_delite_settings_url(item.url)
+    );
+    const target =
+      settings_tabs.find((item) => item.id === tab.id) ||
+      settings_tabs[0];
+    if (target) {
+      await update_tab(target.id, {
+        url: SETTINGS_URL,
+        active: true,
+      });
+      await focus_window(target.windowId);
+      return target.id;
+    }
+    const props = { url: SETTINGS_URL, active: true };
+    if (typeof tab.windowId === "number") props.windowId = tab.windowId;
+    const created = await create_tab(props);
+    return created && created.id;
   }
 
   async function ensure_page_outline(tabId) {
@@ -214,7 +286,13 @@
   chrome.action.onClicked.addListener((tab) => {
     if (!tab || typeof tab.id !== "number") return;
     const url = tab.url || "";
-    if (!is_http_url(url) || is_delite_url(url)) return;
+    if (is_delite_url(url)) {
+      open_delite_settings(tab).catch((error) => {
+        flash_action_error(tab.id, error);
+      });
+      return;
+    }
+    if (!is_http_url(url)) return;
     toggle_page_outline(tab.id).catch((error) => {
       flash_action_error(tab.id, error);
     });
