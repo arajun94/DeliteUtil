@@ -95,6 +95,7 @@
     pageUrlTimer: null,
     copyTipEl: null,
     copyTipTimer: null,
+    hoverTipTarget: null,
     linkStatusEl: null,
     linkStatusTimer: null,
     touchMoved: false,
@@ -1868,11 +1869,38 @@
     }
     tip.style.left = `${Math.round(left)}px`;
     tip.style.top = `${Math.round(Math.max(4, top))}px`;
+    if (hold > 0) state.hoverTipTarget = null;
     if (state.copyTipTimer) clearTimeout(state.copyTipTimer);
-    state.copyTipTimer = setTimeout(() => {
+    state.copyTipTimer = null;
+    if (hold > 0) {
+      state.copyTipTimer = setTimeout(() => {
+        state.copyTipTimer = null;
+        if (state.copyTipEl) state.copyTipEl.hidden = true;
+      }, hold);
+    }
+  }
+
+  function show_hover_tip(target, message) {
+    if (!settings.hover || !target) return;
+    state.hoverTipTarget = target;
+    show_copy_tip(target, message, false, 0);
+  }
+
+  function hide_hover_tip(target) {
+    if (
+      target &&
+      state.hoverTipTarget &&
+      state.hoverTipTarget !== target
+    ) {
+      return;
+    }
+    if (target && !state.hoverTipTarget) return;
+    state.hoverTipTarget = null;
+    if (state.copyTipTimer) {
+      clearTimeout(state.copyTipTimer);
       state.copyTipTimer = null;
-      if (state.copyTipEl) state.copyTipEl.hidden = true;
-    }, hold);
+    }
+    if (state.copyTipEl) state.copyTipEl.hidden = true;
   }
 
   function show_link_status(link, message) {
@@ -1899,13 +1927,30 @@
   function clear_icon_selection() {
     if (!state.shadow) return;
     state.shadow
-      .querySelectorAll(".ikon.seld, .oln.ikon.seld")
+      .querySelectorAll(".ikon.seld, .oln.ikon.seld, .knm.seld")
       .forEach((el) => el.classList.remove("seld"));
     state.shadow
       .querySelectorAll("[data-po-copy-armed]")
       .forEach((el) => {
         delete el.dataset.poCopyArmed;
       });
+  }
+
+  function add_hover_selection(target) {
+    if (!settings.hover || !target) return;
+    target.classList.add("seld");
+  }
+
+  function remove_hover_selection(target) {
+    if (!target) return;
+    if (target.classList.contains("cpd")) return;
+    if (
+      target.matches(".oln.ikon") &&
+      target.dataset.poCopyArmed === "1"
+    ) {
+      return;
+    }
+    target.classList.remove("seld");
   }
 
   function drag_payload(name, kno, context) {
@@ -1989,6 +2034,15 @@
       });
     };
     bind_knob_drag(knob, label, item.kno, context);
+    knob.addEventListener("mouseenter", () => {
+      if (!settings.hover) return;
+      add_hover_selection(target);
+      show_hover_tip(knob, "クリックでコピー");
+    });
+    knob.addEventListener("mouseleave", () => {
+      remove_hover_selection(target);
+      hide_hover_tip(knob);
+    });
     knob.addEventListener("click", (event) => {
       if (!settings.hover) return;
       event.preventDefault();
@@ -2195,6 +2249,14 @@
       item.kno,
       drag_context
     );
+    link.addEventListener("mouseenter", () => {
+      if (!settings.hover) return;
+      link.classList.add("seld");
+      chip.classList.add("mini_b");
+    });
+    link.addEventListener("mouseleave", () => {
+      link.classList.remove("seld");
+    });
     chip.appendChild(link);
 
     const right = document.createElement("span");
@@ -3457,6 +3519,7 @@
       record.layer.remove();
       state.drawBallLayers.splice(i, 1);
     }
+    hide_hover_tip();
     if (!state.drawBallLayers.length) {
       state.customHover = null;
       state.customHoverBusy = false;
@@ -3492,6 +3555,7 @@
     state.customHover = null;
     state.customHoverBusy = false;
     state.previewKno = null;
+    hide_hover_tip();
   }
 
   async function fetch_mini_info(kno) {
@@ -3972,6 +4036,57 @@
       }
       knob.dataset.poCopyBound = "1";
     });
+
+    const heading = layer.querySelector("article.mg.oln > .ikon");
+    const article =
+      heading && heading.closest("article.mg.oln[data-kno]");
+    if (!heading || !article) return;
+    const headingName = heading.querySelector(".knm");
+    if (headingName && !heading.dataset.poHeadingHoverBound) {
+      heading.dataset.poHeadingHoverBound = "1";
+      const bln = article.closest(".bln");
+      const editTip =
+        bln && bln.classList.contains("II")
+          ? "Ctrl + ダブルクリックで描き方を見る"
+          : "Ctrl + ダブルクリックで描き直す";
+      headingName.addEventListener("mouseenter", () => {
+        if (!settings.hover) return;
+        add_hover_selection(headingName);
+        show_hover_tip(headingName, editTip);
+      });
+      headingName.addEventListener("mouseleave", () => {
+        remove_hover_selection(headingName);
+        hide_hover_tip(headingName);
+      });
+    }
+
+    const knoSign = heading.querySelector(".kno .sgn");
+    const knoEl = heading.querySelector(".kno");
+    const articleKno = article.getAttribute("data-kno") || "";
+    if (knoSign && knoEl && articleKno && !knoSign.dataset.poKnoCopyBound) {
+      knoSign.dataset.poKnoCopyBound = "1";
+      knoSign.addEventListener("mouseenter", () => {
+        if (!settings.hover) return;
+        show_hover_tip(knoSign, "クリックでコピー");
+      });
+      knoSign.addEventListener("mouseleave", () => {
+        hide_hover_tip(knoSign);
+      });
+      knoSign.addEventListener("click", (event) => {
+        if (!settings.hover) return;
+        event.preventDefault();
+        event.stopPropagation();
+        copy_text_to_clipboard(articleKno).then((ok) => {
+          if (!settings.hover) return;
+          if (ok) knoEl.classList.add("cpd");
+          show_copy_tip(
+            knoSign,
+            ok ? "コピー完了" : "コピーできませんでした",
+            !ok
+          );
+        });
+      });
+    }
   }
 
   function wire_draw_ball_chips(layer, parentItem, depth) {
@@ -3991,6 +4106,14 @@
         bind_name_drag(knm, name, kno, {
           kno_fg: inBg ? parentItem.kno : null,
           kno_bg: inBg ? null : parentItem.kno,
+        });
+        knm.addEventListener("mouseenter", () => {
+          if (!settings.hover) return;
+          knm.classList.add("seld");
+          chip.classList.add("mini_b");
+        });
+        knm.addEventListener("mouseleave", () => {
+          knm.classList.remove("seld");
         });
       }
       let openTimer = null;
