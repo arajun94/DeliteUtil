@@ -69,6 +69,8 @@
     pagePromise: null,
     fg: [],
     bg: [],
+    fgCount: 0,
+    bgCount: 0,
     fieldOpen: { fg: false, bg: false },
     officialCss: null,
     iconSprite: null,
@@ -754,6 +756,8 @@
         if (!pageKno) {
           state.fg = [];
           state.bg = [];
+          state.fgCount = 0;
+          state.bgCount = 0;
           render();
           break;
         }
@@ -767,9 +771,11 @@
         }
         if (fgData.ok) {
           state.fg = relationItems(fgData, pageKno);
+          state.fgCount = Math.max(state.fg.length, fgData.cnt);
         }
         if (bgData.ok) {
           state.bg = relationItems(bgData, pageKno);
+          state.bgCount = Math.max(state.bg.length, bgData.cnt);
         }
         state.lastRelationsRefreshAt = Date.now();
         render();
@@ -821,6 +827,8 @@
     state.pageStatus = "";
     state.fg = [];
     state.bg = [];
+    state.fgCount = 0;
+    state.bgCount = 0;
   }
 
   function resetPageStateIfUrlChanged() {
@@ -2984,7 +2992,9 @@
       els.cnt.after(fragment);
     }
 
-    els.cnt.textContent = `(${items.length})`;
+    const count =
+      direction === "fg" ? state.fgCount : state.bgCount;
+    els.cnt.textContent = `(${count})`;
     els.input.placeholder =
       direction === "fg"
         ? "引き入れられたい輪郭"
@@ -3035,7 +3045,26 @@
     // 引き入れる。輪符が含まれる場合は、公式と同じく輪符を優先する。
     if (!settings.link_field) {
       if (directKnos.length === 0) {
-        const name = stripSingleLink(value);
+        const nameEntries = parse_outline_field_entries(value, ego);
+        if (nameEntries.length === 0) {
+          finish(true);
+          set_status_direction(
+            direction,
+            "輪郭名または知番を入力してください",
+            true
+          );
+          return;
+        }
+        if (nameEntries.length !== 1) {
+          finish(true);
+          set_status_direction(
+            direction,
+            "前景・後景の欄の自動引き入れがオフのときは、輪郭名を1つずつ入力してください",
+            true
+          );
+          return;
+        }
+        const name = nameEntries[0].name;
         if (!name) {
           finish(true);
           set_status_direction(
@@ -4358,6 +4387,7 @@
     hydrate_draw_ball_icons(layer);
     bind_draw_ball_copy(layer);
     wire_draw_ball_fields(layer, item);
+    wire_draw_ball_relation_buttons(layer, item);
     wire_draw_ball_chips(layer, item, layer._poDepth || 0);
     wire_draw_ball_description_links(
       layer,
@@ -4370,6 +4400,74 @@
       layer._poPlacement,
       layer._poAnchorRect
     );
+  }
+
+  function wire_draw_ball_relation_buttons(layer, item) {
+    if (!layer || !item || !item.kno) return;
+    layer.querySelectorAll("button.drg").forEach((button) => {
+      if (button.dataset.poDrgBound) return;
+      button.dataset.poDrgBound = "1";
+      button.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        toggle_draw_ball_relation(layer, item, button).catch((error) => {
+          set_draw_ball_status(
+            layer,
+            error && error.message ? error.message : String(error),
+            true
+          );
+        });
+      });
+    });
+  }
+
+  async function toggle_draw_ball_relation(layer, item, button) {
+    if (state.customHoverBusy || !settings.enabled) return;
+    const base = layer && layer.dataset.base;
+    if (!base || !item || !item.kno || base === item.kno) return;
+
+    // 公式の吹き描き内ボタンと同じ向きで、基準輪郭とホバー中の
+    // 輪郭の関係を引き入れ／引き外しする。
+    const in_bg = !!button.closest(".bg");
+    const fg = in_bg ? item.kno : base;
+    const bg = in_bg ? base : item.kno;
+    const is_out = button.classList.contains("out");
+    const depth = Number(layer._poDepth || 0);
+
+    state.customHoverBusy = true;
+    button.disabled = true;
+    try {
+      await post_relation(fg, bg, is_out);
+      state.drawBallCache.clear();
+      try {
+        await refreshRelations();
+      } catch (error) {
+        // 一覧を更新できなくても吹き描きは閉じる
+      }
+      const parent =
+        depth > 0
+          ? state.drawBallLayers.find(
+              (record) => record.depth === depth - 1
+            )
+          : null;
+      close_draw_ball_from(depth, true);
+      if (parent && parent.layer && parent.layer.isConnected) {
+        try {
+          await reload_draw_ball(parent.layer, parent.item);
+        } catch (error) {
+          // 親の吹き描きを更新できなくても処理は完了している
+        }
+      }
+    } catch (error) {
+      button.disabled = false;
+      set_draw_ball_status(
+        layer,
+        error && error.message ? error.message : String(error),
+        true
+      );
+    } finally {
+      state.customHoverBusy = false;
+    }
   }
 
   function draw_ball_field_input(layer, zone) {
@@ -4468,7 +4566,28 @@
     // 引き入れる。輪符が含まれる場合は、公式と同じく輪符を優先する。
     if (!settings.link_field) {
       if (directKnos.length === 0) {
-        const name = stripSingleLink(value);
+        const nameEntries = parse_outline_field_entries(value, ego);
+        if (nameEntries.length === 0) {
+          set_draw_ball_busy(layer, false, false);
+          set_draw_ball_field_busy(currentInput, false);
+          set_draw_ball_status(
+            layer,
+            "輪郭名または知番を入力してください",
+            true
+          );
+          return;
+        }
+        if (nameEntries.length !== 1) {
+          set_draw_ball_busy(layer, false, false);
+          set_draw_ball_field_busy(currentInput, false);
+          set_draw_ball_status(
+            layer,
+            "前景・後景の欄の自動引き入れがオフのときは、輪郭名を1つずつ入力してください",
+            true
+          );
+          return;
+        }
+        const name = nameEntries[0].name;
         if (!name) {
           set_draw_ball_busy(layer, false, false);
           set_draw_ball_field_busy(currentInput, false);
@@ -4761,6 +4880,7 @@
       hydrate_draw_ball_icons(layer);
       bind_draw_ball_copy(layer);
       wire_draw_ball_fields(layer, item);
+      wire_draw_ball_relation_buttons(layer, item);
       wire_draw_ball_chips(layer, item, depth);
       wire_draw_ball_description_links(layer, item, depth);
       position_draw_ball(
@@ -4889,8 +5009,8 @@
       visible: state.visible,
       pageKno: state.pageKno,
       pageName: state.pageName || currentPageName(),
-      fgCount: state.fg.length,
-      bgCount: state.bg.length,
+      fgCount: state.fgCount,
+      bgCount: state.bgCount,
       busy: state.busy,
       enabled: settings.enabled,
     };
