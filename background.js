@@ -7,9 +7,11 @@
   const DLT_ORIGIN = "https://dlt.kitetu.com";
   const SETTINGS_URL = DLT_ORIGIN + "/who#dlt-util";
   const PAGE_OUTLINE_FILE = "page_outline.js";
+  const PAGE_OUTLINE_STORAGE_KEY = "dltUtilPageOutline";
   const DELITE_URL_RE = /^https:\/\/dlt\.kitetu\.com(?:\/|$)/i;
-  const DELITE_SETTINGS_RE = /^https:\/\/dlt\.kitetu\.com\/who(?:[?#]|$)/i;
   const HTTP_URL_RE = /^https?:\/\//i;
+
+  let page_outline_enabled = false;
 
   function is_http_url(url) {
     return HTTP_URL_RE.test(String(url || ""));
@@ -19,23 +21,27 @@
     return DELITE_URL_RE.test(String(url || ""));
   }
 
-  function is_delite_settings_url(url) {
-    return DELITE_SETTINGS_RE.test(String(url || ""));
-  }
-
   function set_action_title(tabId, title) {
     chrome.action.setTitle({ tabId, title }, () => {
       void chrome.runtime.lastError;
     });
   }
 
+  function clear_action_popup(tabId) {
+    // 以前のバージョンでタブごとに設定されたポップアップも確実に外す。
+    chrome.action.setPopup({ tabId, popup: "" }, () => {
+      void chrome.runtime.lastError;
+    });
+  }
+
   function sync_action_title(tabId, url) {
-    if (is_delite_url(url)) {
+    clear_action_popup(tabId);
+    if (
+      is_delite_url(url) ||
+      !page_outline_enabled ||
+      !is_http_url(url)
+    ) {
       set_action_title(tabId, "Delite Util の設定を開く");
-      return;
-    }
-    if (!is_http_url(url)) {
-      set_action_title(tabId, "Delite Util");
       return;
     }
     send_to_tab(tabId, { type: "dlt-page-outline:state" })
@@ -52,22 +58,40 @@
       });
   }
 
-  function set_action_popup(tabId, url) {
-    if (typeof tabId !== "number") return;
-    // http(s) ページではポップアップを出さない。
-    // デライトでは設定ページを開き、それ以外ではページ輪郭を切り替える。
-    const popup = is_http_url(url) ? "" : "popup.html";
-    chrome.action.setPopup({ tabId, popup }, () => {
-      void chrome.runtime.lastError;
-    });
-    sync_action_title(tabId, url);
-  }
-
   function sync_all_tabs() {
     chrome.tabs.query({}, (tabs) => {
       if (chrome.runtime.lastError) return;
-      for (const tab of tabs) set_action_popup(tab.id, tab.url);
+      for (const tab of tabs) sync_action_title(tab.id, tab.url);
     });
+  }
+
+  function hide_page_outlines() {
+    chrome.tabs.query({}, (tabs) => {
+      if (chrome.runtime.lastError) return;
+      for (const tab of tabs) {
+        if (typeof tab.id !== "number") continue;
+        chrome.tabs.sendMessage(
+          tab.id,
+          { type: "dlt-page-outline:hide" },
+          () => {
+            void chrome.runtime.lastError;
+          }
+        );
+      }
+    });
+  }
+
+  function refresh_page_outline_setting() {
+    chrome.storage.local.get(
+      { [PAGE_OUTLINE_STORAGE_KEY]: false },
+      (values) => {
+        if (!chrome.runtime.lastError) {
+          page_outline_enabled =
+            values[PAGE_OUTLINE_STORAGE_KEY] === true;
+        }
+        sync_all_tabs();
+      }
+    );
   }
 
   function send_to_tab(tabId, message) {
@@ -84,16 +108,6 @@
     });
   }
 
-  function query_tabs() {
-    return new Promise((resolve, reject) => {
-      chrome.tabs.query({}, (tabs) => {
-        const error = chrome.runtime.lastError;
-        if (error) reject(new Error(error.message));
-        else resolve(tabs || []);
-      });
-    });
-  }
-
   function update_tab(tabId, props) {
     return new Promise((resolve, reject) => {
       chrome.tabs.update(tabId, props, (tab) => {
@@ -104,47 +118,8 @@
     });
   }
 
-  function create_tab(props) {
-    return new Promise((resolve, reject) => {
-      chrome.tabs.create(props, (tab) => {
-        const error = chrome.runtime.lastError;
-        if (error) reject(new Error(error.message));
-        else resolve(tab);
-      });
-    });
-  }
-
-  function focus_window(windowId) {
-    if (typeof windowId !== "number") return Promise.resolve();
-    return new Promise((resolve) => {
-      chrome.windows.update(windowId, { focused: true }, () => {
-        void chrome.runtime.lastError;
-        resolve();
-      });
-    });
-  }
-
-  async function open_delite_settings(tab) {
-    const tabs = await query_tabs();
-    const settings_tabs = tabs.filter(
-      (item) =>
-        typeof item.id === "number" && is_delite_settings_url(item.url)
-    );
-    const target =
-      settings_tabs.find((item) => item.id === tab.id) ||
-      settings_tabs[0];
-    if (target) {
-      await update_tab(target.id, {
-        url: SETTINGS_URL,
-        active: true,
-      });
-      await focus_window(target.windowId);
-      return target.id;
-    }
-    const props = { url: SETTINGS_URL, active: true };
-    if (typeof tab.windowId === "number") props.windowId = tab.windowId;
-    const created = await create_tab(props);
-    return created && created.id;
+  function open_delite_settings(tab) {
+    return update_tab(tab.id, { url: SETTINGS_URL });
   }
 
   async function ensure_page_outline(tabId) {
@@ -178,6 +153,9 @@
   }
 
   async function toggle_page_outline(tabId) {
+    if (!page_outline_enabled) {
+      throw new Error("ページ輪郭機能はオフです");
+    }
     await ensure_page_outline(tabId);
     const response = await send_to_tab(tabId, {
       type: "dlt-page-outline:toggle",
@@ -214,8 +192,16 @@
       title: `Delite Util: ${message}`,
     });
     setTimeout(() => {
-      chrome.action.setBadgeText({ tabId, text: "" });
-      chrome.action.setTitle({ tabId, title: "Delite Util" });
+      chrome.action.setBadgeText({ tabId, text: "" }, () => {
+        void chrome.runtime.lastError;
+      });
+      chrome.tabs.get(tabId, (tab) => {
+        if (chrome.runtime.lastError || !tab) {
+          set_action_title(tabId, "Delite Util");
+          return;
+        }
+        sync_action_title(tabId, tab.url);
+      });
     }, 6000);
   }
 
@@ -229,7 +215,11 @@
     ) {
       set_action_title(
         sender.tab.id,
-        message.visible ? "ページ輪郭を非表示" : "ページ輪郭を表示"
+        page_outline_enabled
+          ? message.visible
+            ? "ページ輪郭を非表示"
+            : "ページ輪郭を表示"
+          : "Delite Util の設定を開く"
       );
       sendResponse({ ok: true });
       return;
@@ -257,48 +247,74 @@
     return true;
   });
 
-  chrome.runtime.onInstalled.addListener(sync_all_tabs);
-  chrome.runtime.onStartup.addListener(sync_all_tabs);
+  chrome.runtime.onInstalled.addListener(refresh_page_outline_setting);
+  chrome.runtime.onStartup.addListener(refresh_page_outline_setting);
+  chrome.storage.onChanged.addListener((changes, areaName) => {
+    if (areaName !== "local") return;
+    const change = changes[PAGE_OUTLINE_STORAGE_KEY];
+    if (!change) return;
+    page_outline_enabled = change.newValue === true;
+    if (!page_outline_enabled) hide_page_outlines();
+    sync_all_tabs();
+  });
   chrome.tabs.onActivated.addListener(({ tabId }) => {
     chrome.tabs.get(tabId, (tab) => {
       if (chrome.runtime.lastError) return;
-      set_action_popup(tabId, tab.url);
+      sync_action_title(tabId, tab.url);
     });
   });
   chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
     if (changeInfo.url || changeInfo.status === "complete") {
-      set_action_popup(tabId, tab.url);
+      sync_action_title(tabId, tab.url);
     }
   });
   chrome.tabs.onCreated.addListener((tab) => {
     if (typeof tab.id !== "number") return;
-    set_action_popup(tab.id, tab.url || tab.pendingUrl);
+    sync_action_title(tab.id, tab.url || tab.pendingUrl);
   });
   chrome.windows.onFocusChanged.addListener((windowId) => {
     if (windowId === chrome.windows.WINDOW_ID_NONE) return;
     chrome.tabs.query({ active: true, windowId }, (tabs) => {
       if (chrome.runtime.lastError) return;
       const tab = tabs && tabs[0];
-      if (tab) set_action_popup(tab.id, tab.url);
+      if (tab) sync_action_title(tab.id, tab.url);
     });
   });
 
-  chrome.action.onClicked.addListener((tab) => {
-    if (!tab || typeof tab.id !== "number") return;
+  function route_action(tab) {
     const url = tab.url || "";
-    if (is_delite_url(url)) {
+    // ページ輪郭機能がオフのときは、どのサイトでも設定画面を開く。
+    if (
+      is_delite_url(url) ||
+      !page_outline_enabled ||
+      !is_http_url(url)
+    ) {
       open_delite_settings(tab).catch((error) => {
         flash_action_error(tab.id, error);
       });
       return;
     }
-    if (!is_http_url(url)) return;
     toggle_page_outline(tab.id).catch((error) => {
       flash_action_error(tab.id, error);
     });
+  }
+
+  chrome.action.onClicked.addListener((tab) => {
+    if (!tab || typeof tab.id !== "number") return;
+    // 設定変更直後でも確実に現在の値で分岐する。
+    chrome.storage.local.get(
+      { [PAGE_OUTLINE_STORAGE_KEY]: false },
+      (values) => {
+        if (!chrome.runtime.lastError) {
+          page_outline_enabled =
+            values[PAGE_OUTLINE_STORAGE_KEY] === true;
+        }
+        route_action(tab);
+      }
+    );
   });
 
-  sync_all_tabs();
+  refresh_page_outline_setting();
 
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (!message || message.type !== "dlt-util-fetch") return;

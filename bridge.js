@@ -1,4 +1,4 @@
-// popup の設定をページの MAIN world (content.js) に伝えるブリッジ。
+// chrome.storage.local の設定をページの MAIN world (content.js) に伝えるブリッジ。
 // MAIN world からは chrome.storage を直接読めないため、ISOLATED world で動かす。
 (() => {
   "use strict";

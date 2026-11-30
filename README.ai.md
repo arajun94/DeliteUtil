@@ -6,7 +6,7 @@ This file is the machine-oriented reference for AI agents and developers. Human-
 
 - Manifest V3 Chromium extension, plain JavaScript, no build step.
 - Target site: `https://dlt.kitetu.com/`.
-- Page outline runs on arbitrary `http` / `https` pages.
+- Page outline runs on arbitrary `http` / `https` pages when `page_outline` is enabled. It is off by default.
 - The extension uses unofficial, undocumented Delite endpoints and official UI internals. It is not affiliated with Delite.
 - Version and permissions are authoritative in `manifest.json`.
 - There are no analytics, ads, external servers, or remote code loaders.
@@ -18,9 +18,8 @@ This file is the machine-oriented reference for AI agents and developers. Human-
 | `manifest.json` | MV3 | Entry points, permissions, content script matches |
 | `content.js` | Delite, `MAIN` world, `document_start` | XHR hooks, official UI patches, auto-insertion, hover/draw ball, delete button, field UI, warnings |
 | `bridge.js` | Delite, isolated content script, `document_start` | Forwards `chrome.storage.local` settings to `content.js` via `window.postMessage` |
-| `background.js` | Service worker | Delite-origin fetch proxy, toolbar action routing, settings-tab opening, page-outline toggle, title/popup state |
-| `page_outline.js` | Non-Delite `http` / `https`, content script | Shadow-DOM page outline bars, chips, draw ball, page outline creation/lookup |
-| `popup.html` / `popup.css` / `popup.js` | Extension popup | Fallback flat settings UI for non-http pages; not shown on http(s) |
+| `background.js` | Service worker | Delite-origin fetch proxy, toolbar action routing, current-tab settings opening, page-outline toggle |
+| `page_outline.js` | Non-Delite `http` / `https`, programmatically injected content script | Shadow-DOM page outline bars, chips, draw ball, page outline creation/lookup |
 | `who_settings.js` / `who_settings.css` | `https://dlt.kitetu.com/who*` | Categorized settings tab on Delite |
 | `README.md` | Repository | Human documentation |
 | `README.ai.md` | Repository | This AI/agent reference |
@@ -32,7 +31,7 @@ This file is the machine-oriented reference for AI agents and developers. Human-
 
 ## Settings storage
 
-Chrome storage keys (used by popup, `/who`, bridge, and page outline):
+Chrome storage keys (used by `/who`, bridge, background, and page outline):
 
 | Logical key | chrome.storage key | Default | Category |
 | --- | --- | --- | --- |
@@ -52,6 +51,7 @@ Chrome storage keys (used by popup, `/who`, bridge, and page outline):
 | `draw_top` | `dltUtilDrawTop` | `false` | 描出フォーム |
 | `hover` | `dltUtilHover` | `true` | ホバー |
 | `delete_button` | `dltUtilDeleteButton` | `true` | 輪郭の編集 |
+| `page_outline` | `dltUtilPageOutline` | `false` | ページ輪郭 |
 | `page_public` | `dltUtilPagePublic` | `false` | ページ輪郭 |
 
 `content.js` mirrors the settings into `localStorage` as `dlt_util_*` because it runs in the page's `MAIN` world and cannot read `chrome.storage` directly. `bridge.js` performs the sync.
@@ -60,6 +60,8 @@ Chrome storage keys (used by popup, `/who`, bridge, and page outline):
 
 - `are_button` requires only `nameless`. Both are in the 描写 category.
 - While `nameless` is off, the `are_button` switch is disabled but its stored value is preserved. Re-enabling `nameless` restores the previous `are_button` value.
+- `page_public` requires `page_outline`. While page outline is off, its stored value is preserved but the switch is disabled.
+- Page outline is off by default. It gates the entire page outline feature, and its content script is injected only on demand.
 - No other feature has a feature-level prerequisite.
 - `draw_form` handles name/K# resolution inside the draw form; `hover` handles it inside the draw ball; normal outline fields use `link_field`. `draw_form` and `hover` do not depend on `link_field`.
 - `prevent_self` and `field_hover_focus` are shared field policies. Turning them off does not disable the field auto-insertion features.
@@ -85,15 +87,18 @@ Chrome storage keys (used by popup, `/who`, bridge, and page outline):
 | 描出フォーム | 描出フォームを一番上に | Move/restore draw form position |
 | ホバー | ホバー置き換え | Draw ball, official mini suppression, draw ball fields/links/chips, chip `{}` copy |
 | 輪郭の編集 | この輪郭を削除 | Delete button in the edit form |
-| ページ輪郭 | ページ輪郭を公開する | Page outline public setting |
+| ページ輪郭 | ページ輪郭機能 | Page outline feature gate; off by default |
+| ページ輪郭 | ページ輪郭を公開する | Page outline public setting; requires `page_outline` |
 
 ## Behavior contracts
 
 ### Toolbar action
 
-- On Delite, the toolbar action opens `https://dlt.kitetu.com/who#dlt-util`. It reuses an existing `/who` tab when one exists, activates it, and switches to the Delite Util tab. It does not open the extension popup.
-- On non-Delite `http` / `https` pages, the toolbar action toggles the page outline overlay.
-- `popup.html` remains a fallback for non-http pages, but http(s) tabs always clear the action popup.
+- The extension has no popup. Every action click is handled by `chrome.action.onClicked`.
+- On Delite, the toolbar action navigates the current tab to `https://dlt.kitetu.com/who#dlt-util` and activates the Delite Util settings tab.
+- While `page_outline` is off, the toolbar action opens the same settings URL in the current tab from any site.
+- While `page_outline` is on, the action toggles the page outline overlay on non-Delite `http` / `https` pages. On Delite or non-http pages it still opens the settings URL.
+- `page_outline.js` is not a static content script. It is injected by `background.js` only when the user toggles the page outline while the feature is enabled.
 
 ### Normal outline fields
 
@@ -120,6 +125,8 @@ Chrome storage keys (used by popup, `/who`, bridge, and page outline):
 
 ### Page outline
 
+- Controlled by `page_outline`; the default is off. While off, the overlay cannot be shown and the action opens settings instead.
+- `page_outline.js` is injected on demand by the service worker, not listed as a static content script.
 - Created from the current page title and canonicalized URL.
 - URL changes are watched every 500 ms. SPA/path/query changes hide the overlay; hash-only changes do not.
 - Relation chips use the Delite JSON relation endpoint, which returns at most 10 `oln` entries. The displayed count uses the API `cnt` (total relations), not the chip count.
@@ -151,6 +158,7 @@ Chrome storage keys (used by popup, `/who`, bridge, and page outline):
 - Test outlines must be created with `upub=14` (private).
 - Before ad hoc Playwright tests, set the test profile's official draw-form default `Aejs_DG_upub__<ego>` to `14`; otherwise the official form can create public test outlines. After testing, audit own outlines from a logged-out context and convert any public test outline back to private with `POST /KNo...` and `upub=14`. The local, gitignored `tools/edge/private_outlines.py --fix` command performs both steps.
 - The public repository contains no test account credentials or account IDs.
+- Page outline tests must enable `dltUtilPageOutline` explicitly; the default is off.
 - Typical local checks:
   - `node --check` on all JS files
   - ESLint with the local config
@@ -162,7 +170,7 @@ Chrome storage keys (used by popup, `/who`, bridge, and page outline):
 - No hardcoded API keys, passwords, cookies, or private keys were found in the tracked source at the time of this split.
 - Git history may still contain older author emails, old test-account IDs, or local paths. A full history rewrite is required if those must not be published.
 - `tools/`, `dist/`, `references/`, `*.local.*`, test profiles, `registration.json`, and `status.json` are gitignored.
-- `manifest.json` currently requests all-site host permissions because the page outline runs on arbitrary pages. For store publication, consider switching to `activeTab` + programmatic injection.
+- `manifest.json` currently requests all-site host permissions because the programmatically injected page outline can run on arbitrary pages when enabled. For store publication, consider switching to `activeTab` + programmatic injection.
 - `content.js` contains a static `window.eval(...)` to access the official `ae` object. It is not remote code, but store review may flag it.
 - Fetched Delite HTML is inserted with `innerHTML` after removing scripts/iframes/event attributes. Re-review the sanitizer for `srcset`, `style`, and other execution/loading paths.
 - The repository does not yet include a `LICENSE`, `PRIVACY.md`, or `SECURITY.md`. Add them before public release.

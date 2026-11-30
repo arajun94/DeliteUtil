@@ -26,6 +26,7 @@
     hover: "dltUtilHover",
     field_hover_focus: "dltUtilFieldHoverFocus",
     prevent_self: "dltUtilPreventSelf",
+    page_outline: "dltUtilPageOutline",
     page_public: "dltUtilPagePublic",
   };
   const SETTING_DEFAULTS = {
@@ -36,6 +37,7 @@
     [SETTING_KEYS.hover]: true,
     [SETTING_KEYS.field_hover_focus]: true,
     [SETTING_KEYS.prevent_self]: true,
+    [SETTING_KEYS.page_outline]: false,
     [SETTING_KEYS.page_public]: false,
   };
 
@@ -47,6 +49,7 @@
     hover: true,
     field_hover_focus: true,
     prevent_self: true,
+    page_outline: false,
     page_public: false,
   };
 
@@ -159,13 +162,15 @@
     settings.field_hover_focus =
       data[SETTING_KEYS.field_hover_focus] !== false;
     settings.prevent_self = data[SETTING_KEYS.prevent_self] !== false;
+    settings.page_outline =
+      data[SETTING_KEYS.page_outline] === true;
     settings.page_public = data[SETTING_KEYS.page_public] === true;
   }
 
   async function loadSettings() {
     const values = await storageGet(SETTING_DEFAULTS);
     readSettings(values);
-    if (!settings.enabled && state.visible) {
+    if ((!settings.enabled || !settings.page_outline) && state.visible) {
       hide_overlay();
     } else if (state.visible) {
       if (!settings.hover && state.drawBallLayers.length > 0) {
@@ -4897,6 +4902,9 @@
     await loadSettings();
     if (!settings.enabled) {
       throw new Error("自動処理がオフです");
+    }
+    if (!settings.page_outline) {
+      throw new Error("ページ輪郭機能はオフです");
     }
     await load_official_assets();
     resetPageStateIfUrlChanged();

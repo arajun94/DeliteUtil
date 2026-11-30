@@ -1,6 +1,6 @@
 // デライトの設定ページ（/who）に Delite Util の設定タブを追加する。
-// 設定は popup と同じ chrome.storage.local に保存し、bridge.js 経由で
-// content.js とページ輪郭にも反映される。
+// 設定は chrome.storage.local に保存し、bridge.js 経由で content.js と
+// ページ輪郭にも反映される。
 (() => {
   "use strict";
 
@@ -18,6 +18,7 @@
     warn_duplicate: "dltUtilWarnDuplicate",
     prevent_self: "dltUtilPreventSelf",
     field_hover_focus: "dltUtilFieldHoverFocus",
+    page_outline: "dltUtilPageOutline",
     page_public: "dltUtilPagePublic",
     delete_button: "dltUtilDeleteButton",
     brace_tab: "dltUtilBraceTab",
@@ -38,6 +39,7 @@
     warn_duplicate: true,
     prevent_self: true,
     field_hover_focus: true,
+    page_outline: false,
     page_public: false,
     delete_button: true,
     brace_tab: true,
@@ -48,9 +50,11 @@
   // 同じカテゴリ内の機能だけを前提にし、別カテゴリへは依存させない。
   const FEATURE_DEPENDENCIES = {
     are_button: ["nameless"],
+    page_public: ["page_outline"],
   };
   const FEATURE_LABELS = {
     nameless: "無名無描写",
+    page_outline: "ページ輪郭機能",
   };
 
   const CATEGORIES = [
@@ -180,6 +184,12 @@
     {
       title: "ページ輪郭",
       items: [
+        {
+          key: "page_outline",
+          label: "ページ輪郭機能",
+          desc:
+            "デライト以外のページを輪郭として扱う機能全体をオン・オフします。オフのときは、どのサイトでもツールバーのボタンで設定画面を開きます。",
+        },
         {
           key: "page_public",
           label: "ページ輪郭を公開する",
@@ -314,7 +324,7 @@
     const intro = document.createElement("p");
     intro.className = "dsc";
     intro.textContent =
-      "Delite Util の設定です。変更はすぐに保存され、デライトの各ページとページ輪郭に反映されます。各変更点と設定の対応は README の「設定と変更点の対応」にまとめています。";
+      "Delite Util の設定です。変更はすぐに保存され、デライトの各ページとページ輪郭に反映されます。各機能の詳細は FEATURES.md を参照してください。";
     section.appendChild(intro);
 
     const save_line = document.createElement("p");
@@ -407,7 +417,8 @@
       state.warn_duplicate ||
       state.delete_button ||
       state.brace_tab ||
-      state.relation_sync
+      state.relation_sync ||
+      state.page_outline
     );
   }
 
@@ -498,7 +509,7 @@
       for (const item of ITEMS) {
         const value = values[storageKey(item)];
         state[item.key] =
-          item.key === "page_public"
+          item.key === "page_outline" || item.key === "page_public"
             ? value === true
             : value !== false;
       }

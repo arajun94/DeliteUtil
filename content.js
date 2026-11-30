@@ -318,7 +318,7 @@
     snapshot_edit_articles();
   }
 
-  // popup / bridge.js からの状態通知
+  // bridge.js からの状態通知
   window.addEventListener("message", (event) => {
     if (event.source !== window) return;
     const data = event.data;
