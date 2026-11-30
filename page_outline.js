@@ -75,6 +75,9 @@
     officialCss: null,
     iconSprite: null,
     assetsPromise: null,
+    theme: null,
+    themePromise: null,
+    lastThemeSyncAt: 0,
     statusTimer: null,
     previewTimer: null,
     previewHideTimer: null,
@@ -206,12 +209,21 @@
   }
 
   function applyDeliteTheme(theme) {
-    if (!state.host) return;
     if (theme === "dark" || theme === "light") {
-      state.host.dataset.dliteTheme = theme;
+      state.theme = theme;
+      if (state.host) state.host.dataset.dliteTheme = theme;
     } else {
-      delete state.host.dataset.dliteTheme;
+      state.theme = null;
+      if (state.host) delete state.host.dataset.dliteTheme;
     }
+  }
+
+  function theme_from_doc(doc) {
+    const bodyClass =
+      (doc && doc.body && doc.body.className) || "";
+    return /(?:^|\s)drk(?:\s|$)/.test(bodyClass)
+      ? "dark"
+      : "light";
   }
 
   function normalizeEgo(raw) {
@@ -356,7 +368,9 @@
   function prepare_official_css(raw) {
     return String(raw || "")
       .replace(/:root\s*\{/g, ":host {")
-      .replace(/body\.drk\s*\{/g, ':host([data-dlite-theme="dark"]) {')
+      // body.drk は変数定義だけでなく、ボタンやアイコンの暗色用
+      // セレクタにも使われる。すべてシャドウ DOM の :host に寄せる。
+      .replace(/body\.drk/g, ':host([data-dlite-theme="dark"])')
       // rem はサイト側の html の font-size に左右されるため、
       // デライト既定の 16px を基準に px へ固定する。
       .replace(
@@ -397,10 +411,8 @@
         response.text || "",
         "text/html"
       );
-      const bodyClass = (doc.body && doc.body.className) || "";
-      const theme = /(?:^|\s)drk(?:\s|$)/.test(bodyClass)
-        ? "dark"
-        : "light";
+      const theme = theme_from_doc(doc);
+      state.lastThemeSyncAt = Date.now();
       applyDeliteTheme(theme);
 
       const egoEl =
@@ -449,6 +461,32 @@
       return await state.assetsPromise;
     } finally {
       state.assetsPromise = null;
+    }
+  }
+
+  async function sync_delite_theme(force = false) {
+    const now = Date.now();
+    if (!force && now - state.lastThemeSyncAt < 5000) return;
+    if (state.themePromise) return state.themePromise;
+    state.themePromise = (async () => {
+      const response = await dltFetch(
+        `/?kw=%26&_=${TIMESTAMP()}`,
+        { headers: { Accept: "text/html" } }
+      );
+      if (response.status < 200 || response.status >= 300) return;
+      const doc = new DOMParser().parseFromString(
+        response.text || "",
+        "text/html"
+      );
+      const theme = theme_from_doc(doc);
+      state.lastThemeSyncAt = Date.now();
+      applyDeliteTheme(theme);
+      if (state.session) state.session.theme = theme;
+    })();
+    try {
+      return await state.themePromise;
+    } finally {
+      state.themePromise = null;
     }
   }
 
@@ -2650,9 +2688,9 @@
       },
       true
     );
-    if (state.session && state.session.theme) {
-      applyDeliteTheme(state.session.theme);
-    }
+    const theme =
+      state.theme || (state.session && state.session.theme) || null;
+    if (theme) applyDeliteTheme(theme);
     render();
   }
 
@@ -5178,6 +5216,7 @@
     if (!settings.page_outline) {
       throw new Error("ページ輪郭機能はオフです");
     }
+    const had_host = !!state.host;
     await load_official_assets();
     resetPageStateIfUrlChanged();
     create_overlay();
@@ -5187,6 +5226,8 @@
     notify_overlay_visibility();
     render();
     start_page_url_watch();
+    // 2回目以降の表示では、Delite 側で変更されたテーマも取り直す。
+    sync_delite_theme(had_host).catch(() => {});
     // 表示ボタンを押した時点でページ輪郭を検索し、無ければ描出する。
     // 既存のページ輪郭でも関係一覧は最新化する。
     ensurePageOutline().catch(() => {});
@@ -5289,11 +5330,16 @@
   });
 
   window.addEventListener("popstate", check_page_url_change);
-  window.addEventListener("focus", refresh_relations_on_focus);
-  document.addEventListener(
-    "visibilitychange",
-    refresh_relations_on_focus
-  );
+  window.addEventListener("focus", () => {
+    refresh_relations_on_focus();
+    if (state.visible) sync_delite_theme(true).catch(() => {});
+  });
+  document.addEventListener("visibilitychange", () => {
+    refresh_relations_on_focus();
+    if (state.visible && !document.hidden) {
+      sync_delite_theme(true).catch(() => {});
+    }
+  });
 
   window.addEventListener("pagehide", () => {
     stop_page_url_watch();
