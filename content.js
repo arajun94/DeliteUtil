@@ -19,7 +19,6 @@
   const PREVENT_SELF_STORAGE_KEY = "dlt_util_prevent_self";
   const DELETE_BUTTON_STORAGE_KEY = "dlt_util_delete_button";
   const BRACE_TAB_STORAGE_KEY = "dlt_util_brace_tab";
-  const RELATION_SYNC_STORAGE_KEY = "dlt_util_relation_sync";
   const DEFAULT_ENABLED = true;
 
   // 知名にこの名前を入れると、知名・描写とも空の輪郭として描出する。
@@ -60,7 +59,6 @@
   let enabled_prevent_self = load_flag(PREVENT_SELF_STORAGE_KEY, true);
   let enabled_delete_button = load_flag(DELETE_BUTTON_STORAGE_KEY);
   let enabled_brace_tab = load_flag(BRACE_TAB_STORAGE_KEY);
-  let enabled_relation_sync = load_flag(RELATION_SYNC_STORAGE_KEY);
   // 起動直後の bridge メッセージでも参照できるよう、UI状態は先に初期化する。
   let copy_tip_el = null;
   let copy_tip_hide_timer = null;
@@ -304,10 +302,6 @@
       enabled_brace_tab = data.brace_tab;
       persist_flag(BRACE_TAB_STORAGE_KEY, enabled_brace_tab);
     }
-    if (typeof data.relation_sync === "boolean") {
-      enabled_relation_sync = data.relation_sync;
-      persist_flag(RELATION_SYNC_STORAGE_KEY, enabled_relation_sync);
-    }
 
     sync_draw_form_links();
     sync_are_buttons();
@@ -345,7 +339,6 @@
   start_link_field_ui();
   start_official_draw_form_patch();
   start_official_mini_patch();
-  start_knest_relations_patch();
 
   const XHRProto = XMLHttpRequest.prototype;
   const originalOpen = XHRProto.open;
@@ -5391,54 +5384,9 @@
     }
   }
 
-  // 現在開いている一覧（待欄・前景一覧・後景一覧）の輪郭を知る。
-  function current_view_outline() {
-    // 知番は A52F-2B11 のようにハイフンを含むことがある。
-    const matched = location.pathname.match(
-      /^\/KNo\.([A-Za-z0-9-]+)\/([A-Za-z0-9-]+)\/?$/
-    );
-    if (matched) {
-      return { type: "memo", kno: `K#${matched[1]}/${matched[2]}` };
-    }
-
-    const params = new URLSearchParams(location.search);
-
-    // 待欄（?kw=...）も関係変更で件数・並びが変わるため同期対象にする。
-    const kw = params.get("kw");
-    if (kw !== null) {
-      return { type: "kw", knm: kw };
-    }
-
-    const fg = params.get("fg");
-    const bg = params.get("bg");
-    // ?fg=%26 / ?bg=%26 は全体の前景・後景一覧。
-    if (fg) {
-      if (fg === "&" || fg === "%26") return { type: "fg_all" };
-      return { type: "fg", kno: hash_kno(fg) };
-    }
-    if (bg) {
-      if (bg === "&" || bg === "%26") return { type: "bg_all" };
-      return { type: "bg", kno: hash_kno(bg) };
-    }
-    return null;
-  }
-
   function is_list_view() {
     const params = new URLSearchParams(location.search);
     return params.has("kw") || params.has("fg") || params.has("bg");
-  }
-
-  function hash_kno(value) {
-    return String(value).replace(/^KNo\./, "K#");
-  }
-
-  function relation_kno(ae, value) {
-    if (value == null) return null;
-    try {
-      return ae.kno(value).s();
-    } catch (error) {
-      return hash_kno(value);
-    }
   }
 
   let list_refresh_timer = null;
@@ -5735,72 +5683,6 @@
     } finally {
       list_sync_running = false;
     }
-  }
-
-  // 前景・後景の関係が変わったとき、現在の一覧に関係する場合だけ更新する。
-  function note_relation_change(ae, fg, bg) {
-    if (!enabled || !enabled_relation_sync) return;
-    const view = current_view_outline();
-    if (!view) return;
-
-    const fg_kno = relation_kno(ae, fg);
-    const bg_kno = relation_kno(ae, bg);
-    let hit = false;
-    if (view.type === "memo") {
-      hit = fg_kno === view.kno || bg_kno === view.kno;
-    } else if (view.type === "fg") {
-      hit = fg_kno === view.kno;
-    } else if (view.type === "bg") {
-      hit = bg_kno === view.kno;
-    } else if (view.type === "fg_all") {
-      hit = !!fg_kno;
-    } else if (view.type === "bg_all") {
-      hit = !!bg_kno;
-    } else if (view.type === "kw") {
-      // 検索一覧は前景・後景の件数表示も変わるため、関係変更で更新する。
-      hit = true;
-    }
-    if (hit) schedule_current_list_refresh();
-  }
-
-  function note_relation_change_pl(ae, fgs, bgs) {
-    if (!enabled || !enabled_relation_sync) return;
-    const view = current_view_outline();
-    if (!view) return;
-
-    const fg_set = as_relation_list(fgs).map((one) =>
-      relation_kno(ae, one)
-    );
-    const bg_set = as_relation_list(bgs).map((one) =>
-      relation_kno(ae, one)
-    );
-    let hit = false;
-    if (view.type === "memo") {
-      hit = fg_set.includes(view.kno) || bg_set.includes(view.kno);
-    } else if (view.type === "fg") {
-      hit = fg_set.includes(view.kno);
-    } else if (view.type === "bg") {
-      hit = bg_set.includes(view.kno);
-    } else if (view.type === "fg_all") {
-      hit = fg_set.length > 0;
-    } else if (view.type === "bg_all") {
-      hit = bg_set.length > 0;
-    } else if (view.type === "kw") {
-      hit = true;
-    }
-    if (hit) schedule_current_list_refresh();
-  }
-
-  function as_relation_list(value) {
-    if (value == null) return [];
-    if (Array.isArray(value)) return value;
-    if (
-      typeof value !== "string" &&
-      typeof value[Symbol.iterator] === "function"
-    ) {
-      return [...value];
-    }
-    return [value];
   }
 
   // サーバーの一覧フラグメント（&ls）と現在の一覧を突き合わせ、
@@ -6751,61 +6633,6 @@
     };
 
     ae.bln.mini._dltUtilPatched = true;
-    return true;
-  }
-
-  function start_knest_relations_patch() {
-    if (patch_knest_relations()) return;
-
-    const timer = setInterval(() => {
-      if (patch_knest_relations()) clearInterval(timer);
-    }, 250);
-    const timeout = setTimeout(() => clearInterval(timer), 30000);
-    if (typeof timer.unref === "function") timer.unref();
-    if (typeof timeout.unref === "function") timeout.unref();
-  }
-
-  // 公式の引き入れ・引き外しを包み、現在の一覧に関係する変更なら
-  // 一覧をサーバーの内容と突き合わせて更新する。
-  function patch_knest_relations() {
-    const ae = get_delite_ae();
-    if (!ae || !ae.KNEST) return false;
-    if (ae.KNEST._dltUtilRelationPatched) return true;
-
-    for (const name of ["drg_in", "drg_out"]) {
-      const original = ae.KNEST[name];
-      if (typeof original !== "function") continue;
-      ae.KNEST[name] = function (fg, bg, cb) {
-        return original.call(this, fg, bg, (res, stt) => {
-          try {
-            if (enabled && stt === 200) {
-              note_relation_change(ae, fg, bg);
-            }
-          } catch (error) {
-            // 一覧を更新できなくても公式処理は続ける
-          }
-          if (typeof cb === "function") cb(res, stt);
-        });
-      };
-    }
-
-    const original_pl = ae.KNEST.drg_in_pl;
-    if (typeof original_pl === "function") {
-      ae.KNEST.drg_in_pl = function (fgs, bgs, cb) {
-        return original_pl.call(this, fgs, bgs, (res, stt) => {
-          try {
-            if (enabled && stt === 200) {
-              note_relation_change_pl(ae, fgs, bgs);
-            }
-          } catch (error) {
-            // 一覧を更新できなくても公式処理は続ける
-          }
-          if (typeof cb === "function") cb(res, stt);
-        });
-      };
-    }
-
-    ae.KNEST._dltUtilRelationPatched = true;
     return true;
   }
 

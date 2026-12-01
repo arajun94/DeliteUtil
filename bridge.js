@@ -19,7 +19,6 @@
     field_hover_focus: "dltUtilFieldHoverFocus",
     delete_button: "dltUtilDeleteButton",
     brace_tab: "dltUtilBraceTab",
-    relation_sync: "dltUtilRelationSync",
   };
   const LOCAL_STORAGE_KEYS = {
     enabled: "dlt_util_enabled",
@@ -37,7 +36,6 @@
     field_hover_focus: "dlt_util_field_hover_focus",
     delete_button: "dlt_util_delete_button",
     brace_tab: "dlt_util_brace_tab",
-    relation_sync: "dlt_util_relation_sync",
   };
 
   const current = {
@@ -56,7 +54,6 @@
     field_hover_focus: true,
     delete_button: true,
     brace_tab: true,
-    relation_sync: true,
   };
   const DEFAULTS = Object.assign({}, current);
 
@@ -98,20 +95,21 @@
         field_hover_focus: current.field_hover_focus,
         delete_button: current.delete_button,
         brace_tab: current.brace_tab,
-        relation_sync: current.relation_sync,
       },
       "*"
     );
   }
 
-  // AI機能削除後の残存設定を片付ける。
+  // 削除した機能の残存設定を片付ける。
   try {
     chrome.storage.local.remove([
       "dltUtilAiApiKey",
       "dltUtilAiModel",
       "dltUtilAiProvider",
       "dltUtilAiGenerate",
+      "dltUtilRelationSync",
     ]);
+    localStorage.removeItem("dlt_util_relation_sync");
   } catch (error) {
     // 削除できなくても設定同期は続ける
   }
@@ -133,7 +131,6 @@
       [STORAGE_KEYS.field_hover_focus]: true,
       [STORAGE_KEYS.delete_button]: true,
       [STORAGE_KEYS.brace_tab]: true,
-      [STORAGE_KEYS.relation_sync]: true,
     },
     (values) => {
       if (chrome.runtime.lastError) {
@@ -158,7 +155,6 @@
           values[STORAGE_KEYS.field_hover_focus] !== false,
         delete_button: values[STORAGE_KEYS.delete_button] !== false,
         brace_tab: values[STORAGE_KEYS.brace_tab] !== false,
-        relation_sync: values[STORAGE_KEYS.relation_sync] !== false,
       };
       apply(Object.assign(initial, pending_patch || {}));
       pending_patch = null;
@@ -210,7 +206,6 @@
       field_hover_focus: current.field_hover_focus,
       delete_button: current.delete_button,
       brace_tab: current.brace_tab,
-      relation_sync: current.relation_sync,
     });
   });
 

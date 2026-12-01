@@ -22,7 +22,6 @@
     page_public: "dltUtilPagePublic",
     delete_button: "dltUtilDeleteButton",
     brace_tab: "dltUtilBraceTab",
-    relation_sync: "dltUtilRelationSync",
   };
 
   const DEFAULTS = {
@@ -43,7 +42,6 @@
     page_public: false,
     delete_button: true,
     brace_tab: true,
-    relation_sync: true,
   };
 
   // 機能の前提。前提が満たされない間はスイッチを無効化する。
@@ -134,12 +132,6 @@
           label: "前景・後景欄のホバーフォーカス",
           desc:
             "欄にマウスを合わせるとフォーカスし、離すと黄色い枠を解除します。",
-        },
-        {
-          key: "relation_sync",
-          label: "関係変更時に一覧を同期",
-          desc:
-            "公式の引き入れ・引き外しで、開いている前景・後景の一覧や件数を更新します。",
         },
       ],
     },
@@ -417,7 +409,6 @@
       state.warn_duplicate ||
       state.delete_button ||
       state.brace_tab ||
-      state.relation_sync ||
       state.page_outline
     );
   }

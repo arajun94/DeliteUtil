@@ -46,7 +46,6 @@ Chrome storage keys (used by `/who`, bridge, background, and page outline):
 | `link_field` | `dltUtilLinkField` | `true` | 引き入れ欄 |
 | `prevent_self` | `dltUtilPreventSelf` | `true` | 引き入れ欄 |
 | `field_hover_focus` | `dltUtilFieldHoverFocus` | `true` | 引き入れ欄 |
-| `relation_sync` | `dltUtilRelationSync` | `true` | 引き入れ欄 |
 | `draw_form` | `dltUtilDrawForm` | `true` | 描出フォーム |
 | `draw_top` | `dltUtilDrawTop` | `false` | 描出フォーム |
 | `hover` | `dltUtilHover` | `true` | ホバー |
@@ -82,7 +81,6 @@ Chrome storage keys (used by `/who`, bridge, background, and page outline):
 | 引き入れ欄 | 前景・後景の欄に文字列で引き入れ | Normal outline field name/K# resolution (and page outline) |
 | 引き入れ欄 | 自分自身を前景・後景に引き入れない | Self-relation filter |
 | 引き入れ欄 | 前景・後景欄のホバーフォーカス | Field hover/focus policy |
-| 引き入れ欄 | 関係変更時に一覧を同期 | Official `KNEST` relation change list refresh |
 | 描出フォーム | 描出フォームに引き入れ | Draw form fields, chips, D&D, save, link icons, name/K# resolution, list position preservation |
 | 描出フォーム | 描出フォームを一番上に | Move/restore draw form position |
 | ホバー | ホバー置き換え | Draw ball, official mini suppression, draw ball fields/links/chips, chip `{}` copy |
