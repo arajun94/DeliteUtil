@@ -4110,7 +4110,7 @@
   }
 
   function wire_draw_ball_chips(layer, parentItem, depth) {
-    if (!parentItem || depth >= 5) return;
+    if (!parentItem) return;
     layer.querySelectorAll(".oln.ikon").forEach((chip) => {
       if (chip.dataset.poHoverBound) return;
       chip.dataset.poHoverBound = "1";

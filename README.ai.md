@@ -127,6 +127,7 @@ Chrome storage keys (used by `/who`, bridge, background, and page outline):
 - Hover behavior matches Delite: hovering the heading name adds `.seld` to `.knm` and shows the edit hint; hovering heading or chip `{}` adds `.seld` to the heading/chip and shows "クリックでコピー"; hovering a chip name adds `.seld` to `.knm` and `.mini_b` to the chip; hovering the heading `K#` sign shows the copy hint, and clicking it copies only the K# value.
 - Drag payloads match Delite: `application/json` contains `{ikon, kno_fg, kno_bg}` and `text/plain` contains `ikon`. Anchors use native drag; heading names and `{}` knobs become draggable on mousedown. Draw-ball foreground/background fields accept drops.
 - Opening a child hover must preserve the parent panel's outer `scrollTop`; panel repositioning temporarily clears `max-height`, so `position_panel` captures and restores the scroll position.
+- Nested hovers have no depth limit in either the Delite site draw ball or the page outline.
 
 ### Page outline
 
