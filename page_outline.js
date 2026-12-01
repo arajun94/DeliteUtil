@@ -1895,6 +1895,9 @@
       return;
     }
     if (target && !state.hoverTipTarget) return;
+    // コピー完了の表示は、吹き描きの開閉に巻き込まれず
+    // 公式と同じように一定時間だけ残す。
+    if (!target && state.copyTipTimer) return;
     state.hoverTipTarget = null;
     if (state.copyTipTimer) {
       clearTimeout(state.copyTipTimer);
@@ -1929,11 +1932,6 @@
     state.shadow
       .querySelectorAll(".ikon.seld, .oln.ikon.seld, .knm.seld")
       .forEach((el) => el.classList.remove("seld"));
-    state.shadow
-      .querySelectorAll("[data-po-copy-armed]")
-      .forEach((el) => {
-        delete el.dataset.poCopyArmed;
-      });
   }
 
   function add_hover_selection(target) {
@@ -1943,13 +1941,6 @@
 
   function remove_hover_selection(target) {
     if (!target) return;
-    if (target.classList.contains("cpd")) return;
-    if (
-      target.matches(".oln.ikon") &&
-      target.dataset.poCopyArmed === "1"
-    ) {
-      return;
-    }
     target.classList.remove("seld");
   }
 
@@ -2005,6 +1996,36 @@
     bind_drag_source(link, label, kno, context, "poNameDragBound");
   }
 
+  function bind_name_copy(element, label) {
+    // 公式の知名は、クリックで知名だけをコピーする。
+    // ページ輪郭ではリンク遷移よりコピーを優先する。
+    if (!element || element.dataset.poNameCopyBound) return;
+    element.dataset.poNameCopyBound = "1";
+    element.addEventListener("click", (event) => {
+      if (!settings.hover) return;
+      if (state.dragging) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const text = String(
+        label ||
+          element.getAttribute("data-src") ||
+          element.textContent ||
+          ""
+      ).trim();
+      if (!text) return;
+      copy_text_to_clipboard(text).then((ok) => {
+        if (!settings.hover) return;
+        element.classList.remove("seld");
+        if (ok) element.classList.add("cpd");
+        show_copy_tip(
+          element,
+          ok ? "コピー完了" : "コピーできませんでした",
+          !ok
+        );
+      });
+    });
+  }
+
   function bind_knob_drag(knob, label, kno, context = null) {
     bind_drag_source(knob, label, kno, context, "poKnobDragBound");
   }
@@ -2023,7 +2044,7 @@
         if (ok && target) {
           clear_icon_selection();
           target.classList.add("cpd", "seld");
-          if (is_chip) chip.dataset.poCopyArmed = "1";
+          if (is_chip) chip.classList.add("mini_b");
         }
         // コピー完了はサイト実装のチップと同じく、チップのそばに表示する。
         show_copy_tip(
@@ -2047,19 +2068,7 @@
       if (!settings.hover) return;
       event.preventDefault();
       event.stopPropagation();
-      if (!is_chip) {
-        copy();
-        return;
-      }
-      // 公式のチップは1回目のクリックで選択だけを行い、
-      // 2回目のクリックで輪符をコピーする。
-      if (chip.dataset.poCopyArmed !== "1") {
-        clear_icon_selection();
-        chip.classList.add("mini_b", "seld");
-        chip.dataset.poCopyArmed = "1";
-        return;
-      }
-      chip.classList.add("cpd");
+      // 公式は見出し・チップとも、`{}` のクリックで即座にコピーする。
       copy();
     });
   }
@@ -2249,6 +2258,7 @@
       item.kno,
       drag_context
     );
+    bind_name_copy(link, item.name || "あれ");
     link.addEventListener("mouseenter", () => {
       if (!settings.hover) return;
       link.classList.add("seld");
@@ -3645,6 +3655,7 @@
     nameLink.textContent = name;
     knm.appendChild(nameLink);
     bind_name_drag(knm, name, item.kno, null);
+    bind_name_copy(knm, name);
     h1.appendChild(knm);
 
     const spc = document.createElement("span");
@@ -4033,6 +4044,7 @@
       bind_knob_copy(knob, { kno, name }, name, drag_context);
       if (!chip && knm) {
         bind_name_drag(knm, name, kno, null);
+        bind_name_copy(knm, name);
       }
       knob.dataset.poCopyBound = "1";
     });
@@ -4063,6 +4075,14 @@
     const knoSign = heading.querySelector(".kno .sgn");
     const knoEl = heading.querySelector(".kno");
     const articleKno = article.getAttribute("data-kno") || "";
+    if (headingName) {
+      const headingLabel = (
+        headingName.getAttribute("data-src") ||
+        headingName.textContent ||
+        ""
+      ).trim();
+      bind_name_copy(headingName, headingLabel);
+    }
     if (knoSign && knoEl && articleKno && !knoSign.dataset.poKnoCopyBound) {
       knoSign.dataset.poKnoCopyBound = "1";
       knoSign.addEventListener("mouseenter", () => {
@@ -4107,6 +4127,7 @@
           kno_fg: inBg ? parentItem.kno : null,
           kno_bg: inBg ? null : parentItem.kno,
         });
+        bind_name_copy(knm, name);
         knm.addEventListener("mouseenter", () => {
           if (!settings.hover) return;
           knm.classList.add("seld");
