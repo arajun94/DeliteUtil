@@ -83,6 +83,8 @@
     previewHideTimer: null,
     previewKno: null,
     previewMouseX: null,
+    lastMouseX: null,
+    lastMouseY: null,
     previewCache: new Map(),
     customHover: null,
     customHoverBusy: false,
@@ -2707,6 +2709,19 @@
     state.host = host;
     state.shadow = shadow;
     document.addEventListener(
+      "mousemove",
+      (event) => {
+        state.lastMouseX = event.clientX;
+        state.lastMouseY = event.clientY;
+      },
+      { capture: true, passive: true }
+    );
+    document.addEventListener(
+      "mouseover",
+      handle_hover_mouseover,
+      true
+    );
+    document.addEventListener(
       "pointerdown",
       (event) => {
         if (!state.visible) return;
@@ -3441,6 +3456,60 @@
     }, settings.hover ? 400 : 260);
   }
 
+  function pointer_is_over_hover_area() {
+    const in_rect = (el) => {
+      if (!el || !el.isConnected) return false;
+      const rect = el.getBoundingClientRect();
+      return (
+        state.lastMouseX >= rect.left &&
+        state.lastMouseX <= rect.right &&
+        state.lastMouseY >= rect.top &&
+        state.lastMouseY <= rect.bottom
+      );
+    };
+    if (state.lastMouseX == null || state.lastMouseY == null) {
+      return !!(
+        (state.els &&
+          state.els.mini &&
+          state.els.mini.matches(":hover")) ||
+        state.drawBallLayers.some(
+          (record) =>
+            record.layer && record.layer.matches(":hover")
+        )
+      );
+    }
+    if (state.els && in_rect(state.els.mini)) return true;
+    return state.drawBallLayers.some((record) =>
+      in_rect(record.layer)
+    );
+  }
+
+  function handle_hover_mouseover(event) {
+    if (!state.visible || state.dragging || is_touch_mode()) return;
+    if (
+      !state.drawBallLayers.length &&
+      !(state.els && state.els.mini)
+    ) {
+      return;
+    }
+    const target = touch_event_element(event);
+    if (!target) return;
+
+    // サイトと同じく、吹き描き・ミニの上では閉じる予約を取り消す。
+    if (target.closest(".po-draw-ball, .po-mini-wrap")) {
+      if (state.previewHideTimer) {
+        clearTimeout(state.previewHideTimer);
+        state.previewHideTimer = null;
+      }
+      return;
+    }
+    // チップ自身の mouseenter が新しいホバーを開く。
+    if (target.closest(".oln.ikon[data-kno]")) return;
+
+    // 吹き描きの外へ出たときは、サイトと同じく少し待ってから閉じる。
+    schedule_mini_hide();
+  }
+
   function schedule_mini_hide() {
     if (state.previewTimer) {
       clearTimeout(state.previewTimer);
@@ -3449,6 +3518,9 @@
     if (state.previewHideTimer) clearTimeout(state.previewHideTimer);
     state.previewHideTimer = setTimeout(() => {
       state.previewHideTimer = null;
+      // サイトと同じく、閉じる直前にカーソルが吹き描き・ミニの上に
+      // 残っていれば閉じない。
+      if (pointer_is_over_hover_area()) return;
       hide_mini();
     }, state.customHover ? 400 : 220);
   }
@@ -3541,6 +3613,7 @@
     state.previewKno = top.item.kno;
     if (
       !is_touch_mode() &&
+      !state.previewTimer &&
       !state.drawBallLayers.some((record) =>
         record.layer.matches(":hover")
       )

@@ -128,6 +128,7 @@ Chrome storage keys (used by `/who`, bridge, background, and page outline):
 - Drag payloads match Delite: `application/json` contains `{ikon, kno_fg, kno_bg}` and `text/plain` contains `ikon`. Anchors use native drag; heading names and `{}` knobs become draggable on mousedown. Draw-ball foreground/background fields accept drops.
 - Opening a child hover must preserve the parent panel's outer `scrollTop`; panel repositioning temporarily clears `max-height`, so `position_panel` captures and restores the scroll position.
 - Nested hovers have no depth limit in either the Delite site draw ball or the page outline.
+- Page outline hover close matches the site: leaving the panel schedules a close after 400 ms (220 ms for the official mini), and the timeout re-checks the pointer against the panel and mini rectangles before hiding. A pending hover on another chip is not cancelled when a child panel closes.
 
 ### Page outline
 
