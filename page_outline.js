@@ -4129,19 +4129,12 @@
     const headingName = heading.querySelector(".knm");
     if (headingName && !heading.dataset.poHeadingHoverBound) {
       heading.dataset.poHeadingHoverBound = "1";
-      const bln = article.closest(".bln");
-      const editTip =
-        bln && bln.classList.contains("II")
-          ? "Ctrl + ダブルクリックで描き方を見る"
-          : "Ctrl + ダブルクリックで描き直す";
       headingName.addEventListener("mouseenter", () => {
         if (!settings.hover) return;
         add_hover_selection(headingName);
-        show_hover_tip(headingName, editTip);
       });
       headingName.addEventListener("mouseleave", () => {
         remove_hover_selection(headingName);
-        hide_hover_tip(headingName);
       });
     }
 

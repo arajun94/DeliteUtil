@@ -1481,6 +1481,11 @@
       passive: true,
     });
     document.addEventListener("click", handle_copy_knob_click, true);
+    document.addEventListener(
+      "dblclick",
+      handle_hover_edit_double_click,
+      true
+    );
     document.addEventListener("click", prepare_official_preview_action, true);
     document.addEventListener("click", handle_ball_preview_action_click, true);
     document.addEventListener("click", handle_draw_save_warning, true);
@@ -2066,6 +2071,31 @@
       if (to instanceof Element && find_hover_element(to)) return;
     }
     cancel_hover_open();
+  }
+
+  function handle_hover_edit_double_click(event) {
+    if (!enabled || !enabled_hover) return;
+    // 公式クライアントは Ctrl/⌘+ダブルクリックとタッチ端末の
+    // ダブルタップで、吹き描き内の輪郭を編集状態にする。
+    if (!(event.ctrlKey || event.metaKey || is_touch_mode())) return;
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    if (!target.closest(".dlt-util-draw-ball")) return;
+    // 入力欄・編集欄の操作は妨げない。
+    if (
+      target.closest("input, textarea, select, [contenteditable='true']")
+    ) {
+      return;
+    }
+    // 編集対象は見出しと描写だけ。
+    if (
+      !target.closest(".mg > .ikon") &&
+      !target.closest("div.dln")
+    ) {
+      return;
+    }
+    event.preventDefault();
+    event.stopImmediatePropagation();
   }
 
   function preview_target_below_panel(event, panel) {
