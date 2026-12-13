@@ -154,7 +154,7 @@
 
   async function toggle_page_outline(tabId) {
     if (!page_outline_enabled) {
-      throw new Error("ページ輪郭機能はオフです");
+      throw new Error("ページ輪郭がオフです");
     }
     await ensure_page_outline(tabId);
     const response = await send_to_tab(tabId, {

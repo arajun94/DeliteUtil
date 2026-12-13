@@ -1,6 +1,6 @@
 // 任意サイトの画面全体を 1 つの輪郭として扱う「ページ輪郭」。
 // デライトの前景・後景メニューに相当するバーを画面上部・下部へ表示し、
-// 前景・後景の欄、ホバー、ページ輪郭の遅延描出を提供する。
+// 前景・後景の欄、吹き描き、ページ輪郭の検索・描出を提供する。
 (() => {
   "use strict";
 
@@ -1757,7 +1757,7 @@
     <div class="po-bar po-bg">
       <div class="bln l top II fg" id="po-bg-bln">
         <div class="bg" id="po-bg-zone">
-          <a class="sgn_bg icn_ lkl_r" id="po-bg-sgn" href="#" aria-label="後景を引き入れたい"></a>
+          <a class="sgn_bg icn_ lkl_r" id="po-bg-sgn" href="#" aria-label="後景を引き入れる"></a>
           <input class="drg_in" id="po-bg-input" type="text" size="20" placeholder="引き入れたい輪郭" autocomplete="off" spellcheck="false">
           <span class="cnt" id="po-bg-cnt">(0)</span>
         </div>
@@ -5421,10 +5421,10 @@
   async function show_overlay() {
     await loadSettings();
     if (!settings.enabled) {
-      throw new Error("自動処理がオフです");
+      throw new Error("Delite Util がオフです");
     }
     if (!settings.page_outline) {
-      throw new Error("ページ輪郭機能はオフです");
+      throw new Error("ページ輪郭がオフです");
     }
     const had_host = !!state.host;
     await load_official_assets();

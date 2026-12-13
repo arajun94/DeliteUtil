@@ -1,185 +1,183 @@
-# Delite Util — AI / Agent Reference
+# Delite Util 技術リファレンス
 
-This file is the machine-oriented reference for AI agents and developers. Human-facing documentation is in [`README.md`](README.md). Detailed feature descriptions with screenshots are in [`FEATURES.md`](FEATURES.md). Change history is in [`CHANGELOG.md`](CHANGELOG.md).
+AI エージェントおよび開発者向けの技術仕様メモです。利用者向けの概要は [`README.md`](README.md)、機能別の画面仕様は [`FEATURES.md`](FEATURES.md)、変更履歴は [`CHANGELOG.md`](CHANGELOG.md)、ライセンスは MIT（[`LICENSE`](LICENSE)）を参照してください。
 
-## Project facts
+## プロジェクト概要
 
-- Manifest V3 Chromium extension, plain JavaScript, no build step.
-- Target site: `https://dlt.kitetu.com/`.
-- Page outline runs on arbitrary `http` / `https` pages when `page_outline` is enabled. It is off by default.
-- The extension uses unofficial, undocumented Delite endpoints and official UI internals. It is not affiliated with Delite.
-- Version and permissions are authoritative in `manifest.json`.
-- There are no analytics, ads, external servers, or remote code loaders.
+- Manifest V3 準拠の Chromium 系拡張機能（素の JavaScript で実装、ビルド手順なし）
+- 主対象サイト: `https://dlt.kitetu.com/`
+- ページ輪郭機能（`page_outline`）は初期値オフ。オン時のみ、ツールバー操作を起点に任意の `http` / `https` ページへスクリプトを注入する
+- 非公開・未文書化のエンドポイントと公式 UI の内部実装を利用する非公式拡張機能であり、デライト運営とは無関係
+- バージョンおよび権限の正は [`manifest.json`](manifest.json)
+- アクセス解析、広告、外部サーバー送信、リモートコード読み込みは行わない
 
-## File map and execution context
+## ファイル構成と実行コンテキスト
 
-| File | Context | Responsibility |
+| ファイル | コンテキスト | 役割 |
 | --- | --- | --- |
-| `manifest.json` | MV3 | Entry points, permissions, content script matches |
-| `content.js` | Delite, `MAIN` world, `document_start` | XHR hooks, official UI patches, auto-insertion, hover/draw ball, delete button, field UI, warnings |
-| `bridge.js` | Delite, isolated content script, `document_start` | Forwards `chrome.storage.local` settings to `content.js` via `window.postMessage` |
-| `background.js` | Service worker | Delite-origin fetch proxy, toolbar action routing, current-tab settings opening, page-outline toggle |
-| `page_outline.js` | Non-Delite `http` / `https`, programmatically injected content script | Shadow-DOM page outline bars, chips, draw ball, page outline creation/lookup |
-| `who_settings.js` / `who_settings.css` | `https://dlt.kitetu.com/who*` | Categorized settings tab on Delite |
-| `README.md` | Repository | Human documentation |
-| `README.ai.md` | Repository | This AI/agent reference |
-| `FEATURES.md` | Repository | Detailed feature behavior with real screenshots |
-| `docs/images/` | Repository | Screenshots referenced by `FEATURES.md` |
-| `CHANGELOG.md` | Repository | Historical changes |
+| `manifest.json` | MV3 | エントリポイント、権限、コンテンツスクリプト定義 |
+| `content.js` | デライト上・`MAIN` world・`document_start` | XHR フック、公式 UI パッチ、自動引き入れ、吹き描き、削除ボタン、入力欄補助、重複警告 |
+| `bridge.js` | デライト上・isolated world・`document_start` | `chrome.storage.local` の設定を `window.postMessage` で `content.js` へ中継し、`localStorage` へミラー |
+| `background.js` | Service Worker | デライト宛て `fetch` プロキシ、ツールバー操作のルーティング、設定タブ遷移、ページ輪郭の切り替え・注入 |
+| `page_outline.js` | 非デライト `http` / `https`・オンデマンド注入 | Shadow DOM によるページ輪郭バー、チップ、吹き描き、ページ輪郭の検索・作成 |
+| `who_settings.js` / `who_settings.css` | `https://dlt.kitetu.com/who*` | `/who` ページ上の「Delite Util」設定タブ |
+| `README.md` | リポジトリ | 利用者向けドキュメント |
+| `README.ai.md` | リポジトリ | 本技術リファレンス |
+| `FEATURES.md` | リポジトリ | 機能別の詳細仕様とスクリーンショット |
+| `docs/images/` | リポジトリ | `FEATURES.md` で参照するスクリーンショット |
+| `CHANGELOG.md` | リポジトリ | 変更履歴 |
+| `LICENSE` | リポジトリ | MIT ライセンス |
 
-`tools/`, `dist/`, `references/`, test profiles, `registration.json`, `status.json`, and `*.local.*` are intentionally gitignored. They are local development or secret-bearing files and must not be committed.
+`tools/`、`dist/`、`references/`、テストプロファイル、`registration.json`、`status.json`、`*.local.*` などは `.gitignore` で除外されている。ローカル専用のツールや認証情報を含み得るため、コミットしないこと。
 
-## Settings storage
+## 設定ストレージと同期
 
-Chrome storage keys (used by `/who`, bridge, background, and page outline):
+設定は `chrome.storage.local` を正とし、`/who`、`bridge.js`、`background.js`、`page_outline.js` が参照する。
 
-| Logical key | chrome.storage key | Default | Category |
-| --- | --- | --- | --- |
-| `enabled` | `dltUtilEnabled` | `true` | 全体 |
-| `knm` | `dltUtilKnm` | `true` | 描写 |
-| `dln` | `dltUtilDln` | `false` | 描写 |
-| `copy_dln` | `dltUtilCopyDln` | `true` | 描写 |
-| `brace_tab` | `dltUtilBraceTab` | `true` | 描写 |
-| `nameless` | `dltUtilNameless` | `true` | 描写 |
-| `are_button` | `dltUtilAreButton` | `true` | 描写 |
-| `warn_duplicate` | `dltUtilWarnDuplicate` | `true` | 描写 |
-| `link_field` | `dltUtilLinkField` | `true` | 引き入れ欄 |
-| `prevent_self` | `dltUtilPreventSelf` | `true` | 引き入れ欄 |
-| `field_hover_focus` | `dltUtilFieldHoverFocus` | `true` | 引き入れ欄 |
-| `draw_form` | `dltUtilDrawForm` | `true` | 描出フォーム |
-| `draw_top` | `dltUtilDrawTop` | `false` | 描出フォーム |
-| `hover` | `dltUtilHover` | `true` | ホバー |
-| `delete_button` | `dltUtilDeleteButton` | `true` | 輪郭の編集 |
-| `page_outline` | `dltUtilPageOutline` | `false` | ページ輪郭 |
-| `page_public` | `dltUtilPagePublic` | `false` | ページ輪郭 |
+| 論理キー | `chrome.storage.local` キー | `localStorage` キー | 既定値 | カテゴリ | 設定画面の項目名 |
+| --- | --- | --- | --- | --- | --- |
+| `enabled` | `dltUtilEnabled` | `dlt_util_enabled` | `true` | 全体 | Delite Util 全体 |
+| `knm` | `dltUtilKnm` | `dlt_util_knm` | `true` | 描写 | 知名の自動引き入れ |
+| `dln` | `dltUtilDln` | `dlt_util_dln` | `false` | 描写 | 描写の自動引き入れ |
+| `copy_dln` | `dltUtilCopyDln` | `dlt_util_copy_dln` | `true` | 描写 | 描写の全コピー |
+| `brace_tab` | `dltUtilBraceTab` | `dlt_util_brace_tab` | `true` | 描写 | 描写に {} を挿入 |
+| `nameless` | `dltUtilNameless` | `dlt_util_nameless` | `true` | 描写 | 無名無描写 |
+| `are_button` | `dltUtilAreButton` | `dlt_util_are_button` | `true` | 描写 | 「あれ」ボタン |
+| `warn_duplicate` | `dltUtilWarnDuplicate` | `dlt_util_warn_duplicate` | `true` | 描写 | 同名輪郭の警告 |
+| `link_field` | `dltUtilLinkField` | `dlt_util_link_field` | `true` | 引き入れ欄 | 前景・後景欄の文字列引き入れ |
+| `prevent_self` | `dltUtilPreventSelf` | `dlt_util_prevent_self` | `true` | 引き入れ欄 | 自分自身を前景・後景に引き入れない |
+| `field_hover_focus` | `dltUtilFieldHoverFocus` | `dlt_util_field_hover_focus` | `true` | 引き入れ欄 | 前景・後景欄のホバーフォーカス |
+| `draw_form` | `dltUtilDrawForm` | `dlt_util_draw_form` | `true` | 描出フォーム | 描出フォームでの引き入れ |
+| `draw_top` | `dltUtilDrawTop` | `dlt_util_draw_top` | `false` | 描出フォーム | 描出フォームを一番上に |
+| `hover` | `dltUtilHover` | `dlt_util_hover` | `true` | ホバー | ホバーを吹き描きに置き換え |
+| `delete_button` | `dltUtilDeleteButton` | `dlt_util_delete_button` | `true` | 輪郭の編集 | 輪郭の削除ボタン |
+| `page_outline` | `dltUtilPageOutline` | - | `false` | ページ輪郭 | ページ輪郭を使う |
+| `page_public` | `dltUtilPagePublic` | - | `false` | ページ輪郭 | ページ輪郭を公開する |
 
-`content.js` mirrors the settings into `localStorage` as `dlt_util_*` because it runs in the page's `MAIN` world and cannot read `chrome.storage` directly. `bridge.js` performs the sync.
+- `content.js` はページの `MAIN` world で動作し `chrome.storage` へ直接アクセスできないため、`bridge.js` が設定値を受け取って `localStorage`（`dlt_util_*`）へミラーし、`window.postMessage` で通知する。
+- `bridge.js` は起動時に削除済み機能の残存キー（`dltUtilAiApiKey`、`dltUtilAiModel`、`dltUtilAiProvider`、`dltUtilAiGenerate`、`dltUtilRelationSync` および `dlt_util_relation_sync`）をクリーンアップする。
 
-### Dependencies and independence
+### 依存関係と独立性
 
-- `are_button` requires only `nameless`. Both are in the 描写 category.
-- While `nameless` is off, the `are_button` switch is disabled but its stored value is preserved. Re-enabling `nameless` restores the previous `are_button` value.
-- `page_public` requires `page_outline`. While page outline is off, its stored value is preserved but the switch is disabled.
-- Page outline is off by default. It gates the entire page outline feature, and its content script is injected only on demand.
-- No other feature has a feature-level prerequisite.
-- `draw_form` handles name/K# resolution inside the draw form; `hover` handles it inside the draw ball; normal outline fields use `link_field`. `draw_form` and `hover` do not depend on `link_field`.
-- `prevent_self` and `field_hover_focus` are shared field policies. Turning them off does not disable the field auto-insertion features.
-- `enabled` is the master switch and gates every feature.
+- `enabled` は全機能のマスタースイッチであり、すべての機能および描出後のスクロール位置保持（`preserve_list_position_after_draw()`）を制御する。
+- `are_button` の設定画面上の前提は `nameless` のみ（同一カテゴリ内）。`nameless` がオフの間はスイッチが無効化されるが保存値は保持され、再有効化時に復元される。なお、描出フォーム内の「あれ」ボタン表示には `draw_form` も必要。
+- `page_public` の前提は `page_outline` のみ。`page_outline` がオフの間は保存値を保持したままスイッチが無効化される。
+- `page_outline` は初期値オフであり、ページ輪郭機能全体のゲートになる。`page_outline.js` はオンかつツールバーが押されたときにだけ動的に注入される。
+- 引き入れ欄の制御分担:
+  - 通常の輪郭の欄: `link_field`
+  - ページ輪郭のバー内の欄・ページ輪郭の吹き描き内の欄: `link_field`
+  - 描出フォームの欄: `draw_form`（`link_field` とは独立）
+  - サイト上の吹き描き内の欄: `hover`（`link_field` とは独立）
+- `prevent_self` と `field_hover_focus` は全引き入れ欄に共通のポリシーであり、これらをオフにしても自動引き入れ機能自体は停止しない。
 
-## Modification-to-setting mapping
+## 設定と実装の対応
 
-| Category | Setting | Main changes |
+| カテゴリ | 設定画面の項目名 | 主な変更・実装内容 |
 | --- | --- | --- |
-| 全体 | 自動処理 | XHR hooks, extension UI, official-function patches |
-| 描写 | 知名の自動引き入れ | Name-field `{...}` search/create/foreground insertion, name-change handling |
-| 描写 | 描写の自動引き入れ | `dln` flattening, name-only link search/create/insertion |
-| 描写 | 描写の全コピー | Description copy button |
-| 描写 | 描写に `{}` を挿入 | Tab wrapping/unwrapping of selected description text |
-| 描写 | 無名無描写 | Empty name/description creation, zero-width edit marker |
-| 描写 | 「あれ」ボタン | Nameless creation button in foreground/background fields; prerequisite: `nameless` only |
-| 描写 | 同名輪郭の警告 | Same-name confirmation before save |
-| 引き入れ欄 | 前景・後景の欄に文字列で引き入れ | Normal outline field name/K# resolution (and page outline) |
-| 引き入れ欄 | 自分自身を前景・後景に引き入れない | Self-relation filter |
-| 引き入れ欄 | 前景・後景欄のホバーフォーカス | Field hover/focus policy |
-| 描出フォーム | 描出フォームに引き入れ | Draw form fields, chips, D&D, save, link icons, name/K# resolution, list position preservation |
-| 描出フォーム | 描出フォームを一番上に | Move/restore draw form position |
-| ホバー | ホバー置き換え | Draw ball, official mini suppression, draw ball fields/links/chips, chip `{}` copy |
-| 輪郭の編集 | この輪郭を削除 | Delete button in the edit form |
-| ページ輪郭 | ページ輪郭機能 | Page outline feature gate; off by default |
-| ページ輪郭 | ページ輪郭を公開する | Page outline public setting; requires `page_outline` |
+| 全体 | Delite Util 全体 | XHR フック、拡張 UI、公式関数パッチ、描出後の一覧位置保持 |
+| 描写 | 知名の自動引き入れ | 知名内 `{...}` の検索・作成・前景引き入れ、波括弧除去、書き直し時の知名変更対応 |
+| 描写 | 描写の自動引き入れ | `dln` 内 `{...}` の1段正規化、名前のみリンクの検索・作成・前景引き入れ |
+| 描写 | 描写の全コピー | `.dln` 右端のコピーボタン、全選択、クリップボードコピー |
+| 描写 | 描写に {} を挿入 | `textarea.src` 選択時の Tab キーによる `{}` / `｛｝` トグル |
+| 描写 | 無名無描写 | 空欄または「無名無描写」での描出、書き直し空欄時のゼロ幅空白による削除回避 |
+| 描写 | 「あれ」ボタン | 前景・後景欄右端のボタンによる無名無描写輪郭の作成・引き入れ |
+| 描写 | 同名輪郭の警告 | 保存ボタン／Ctrl+Enter 時の同名確認と二段階クリック制御 |
+| 引き入れ欄 | 前景・後景欄の文字列引き入れ | 通常の輪郭・ページ輪郭（バーおよび吹き描き内）での名前／`K#...` 解決 |
+| 引き入れ欄 | 自分自身を前景・後景に引き入れない | 自分自身の知番の引き入れ除外 |
+| 引き入れ欄 | 前景・後景欄のホバーフォーカス | 入力欄・リンクアイコンのホバーによるフォーカス制御 |
+| 描出フォーム | 描出フォームでの引き入れ | `#drw` の引き入れ欄・公式チップ化・D&D・下書き保存復元・名前／`K#...` 解決 |
+| 描出フォーム | 描出フォームを一番上に | 一覧ページ先頭への `#drw` 移動および復元 |
+| ホバー | ホバーを吹き描きに置き換え | 吹き描き表示、公式ミニ抑止、サイト上吹き描き内欄、輪符コピー、編集無効化 |
+| 輪郭の編集 | 輪郭の削除ボタン | 書き直し画面の「完了」横の二段階削除ボタン |
+| ページ輪郭 | ページ輪郭を使う | ページ輪郭のオン・オフ制御、非デライトページへの動的注入・表示切替 |
+| ページ輪郭 | ページ輪郭を公開する | ページ輪郭本体およびページ輪郭欄から新規作成する輪郭の `upub`（`0` / `14`）切り替え |
 
-## Behavior contracts
+## 動作仕様・コントラクト
 
-### Toolbar action
+### ツールバー操作
 
-- The extension has no popup. Every action click is handled by `chrome.action.onClicked`.
-- On Delite, the toolbar action navigates the current tab to `https://dlt.kitetu.com/who#dlt-util` and activates the Delite Util settings tab.
-- While `page_outline` is off, the toolbar action opens the same settings URL in the current tab from any site.
-- While `page_outline` is on, the action toggles the page outline overlay on non-Delite `http` / `https` pages. On Delite or non-http pages it still opens the settings URL.
-- `page_outline.js` is not a static content script. It is injected by `background.js` only when the user toggles the page outline while the feature is enabled.
+- ポップアップは持たず、すべてのクリックを `chrome.action.onClicked` で処理する。
+- デライト上のタブでは、現在のタブを `https://dlt.kitetu.com/who#dlt-util` へ遷移させて「Delite Util」タブを開く。
+- `page_outline` がオフのときは、どのサイトからクリックしても現在のタブで上記設定 URL を開く。
+- `page_outline` がオンのときは、デライト以外の `http` / `https` ページでページ輪郭の表示を切り替える（デライト上や非 HTTP ページでは設定 URL を開く）。
+- `page_outline.js` は静的 `content_scripts` に含めず、`background.js` が `chrome.scripting.executeScript` で必要時に注入する。
 
-### Normal outline fields
+### 通常の前景・後景欄
 
-- Enter or click resolves names/K# and inserts relations.
-- On mobile, a filled field that is not focused requires a first tap to focus and a second tap to insert (two-tap guard).
-- During insertion, the input stays enabled and focused; only `aria-busy` and opacity change. The mobile keyboard must remain open.
-- Ambiguous names remain in the field with a status; resolved entries are inserted.
-- Self entries are filtered when `prevent_self` is on.
-- If `link_field` is off, the extension lets the official Delite field handler act. `{A}{B}` is passed through raw and opens the Delite search page in the current tab (normal outline behavior).
+- Enter またはクリックで名前／`K#...` を解決して引き入れる。
+- モバイル環境では、文字が入っていて未フォーカスの欄に対し、1回目のタップでフォーカス、2回目のタップで引き入れを実行する。
+- 引き入れ処理中も入力欄は `disabled` にせず `aria-busy` と不透明度のみを変更し、フォーカスとモバイルキーボードを維持する。
+- 同名候補が複数ある項目は「複数描出あり」と表示して欄に残し、解決できた項目だけを引き入れる。
+- `prevent_self` がオンのときは自分自身の知番を除外する。
+- `link_field` がオフのときは公式の欄処理に委ね、`{A}{B}` 等もそのまま渡して現在のタブでデライト検索ページを開く。
 
-### Draw form
+### 描出フォーム
 
-- Controlled by `draw_form`; name/K# resolution is independent of `link_field`.
-- K# values create official draw-form chips.
-- Name-only drag data is allowed for the draw form; list position is preserved after a successful draw.
-- If `draw_form` is off, the extension does not replace the official form UI.
+- `draw_form` で制御され、`link_field` とは独立して名前／`K#...` を解決する。
+- 解決した知番は公式の描出フォーム用チップとして追加され、`localStorage` へ下書き保存されてリロード後も復元される。
+- 名前のみのドラッグデータもドロップ可能。
+- `draw_form` がオフのときは公式の描出フォーム UI を置き換えない。
 
-### Hover / draw ball
+### ホバー・吹き描き
 
-- Controlled by `hover`; field name/K# resolution is independent of `link_field`.
-- Insert/remove buttons (`.drg.in` / `.drg.out`) toggle the relation between the draw ball's base outline and the hovered item.
-- The page outline's draw-ball `.drg` buttons are wired in `page_outline.js`; after a successful change, the relation list/count is refreshed and the draw ball is closed.
-- Chip `{}` copy is part of `hover`; it is enabled only while hover replacement is on. It cannot disable the official site's own desktop chip copy.
-- The page outline follows the Delite light/dark theme via the host `data-dlite-theme` attribute. All official `body.drk` selectors are rewritten to `:host([data-dlite-theme="dark"])`, not only the variable block, so the dark button invert, gradients, panel colors, and copy-tip colors apply inside the shadow DOM. The theme is refreshed when the overlay is shown again or the window regains focus.
-- The page outline draw ball follows the official `shdw` behavior. The bottom `.shdw.btm` button remains in place and toggles between `.mxmz` and `.mnmz`; expanding adds `.xpd` to `.dln`, and `.shdw.top` is only the scroll gradient. The bottom shadow and button opacity follow the `.dln` scroll position, and scrollable descriptions get 24px bottom padding.
-- In the page outline draw ball, both heading and chip `{}` copy on the first click. Chip clicks may also start the preview. Copying adds `cpd` / `seld` to the target and uses the official tip styling.
-- Clicking a heading or chip name copies only the name (`data-src`), prevents navigation, adds `cpd` to the name, and shows the official copy tip.
-- Hover behavior matches Delite: hovering the heading name adds `.seld` to `.knm`; hovering heading or chip `{}` adds `.seld` to the heading/chip and shows "クリックでコピー"; hovering a chip name adds `.seld` to `.knm` and `.mini_b` to the chip; hovering the heading `K#` sign shows the copy hint, and clicking it copies only the K# value.
-- Hover panels are read-only. In the site draw ball, `content.js` blocks the official Ctrl/⌘+double-click and touch double-tap edit entry points on the heading and description. The page outline hover does not show an edit hint.
-- Drag payloads match Delite: `application/json` contains `{ikon, kno_fg, kno_bg}` and `text/plain` contains `ikon`. Anchors use native drag; heading names and `{}` knobs become draggable on mousedown. Draw-ball foreground/background fields accept drops.
-- Opening a child hover must preserve the parent panel's outer `scrollTop`; panel repositioning temporarily clears `max-height`, so `position_panel` captures and restores the scroll position.
-- Nested hovers have no depth limit in either the Delite site draw ball or the page outline.
-- Page outline hover close matches the site: leaving the panel schedules a close after 400 ms (220 ms for the official mini), and the timeout re-checks the pointer against the panel and mini rectangles before hiding. A pending hover on another chip is not cancelled when a child panel closes.
+- `hover` で制御される。サイト上では吹き描き内の入力欄も `hover` に従うが、ページ輪郭の吹き描き内の入力欄は `link_field` を参照する。
+- 吹き描き内の `.drg.in` / `.drg.out` ボタンで、基準輪郭とホバー対象輪郭の関係を引き入れ・引き外しする。ページ輪郭では変更後にバーの関係一覧・件数を更新し、対象階層の吹き描きを閉じる（親階層があれば再読み込みする）。
+- チップの `{}` コピーは `hover` の一部として動作する。サイト上では公式の PC 向けチップコピーは独立して残るが、吹き描き内の見出しコピーおよびモバイルでのチップタップコピー、ならびにページ輪郭での輪符コピーは `hover` に連動する。
+- ページ輪郭はホストの `data-dlite-theme` 属性でデライトのライト／ダークテーマに追従する。取得した公式 CSS 内の `:root` と `body.drk` セレクタ（変数定義だけでなく暗色用アイコン反転・グラデーション・配色・コピー表示色を含む）をすべて Shadow DOM の `:host([data-dlite-theme="dark"])` 等へ書き換えて適用し、再表示時やウィンドウ復帰時にテーマを再同期する。
+- ページ輪郭の吹き描きにおける `.shdw.btm` は公式仕様に合わせて位置を固定したまま `.mxmz` / `.mnmz` を切り替え、展開時は `.dln` に `.xpd` を付与する。`.shdw.top` はスクロール位置に応じた上部グラデーションのみを担当し、スクロール可能な描写には下部余白 24px を確保する。
+- ページ輪郭の吹き描きでは見出し・チップとも `{}` の1回目クリックでコピーし（チップではクリック時にプレビュー表示も開始）、`cpd` / `seld` を付与して公式風のチップを表示する。また見出し・チップの知名クリックは検索遷移せず知名のみ（`data-src`）をコピーし、`K#` 記号クリックで知番のみをコピーする。
+- ページ輪郭のホバー状態は公式に準拠する（見出し知名ホバーで `.knm.seld`、見出し／チップの `{}` ホバーで `.seld` と「クリックでコピー」、チップ知名ホバーで `.knm.seld` と `.mini_b`、見出し `K#` 記号ホバーで「クリックでコピー」）。
+- 吹き描き内の輪郭は編集不可とする。サイト側では `content.js` が Ctrl/⌘+ダブルクリックおよびタッチダブルタップの公式編集導線を抑止し、ページ輪郭側では編集案内を表示しない。
+- ドラッグペイロードは公式と同等（`application/json` に `{ikon, kno_fg, kno_bg}`、`text/plain` に `ikon`）。通常アンカーはネイティブドラッグを使い、見出し知名と `{}` ノブは mousedown 時に `draggable` を付与する。吹き描き内の前景・後景欄へのドロップにも対応する。
+- 子ホバーを開いた際、`position_panel` が再計算のために `max-height` を一時解除しても、親パネル外側の `scrollTop` を退避・復元する。
+- 入れ子ホバーはサイト側・ページ輪郭側とも段数制限なし。
+- ページ輪郭の吹き描き閉じ判定はサイトに合わせ、パネル外へ出てから一定時間後（吹き描き 400 ms、公式ミニ 220 ms）にポインタ位置を再検査し、パネルやミニの上にカーソルが戻っていれば閉じない。子パネルを閉じるときも別チップの保留中ホバーは取り消さない。
 
-### Page outline
+### ページ輪郭
 
-- Controlled by `page_outline`; the default is off. While off, the overlay cannot be shown and the action opens settings instead.
-- `page_outline.js` is injected on demand by the service worker, not listed as a static content script.
-- Created from the current page title and canonicalized URL.
-- URL changes are watched every 500 ms. SPA/path/query changes hide the overlay; hash-only changes do not.
-- Relation chips use the Delite JSON relation endpoint, which returns at most 10 `oln` entries. The displayed count uses the API `cnt` (total relations), not the chip count.
-- If `link_field` is off, name input is passed raw to the Delite search page. The page outline opens that page in a new tab, unlike the normal outline's current-tab navigation.
-- On mobile, tapping outside a field blurs it but does not close it. On desktop, outside pointerdown closes fields.
-- The page outline's page lookup must not adopt a page outline from a previous URL during an SPA transition.
+- `page_outline` で制御され、初期値はオフ。`page_outline.js` はオン時のツールバー操作でオンデマンド注入される。
+- オーバーレイを表示した時点で `ensurePageOutline()` が実行され、ページタイトル（空ならホスト名または正規化 URL）を `『...』` とした知名、および正規化 URL を持つ既存輪郭を検索し、なければ作成する。
+- URL の変化は 500 ms 間隔（および `popstate`）で監視し、パスやクエリが変わった（SPA 遷移など）場合はオーバーレイを閉じる（ハッシュのみの変更は維持）。検索中・表示中に旧 URL のページ輪郭を誤採用しないよう URL 一致を検証する。
+- バー上のチップはデライトの JSON 関係エンドポイントの応答（最大 10 件の `oln`）を表示し、件数表示には API が返す総件数 `cnt`（自分自身を除外補正したもの）を用いる。
+- ページ輪郭のリンクアイコン（`⇒`）はデライトの前景一覧（`/?bg=...`）／後景一覧（`/?fg=...`）を指す。PC の通常クリックでは入力欄を開き（`Shift`+クリックで無名無描写引き入れ）、モバイルでは欄表示済みの再タップで一覧へ遷移する。
+- `link_field` がオフのときは、入力文字列（`K#...` を含まない場合）を加工せずデライトの検索・新規描出画面を**新しいタブ**で開く（通常輪郭での現在タブ遷移と異なる）。
+- モバイルでは欄外タップでフォーカスだけを外し入力欄を閉じないが、デスクトップでは外側ポインタ押下で欄を閉じる。
+- `page_public` は `pageUpub()` を通じて `ensurePageOutline()`、`createOutlineByName()`、`createNamelessTarget()` に適用される。
 
-### Delete button
+### 輪郭の削除ボタン
 
-- `delete_button` gates only the extension's delete button.
-- The button is a clone of the official `.sv` save button with `.udrw`.
-- It keeps a pink/red theme on focus; the official `.sv:focus` blue background must not override it.
-- The official empty-name/description deletion flow remains available independently.
+- `delete_button` で制御される（オン・オフ対象は拡張機能が追加するボタンのみ）。
+- 公式の保存ボタン（`.sv`）を複製し `.udrw` を付与した二段階確認ボタン。フォーカス時も公式の `.sv:focus` の青背景に上書きされないよう赤系配色を強制する。
+- デライト公式の「知名・描写を両方空にして保存する削除フロー」はこれとは独立して利用可能（`nameless` がオフのときに動作）。
 
-## Delite integration points
+## デライトとの連携仕様
 
-- `POST /?fmt=stt` with `ego`, `knm`, `dln`, `upub` for creation; with `fg_drg_in` / `bg_drg_in` for plural relation insertion.
-- `POST /KNo.OWNER/ID` with `drg_in` or `drg_out`.
-- `GET /KNo.OWNER/ID?fg` / `?bg` / `?fmt=JSON`.
-- `GET /?kw=...&fmt=JSON` for name search.
-- Official UI selectors: `.bln`, `.mg`, `.oln`, `.ikon`, `.drg_in`, `.sgn_bg`, `.sv`, `.udrw`, `button.drg`, `.mini`.
-- Official client globals used from `MAIN` world: `ae`, `ae.DG`, `ae.KNEST`, `ae.oln`, `ae.bln`.
-- Official CSS/HTML/SVG is fetched at runtime and injected into the page outline shadow DOM; it is not bundled in the repository.
+- 新規作成・複数関係引き入れ: `POST /?fmt=stt`（`ego`, `knm`, `dln`, `upub`, `fg_drg_in`, `bg_drg_in`）
+- 単一関係変更: `POST /KNo.OWNER/ID`（`drg_in` / `drg_out`）
+- 輪郭・関係取得: `GET /KNo.OWNER/ID?fg` / `?bg` / `?fmt=JSON`
+- 名前検索: `GET /?kw=...&fmt=JSON`
+- 主な公式セレクタ: `.bln`, `.mg`, `.oln`, `.ikon`, `.drg_in`, `.sgn_bg`, `.sv`, `.udrw`, `button.drg`, `.mini`
+- `MAIN` world から参照する公式グローバル: `ae`, `ae.DG`, `ae.KNEST`, `ae.oln`, `ae.bln`
+- ページ輪郭用公式アセット: 公式 CSS・HTML・SVG アイコンスプライトはリポジトリに同梱せず、実行時に `dltFetch` 経由でデライトから取得して Shadow DOM に展開する。
 
-## Testing and local tools
+## テストとローカル開発ツール
 
-- `tools/edge/` is local-only and gitignored. It contains Windows Edge automation, a dedicated test profile, login/check/draw/delete commands, and a registration command.
-- Do not commit test account credentials, profiles, `registration.json`, `status.json`, or `references/*.local.*`.
-- Test outlines must be created with `upub=14` (private).
-- Before ad hoc Playwright tests, set the test profile's official draw-form default `Aejs_DG_upub__<ego>` to `14`; otherwise the official form can create public test outlines. After testing, audit own outlines from a logged-out context and convert any public test outline back to private with `POST /KNo...` and `upub=14`. The local, gitignored `tools/edge/private_outlines.py --fix` command performs both steps.
-- The public repository contains no test account credentials or account IDs.
-- Page outline tests must enable `dltUtilPageOutline` explicitly; the default is off.
-- Typical local checks:
-  - `node --check` on all JS files
-  - ESLint with the local config
+- `tools/edge/` はローカル専用（`.gitignore` 対象）で、Edge 自動操作・専用テストプロファイル・ログイン／確認／描出／削除コマンド等を含む。
+- テスト用アカウント情報、プロファイル、`registration.json`、`status.json`、`references/*.local.*` は絶対にコミットしない。
+- **テスト用輪郭の公開防止手順**:
+  - テスト輪郭は必ず未公開（`upub=14`）で作成する。
+  - アドホックな Playwright テストを実行する前に、テストプロファイルの公式描出フォーム既定値 `Aejs_DG_upub__<ego>` を `"14"` に設定する（未設定だと公式フォームが公開輪郭を作成するおそれがある）。
+  - テスト終了後はログアウト状態から自輪郭の公開状態を監査し、公開状態のテスト輪郭が残っていれば `POST /KNo...` に `upub=14` を送って非公開へ戻す。ローカルの `tools/edge/private_outlines.py --fix` でこれらを一括実行できる。
+- ページ輪郭のテスト時は、初期値がオフのため `dltUtilPageOutline` を明示的に有効化する。
+- 基本のローカル確認コマンド:
+  - `node --check background.js bridge.js content.js page_outline.js who_settings.js`
   - `python3 -m json.tool manifest.json`
-  - Playwright smoke probes for settings, fields, page outline, and draw-ball buttons
+  - 設定画面・引き入れ欄・ページ輪郭・吹き描きボタン等の Playwright スモークテスト
 
-## Publication and security notes
+## 公開・セキュリティ上の留意点
 
-- No hardcoded API keys, passwords, cookies, or private keys were found in the tracked source at the time of this split.
-- Git history may still contain older author emails, old test-account IDs, or local paths. A full history rewrite is required if those must not be published.
-- `tools/`, `dist/`, `references/`, `*.local.*`, test profiles, `registration.json`, and `status.json` are gitignored.
-- `manifest.json` currently requests all-site host permissions because the programmatically injected page outline can run on arbitrary pages when enabled. For store publication, consider switching to `activeTab` + programmatic injection.
-- `content.js` contains a static `window.eval(...)` to access the official `ae` object. It is not remote code, but store review may flag it.
-- Fetched Delite HTML is inserted with `innerHTML` after removing scripts/iframes/event attributes. Re-review the sanitizer for `srcset`, `style`, and other execution/loading paths.
-- The repository does not yet include a `LICENSE`, `PRIVACY.md`, or `SECURITY.md`. Add them before public release.
-- The extension is unofficial and not affiliated with Delite. Keep the disclaimer in `README.md`.
+- 追跡対象ソースコード内に API キー、パスワード、Cookie、秘密鍵等のハードコードはない。
+- `manifest.json` はページ輪郭機能の任意ページ動作・通信のため `http://*/*` および `https://*/*` のホスト権限を要求している（機能自体は初期オフ、スクリプトもオンデマンド注入）。
+- `content.js` は公式 `ae` オブジェクト取得のため静的な `window.eval("typeof ae !== 'undefined' ? ae : null")` を含む。リモートコードではないが、ストア審査で確認対象になり得る。
+- 取得したデライト HTML は `script` / `style` / `iframe` / `object` / `embed` および `on*` / `javascript:` 属性を除去したうえで DOM に挿入している（`srcset` やインライン `style` 等を含むサニタイズ境界は継続確認対象）。
+- 本拡張機能は非公式・非提携であり、[`README.md`](README.md) に免責事項を明記している。ライセンスは MIT（[`LICENSE`](LICENSE)）。

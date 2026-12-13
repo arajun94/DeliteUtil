@@ -4586,7 +4586,7 @@
     const in_draw_form = !!target.closest("#drw");
     // 各画面の欄は、その画面の機能だけで動作させる。
     // 通常の輪郭は link_field、描出フォームは draw_form、
-    // 吹き描き内は hover がそれぞれ担当する。
+    // サイト上の吹き描き内は hover で制御する。
     const should_handle =
       preview_panel
         ? enabled_hover
@@ -4971,7 +4971,7 @@
     await delay(700);
     const found = await find_nameless_outline(ego, baseline);
     if (found) return found;
-    throw new Error("無名無描出輪郭を作成できませんでした");
+    throw new Error("無名無描写輪郭を作成できませんでした");
   }
 
   function get_nameless_outline(ego) {
@@ -5093,7 +5093,7 @@
         button.type = "button";
         button.className = "dlt-util-are-btn";
         button.textContent = "あれ";
-        button.setAttribute("aria-label", "無名無描出輪郭を引き入れる");
+        button.setAttribute("aria-label", "無名無描写輪郭を引き入れる");
         button.addEventListener("click", (event) => {
           event.preventDefault();
           event.stopPropagation();
@@ -7583,7 +7583,7 @@
           : null;
         if (!article || !current_save) {
           alert(
-            "削除ボタンを初期化できませんでした。ページを再読み込みしてください。"
+            "削除できませんでした。ページを再読み込みしてください。"
           );
           btn.disabled = false;
           reset();
@@ -7618,7 +7618,7 @@
           typeof oln.set_dln !== "function"
         ) {
           alert(
-            "削除コンポーネントを初期化できませんでした。ページを再読み込みしてください。"
+            "削除の準備に失敗しました。ページを再読み込みしてください。"
           );
           btn.disabled = false;
           reset();
@@ -7641,7 +7641,7 @@
         // 公式クライアントの削除フロー: 空の知名・描写で rdrw(true) を実行する。
         if (typeof oln.rdrw !== "function") {
           alert(
-            "削除コンポーネントを初期化できませんでした。ページを再読み込みしてください。"
+            "削除の準備に失敗しました。ページを再読み込みしてください。"
           );
           btn.disabled = false;
           reset();
